@@ -71,7 +71,7 @@ Rev C also calls the CLI "v0.9 line"; it is 0.10.0. Its deliberate cuts are stil
 | 13 | seq-visit-member | Generic offline page? | Yes (`bin/handout:3621`). `member ls` names who is offline (`bin/handout:7232`) |
 | 14 | seq-visit-member | Paused: 503 or 404? | 503 with its own text (`bin/handout:3687`, `bin/handout:3864`). Expiry is tested first, so an expired paused link is 404 |
 | 15 | seq-revoke | Alert the admin on a forged tombstone? | No. The owner's log says so (`bin/handout:4280`); the admin hears nothing |
-| 16 | seq-revoke | One hour to drop the handle? | Yes, the hourly loop or the member's next `ls` or `prune` (`bin/handout:1765`) |
+| 16 | seq-revoke | One hour to drop the handle? | Yes: the hourly loop, a `prune`, or an `ls` with an exported token, whichever comes first (`bin/handout:1765`) |
 | 17 | sm-profile | R7 its own role, or R5 plus `member_id`? | Its own role, first match in `profile_role` (`bin/handout:205`) |
 | 18 | sm-tenant | Check the publishers instead of asking? | Not built. `--members` asks, or takes `--yes` (`bin/handout:8073`) |
 | 19 | sm-tenant | Refuse `teardown` while records exist? | Shipped (`t2_refuse`, `bin/handout:7998`). It refuses on config `members=on` alone, so `--no-members` must run first even with no member left |
@@ -241,7 +241,7 @@ P0: links or data lost from a normal command. P1: a wrong result, a dead end or 
 | B06 | **`setup --r2` on a T2 tenant with an alias drops `members:true` and `min_cli` from the marker.** Step 12 writes a fixed three-key object (`bin/handout:5825`). This rerun is what `worker_mismatch` tells the admin to run after an upgrade (`bin/handout:101`) | `setup --r2 --alias`, `--members`, upgrade, `setup --r2`: the marker keeps only `v`, `host`, `aliases`, and every member verb dies `members_off`. Repair: `setup --members` again | ran, built state (alias and marker) | Merge into the marker that was read (`jq '. + {host, aliases}'`). Adds no key, so no format change |
 | B07 | **Joining into a named profile with the default port always fails, after the code is spent.** `member add` defaults to 8787 (`bin/handout:7033`); `other_cfg` claims 8787 for the default profile even when it has no config (`bin/handout:2186`); the test runs after redeem (`bin/handout:8215`). `profile_not_empty` sends people down this path (`bin/handout:8173`) | `member add an`, then `--profile team join <host> <code>`: `port_busy`, no invite left | ran, patched (`listening` forced false, so only the claim refused) | Let an unconfigured default profile claim nothing in `join`, and give `member add` a default outside the local range. Letting join pick a port changes the record: door |
 | B08 | **The journal's rerun line loses `--tenant`.** `cmd_member` strips the flag (`bin/handout:7976`) before each verb saves its argv (`bin/handout:7054`, `bin/handout:7382`, `bin/handout:7523`). Pasted on a machine whose own profile is another tenant, `member rm ana` acts on the wrong tenant | Kill `member add zz --cloud --tenant <host>` at step 3: `state.ops[0].rerun` is `handout member add zz --cloud` | ran | Append `--tenant "$host_name"` in the member verbs' `op_begin` calls whenever the flag was given |
-| B09 | **A cloud add works while `setup --r2` is dead at its route step.** `op_interrupted_guard` refuses steps 11 and 12 only (`bin/handout:3151`). `op_step 13` is written before the route POST (`bin/handout:5835`), so 13 means "not attached yet". This follows the spec: DEC-37 and the note "13 and later are a finished tenant" are the wrong premise, and `tests/share.sh:4565` asserts it | Kill `setup --r2` at step 13, then `add --cloud f`: a URL prints, no route exists | ran | Refuse from 11 through 15. Amend DEC-37 and JN-16 |
+| B09 | **A cloud add works while `setup --r2` is dead at its route step.** `op_interrupted_guard` refuses steps 11 and 12 only (`bin/handout:3151`). `op_step 13` is written before the route POST (`bin/handout:5835`), so 13 means "not attached yet". This follows the spec: DEC-37 and the note "13 and later are a finished tenant" are the wrong premise, and `tests/share.sh:4565` asserts it | Kill `setup --r2` at step 13, then `add --cloud f`: a URL prints, no route exists | ran | Refuse 11 through 13. Amend DEC-37 and JN-16 |
 | B10 | **Member verbs write the intent status before they test the Worker version.** The test sits in `mb_deploy` (`bin/handout:6978`), after `pausing` or `removing` is recorded (`bin/handout:7561`, `bin/handout:7389`). After an upgrade that bumps the Worker, an urgent `member rm` stops half way until someone reruns `setup --r2` on the origin machine | Deployed `VERSION` 5: `member pause an` dies `worker_mismatch`, the record reads `pausing`, links still serve and the member's adds are refused | ran, built state | Test the pair in `member_context`. For `rm` and `pause`, carry the deployed script instead of refusing |
 | B11 | **After `--no-r2`, the Worker and bucket can never be purged.** `--no-r2` removes the route and config only (`bin/handout:5891` to `bin/handout:5902`). `PASS=1` stays, and `--purge` (`bin/handout:6428`) and `setup --backend r2` (`bin/handout:5955`) both refuse on it; the purge refusal tells the user to run `--no-r2` | `setup --no-r2`, then `teardown --yes --purge` from an r2 profile on that host: refused, naming `--no-r2` | ran, built state (r2 profile config) | Decide "tenant" by the route, not by `PASS`, or redeploy without `PASS` in `--no-r2`. Purge is a door (data deletion) |
 | B12 | **`leave` never finishes on a Mac with no `trash` command.** `to_trash "$root"` moves the root into itself (`bin/handout:380`) after the keys are gone and the journal is closed (`bin/handout:7856` to `bin/handout:7857`) | `leave`: `mv: Invalid argument`; the record reads `left`, the config stays `role=member`. `leave` and `leave --local` then fail every time | ran, patched (`trash` lookup) | Fix with B02. Close the journal last |
@@ -369,7 +369,7 @@ Not modelled today: Caddy dead under a live cloudflared reads `serving` (B05). A
 
 ### 7.4 `sm-member`: member lifecycle
 
-Owner: `member_can` (`bin/handout:6693`) inside `reg_status` (`bin/handout:6763`). Stored in `u/<member_id>.json`. Initial: none. Terminal: purged.
+Owner: `member_can` (`bin/handout:6693`) inside `reg_status` (`bin/handout:6763`). Stored in `u/<member_id>.json`. Initial: none. Terminal: purged. Square brackets are intent states; the table is the authority where the sketch is crowded.
 
 ```
  none --add--> [adding] --> INVITED --join--> [joining] --> ACTIVE --pause--> [pausing] --> PAUSED
@@ -448,7 +448,7 @@ Owner: `cmd_add_r2` (`bin/handout:4343`). Initial: STAGED. Terminal: DELETED, SW
 | add | UPLOADED, ENFORCED | PUBLISHED (unknown to the user) | the PUT landed but its answer was lost or retried | the trap keeps a prefix a record names (B15) | `bin/handout:4395` |
 | add | PUBLISHED | PUBLISHED | `refresh`: new prefix, If-Match swap | this install's `r2-own` line | `bin/handout:4790` |
 | keep | PUBLISHED | EXPIRED | time; the Worker answers 404 | none | `bin/handout:3696` |
-| change | EXPIRED | DELETED | a person's `ls` with an exported token, or `prune` | gated: an Access-capable token (B18) | `bin/handout:4659` |
+| change | EXPIRED | DELETED | a person's `prune` or `ls` (on an origin `ls` needs an exported token) | gated: an Access-capable token (B18) | `bin/handout:4659` |
 | keep | PUBLISHED | DELETED | `rm` | any publisher | `bin/handout:4690` |
 | add | PUBLISHED | DELETED | `member rm --cloud-links delete` | `origin` is that member | `bin/handout:7452` |
 
@@ -465,7 +465,7 @@ Owner: `cmd_add_r2` (`bin/handout:4343`). Initial: STAGED. Terminal: DELETED, SW
 | unexpired | absent | write the pointer; a 412 reports shadowed |
 | unexpired | any other record | report shadowed |
 
-**Member** (`r2_reconcile_member`, `bin/handout:4260`): hourly with its own Keychain key, and on `ls` and `prune`. Own pointer: v:3 whose `origin` is this member. It reads its own record first and writes nothing when that says removing, removed or left (`bin/handout:4265`). `m/` is listed before `t/`. First match wins.
+**Member** (`r2_reconcile_member`, `bin/handout:4260`): hourly with its own Keychain key, on `prune`, and on `ls` with an exported token. Own pointer: v:3 whose `origin` is this member. It reads its own record first and writes nothing when that says removing, removed or left (`bin/handout:4265`). `m/` is listed before `t/`. First match wins.
 
 | # | Local row | `m/<id>` | `t/<id>` | Action |
 |---|---|---|---|---|
