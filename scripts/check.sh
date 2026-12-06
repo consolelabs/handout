@@ -38,9 +38,18 @@ fi
 
 PR_TITLE="${CHECK_PR_TITLE-}"
 PR_BODY="${CHECK_PR_BODY-}"
-if [ -z "$PR_TITLE" ] && command -v gh >/dev/null 2>&1; then
-    PR_TITLE="$(gh pr view --json title --jq .title 2>/dev/null || true)"
-    if [ -z "$PR_BODY" ]; then PR_BODY="$(gh pr view --json body --jq .body 2>/dev/null || true)"; fi
+if command -v gh >/dev/null 2>&1; then
+    # gh pr view needs a branch. A detached HEAD has none, so look the PR up by its commit.
+    pr_field() { # pr_field <title|body>
+        local value
+        value="$(gh pr view --json "$1" --jq ".$1" 2>/dev/null || true)"
+        if [ -z "$value" ]; then
+            value="$(gh pr list --search "$HEAD_SHA" --state all --limit 1 --json title,body --jq ".[0].$1 // empty" 2>/dev/null || true)"
+        fi
+        printf '%s' "$value"
+    }
+    if [ -z "$PR_TITLE" ]; then PR_TITLE="$(pr_field title)"; fi
+    if [ -z "$PR_BODY" ]; then PR_BODY="$(pr_field body)"; fi
 fi
 if [ -z "$PR_TITLE" ]; then
     PR_TITLE="$(git log -1 --format=%s 2>/dev/null || true)"
@@ -59,6 +68,20 @@ step() { # step <label> <command...>
         fails=$((fails + 1))
         echo "== $label: FAILED"
     fi
+}
+
+# swift test prints thousands of characters. Show the pass count only, or the full output on a failure.
+swift_summary=""
+swift_tests() {
+    local log rc
+    log="$(mktemp)" || return 1
+    swift test --package-path mac >"$log" 2>&1
+    rc=$?
+    swift_summary="$(grep -E 'Executed [0-9]+ tests?' "$log" | tail -n 1 | sed 's/^[[:space:]]*//')"
+    if [ "$rc" -ne 0 ]; then cat "$log"; fi
+    rm -f "$log"
+    echo "${swift_summary:-no test count in the swift test output}"
+    return "$rc"
 }
 
 if [ -f scripts/check-owners.sh ]; then step "owners (CI-05)" bash scripts/check-owners.sh; fi
@@ -80,7 +103,7 @@ step "suite shards (tests/ci/shards.txt)" bash tests/ci/shard-check.sh
 if [ "$fast" -eq 1 ]; then
     echo "note  --fast: swift test skipped"
 elif command -v swift >/dev/null 2>&1; then
-    step "Handout Bar (swift test)" swift test --package-path mac
+    step "Handout Bar (swift test)" swift_tests
 else
     echo "note  swift is not installed, so the Handout Bar tests are skipped here; CI runs them"
 fi
@@ -88,6 +111,7 @@ if [ "$suite" -eq 1 ]; then
     step "suite (tests/share.sh)" bash tests/share.sh
 fi
 
+if [ -n "$swift_summary" ]; then echo "swift test: $swift_summary"; fi
 if [ "$fails" -ne 0 ]; then
     echo "check: $fails failed"
     exit 1

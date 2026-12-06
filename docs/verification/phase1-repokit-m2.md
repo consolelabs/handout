@@ -8,7 +8,24 @@ Phase 1A adopts the harness under the `public-app` profile and brings the repo t
 
 ## Green runs
 
-Command: repokit check --profile public-app . (a binary built with go build ./cmd/repokit from the Repokit repo at 19a58e9)
+The primary check. One command, from a checkout of this repo, with or without a branch. It runs owners, the secret scan, PR shape, the leak gate, the feature registry sync, the bash 3.2 parse, shellcheck, the shard check and `swift test --package-path mac`.
+
+Command: bash scripts/check.sh
+Exit: 0
+Output (trimmed; run on a detached HEAD):
+owners: 18 paths, all have a row
+secret-scan: 912 tracked files, no secret found
+pr-shape: 0 failed
+check-no-tenant-leak: PASS (912 files scanned, 0 leaks)
+features-sync: PASS (37 rows, 36 shipped)
+shard-check: 87 sections, 3 shards, each section in exactly one
+swift test: Executed 428 tests, with 0 failures (0 unexpected) in 7.234 (7.268) seconds
+check: all clear
+Verdict: PASS
+
+An external check: the `repokit` CLI lives in another repo, so a sandbox that holds only this repo cannot run it.
+
+External command (from a checkout of the Repokit repo at 19a58e9): go run ./cmd/repokit check --profile public-app <path to this repo>
 Exit: 0
 Output:
 Level: M2 enforced
@@ -17,33 +34,6 @@ S1 Design 2/2, S2 Plan 2/2, S3 Build 8/8, S4 Verify 5/5, S5 Merge 5/5, S6 CI 6/6
 Verdict: PASS
 
 No waiver is used. The CI-06 warning about `release.yml` that the baseline printed is gone. The baseline on `main` was `Level: M0 none`, 9 of 32.
-
-Command: /bin/bash -n bin/handout && /bin/bash -n install.sh && shellcheck bin/handout install.sh && shellcheck --severity=warning scripts/*.sh .githooks/pre-commit .githooks/pre-push
-Exit: 0
-Output:
-(no output; each script in scripts/ and .githooks/ also parses under /bin/bash 3.2)
-Verdict: PASS
-
-Command: bash tests/ci/shard-check.sh; bash scripts/check-owners.sh; bash scripts/secret-scan.sh; bash scripts/check-no-tenant-leak.sh
-Exit: 0
-Output:
-shard-check: 87 sections, 3 shards, each section in exactly one
-owners: 18 paths, all have a row
-secret-scan: 912 tracked files, no secret found
-check-no-tenant-leak: PASS (912 files scanned, 0 leaks)
-Verdict: PASS
-
-Command: swift test --package-path mac
-Exit: 0
-Output:
-Executed 428 tests, with 0 failures (0 unexpected) in 6.373 (6.407) seconds
-Verdict: PASS
-
-Command: bash scripts/check-features-sync.sh
-Exit: 0
-Output:
-features-sync: PASS (37 rows, 36 shipped)
-Verdict: PASS
 
 The full suite ran on the first 1A commit (6eb67d8). Nothing it runs or reads (`bin/`, `tests/`, `README.md`, `CHANGELOG.md`, `docs/setup.md`, `docs/how-it-works.md`, SPEC-009) changes in this PR.
 
@@ -91,6 +81,16 @@ features-sync: line 18: Shipped row 'Live dev-server shares (...)' cites missing
 features-sync: line 21: Shipped row 'Link lifecycle (...)' cites missing Tests / Verification proof path: docs/verification/no-such-proof.md
 features-sync: FAILED (3 problem(s) in docs/FEATURES.md)
 Verdict: RED, as expected. A Shipped row that cites a missing path fails; negctl restored the file and the check was green again (exit 0).
+
+The PR lookup in `scripts/check.sh` on a detached HEAD, where `gh pr view` finds no branch. The same clone at 3f16c0d, whose commit body has no `no-board-row:` line, with the script from before the fix:
+
+Command: git checkout --detach 3f16c0d && bash scripts/check.sh --fast
+Exit: 1
+Output:
+FAIL  board (PLAN-04): a behavior path changed, _meta/BACKLOG.md did not, and the body has no issue link
+pr-shape: 1 failed
+check: 1 failed
+Verdict: RED, as expected. With the fixed script in the same clone the PR is found by its commit sha, and the run ends `check: all clear` (exit 0).
 
 ## Not proven
 
