@@ -65,7 +65,13 @@ if [ -f scripts/check-owners.sh ]; then step "owners (CI-05)" bash scripts/check
 if [ -f scripts/secret-scan.sh ]; then step "secret scan (BLD-06)" bash scripts/secret-scan.sh; fi
 if [ -f scripts/pr-shape.sh ]; then step "PR shape (PLAN-04, VER-02 to VER-05, MRG-02, REL-01, BLD-02)" bash scripts/pr-shape.sh; fi
 if [ -f scripts/check-no-tenant-leak.sh ]; then step "tenant leak gate" bash scripts/check-no-tenant-leak.sh; fi
-if [ -f scripts/check-features-sync.sh ]; then step "feature registry sync" bash scripts/check-features-sync.sh; fi
+# docs/FEATURES.md lands with the feature registry. Until then this local run notes the gap;
+# the lint job in ci.yml runs check-features-sync.sh unconditionally, so a missing file fails CI.
+if [ -f docs/FEATURES.md ]; then
+    step "feature registry sync" bash scripts/check-features-sync.sh
+else
+    echo "note  docs/FEATURES.md is missing, so the feature registry sync is skipped here; CI fails on it"
+fi
 
 # The repo's own commands, the same ones CI runs (AGENTS.md, Commands).
 step "parse under /bin/bash 3.2" bash -c '/bin/bash -n bin/handout && /bin/bash -n install.sh'

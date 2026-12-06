@@ -5,7 +5,7 @@ description: Change what a screen or page shows. Use when a task touches UI code
 
 # Change the UI
 
-Run every command from the repo root. This file holds the steps only; `AGENTS.md` holds the rules. Fill in the blanks marked TODO for this repo's stack.
+Run every command from the repo root. This file holds the steps only; `AGENTS.md` holds the rules. The UI here is Handout Bar (`mac/`) and the landing page (`site/index.html`).
 
 ## 1. Find the design source
 
@@ -13,7 +13,7 @@ Read the design guideline and the canvas link in `docs/product/design/` before y
 
 ## 2. Run it locally
 
-Start the app the way a user sees it. TODO: the command that starts this repo's UI.
+Start the app the way a user sees it. Handout Bar: `bash mac/build.sh 0.0.0` builds an unsigned app, and `bash mac/shots.sh <scenario> <step file>` drives it against the fake CLI under `mac/Tests/fixtures/bin/` and saves light and dark screenshots (it needs Accessibility for your terminal). The landing page: open `site/index.html` in a browser, then run `bash site/check.sh`.
 
 ## 3. Capture before
 
