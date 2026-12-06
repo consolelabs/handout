@@ -5,29 +5,37 @@
 #   bash scripts/check.sh            the harness checks, parse, lint, shards, leak gates, Swift tests
 #   bash scripts/check.sh --fast     the same without the Swift tests
 #   bash scripts/check.sh --suite    the same plus the bash suite (bash tests/share.sh, minutes)
+#   bash scripts/check.sh --shards   the same plus the suite as the 3 CI shards in parallel
+#                                    (chain, members-a, members-b on port bases 46100 to 46300)
 #
 # A tool that is not installed (shellcheck, swift) is skipped with a note: CI
-# runs it. Exit 0 all clear, 1 a check failed, 2 no base ref or a bad flag.
+# runs it. With no base ref (a tagless shallow clone) the PR-shape check is
+# skipped with a note instead of failing. Exit 0 all clear, 1 a check failed,
+# 2 a bad flag.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
 
 fast=0
 suite=0
+shards=0
 for arg in "$@"; do
     case "$arg" in
     --fast) fast=1 ;;
     --suite) suite=1 ;;
+    --shards) shards=1 ;;
     *)
-        echo "check: unknown flag $arg (use --fast or --suite)" >&2
+        echo "check: unknown flag $arg (use --fast, --suite or --shards)" >&2
         exit 2
         ;;
     esac
 done
 
 base_ref="${CHECK_BASE_REF:-origin/main}"
+have_base=1
 if ! BASE_SHA="$(git merge-base "$base_ref" HEAD 2>/dev/null)"; then
-    echo "check: no merge base with $base_ref. Run: git fetch origin main" >&2
-    exit 2
+    have_base=0
+    BASE_SHA=""
+    echo "note  no merge base with $base_ref: the PR-shape check is skipped (a shallow clone has no base ref)"
 fi
 HEAD_SHA="$(git rev-parse HEAD)"
 export BASE_SHA HEAD_SHA
@@ -84,9 +92,39 @@ swift_tests() {
     return "$rc"
 }
 
+# Parallel shards: the three CI shards of tests/ci/shards.txt at once, one process
+# each on its own SHARE_TEST_PORT_BASE so the servers they start never collide. Each
+# shard logs to its own file; a failing shard shows the tail of its log. Exit 1 when
+# any shard fails. bash 3.2 safe: no wait -n, no associative arrays.
+shard_names=(chain members-a members-b)
+shard_bases=(46100 46200 46300)
+run_shards() {
+    local dir i rc=0 failed=0 t0=$SECONDS
+    local pids=() starts=()
+    dir="$(mktemp -d)" || return 1
+    for i in "${!shard_names[@]}"; do
+        starts[i]=$SECONDS
+        SHARE_TEST_PORT_BASE="${shard_bases[i]}" bash tests/ci/run-shard.sh "${shard_names[i]}" >"$dir/${shard_names[i]}.log" 2>&1 &
+        pids[i]=$!
+    done
+    for i in "${!shard_names[@]}"; do
+        if wait "${pids[i]}"; then
+            echo "  ok    shard ${shard_names[i]} (port base ${shard_bases[i]}, $((SECONDS - starts[i]))s)"
+        else
+            echo "  FAIL  shard ${shard_names[i]} (port base ${shard_bases[i]}, $((SECONDS - starts[i]))s): last 40 log lines"
+            tail -n 40 "$dir/${shard_names[i]}.log"
+            failed=$((failed + 1))
+            rc=1
+        fi
+    done
+    echo "shards: $((SECONDS - t0))s wall clock, ${#shard_names[@]} shards, $failed failed"
+    rm -rf "$dir"
+    return "$rc"
+}
+
 if [ -f scripts/check-owners.sh ]; then step "owners (CI-05)" bash scripts/check-owners.sh; fi
 if [ -f scripts/secret-scan.sh ]; then step "secret scan (BLD-06)" bash scripts/secret-scan.sh; fi
-if [ -f scripts/pr-shape.sh ]; then step "PR shape (PLAN-04, VER-02 to VER-05, MRG-02, REL-01, BLD-02)" bash scripts/pr-shape.sh; fi
+if [ "$have_base" -eq 1 ] && [ -f scripts/pr-shape.sh ]; then step "PR shape (PLAN-04, VER-02 to VER-05, MRG-02, REL-01, BLD-02)" bash scripts/pr-shape.sh; fi
 if [ -f scripts/check-no-tenant-leak.sh ]; then step "tenant leak gate" bash scripts/check-no-tenant-leak.sh; fi
 step "feature registry sync" bash scripts/check-features-sync.sh
 
@@ -107,7 +145,9 @@ elif command -v swift >/dev/null 2>&1; then
 else
     echo "note  swift is not installed, so the Handout Bar tests are skipped here; CI runs them"
 fi
-if [ "$suite" -eq 1 ]; then
+if [ "$shards" -eq 1 ]; then
+    step "suite as parallel shards" run_shards
+elif [ "$suite" -eq 1 ]; then
     step "suite (tests/share.sh)" bash tests/share.sh
 fi
 
