@@ -92,16 +92,28 @@ swift_tests() {
     return "$rc"
 }
 
-# Parallel shards: the three CI shards of tests/ci/shards.txt at once, one process
-# each on its own SHARE_TEST_PORT_BASE so the servers they start never collide. Each
+# Parallel shards: the three CI shards of tests/ci/shards.txt at once. Each runs in its
+# own view of the repo (a directory of symlinks into this checkout) on its own
+# SHARE_TEST_PORT_BASE. The suite derives bin/handout's path from share.sh's location
+# ($SH) and its end-of-run guards count `pgrep -f "$SH serve"`, so shards on the one
+# path would see each other's servers and fail; the symlinked path keeps each $SH
+# distinct while still exercising the working tree, uncommitted edits included. Each
 # shard logs to its own file and stamps its own elapsed seconds; a failing shard shows
 # its FAIL lines plus the tail of its log. Exit 1 when any shard fails.
 # bash 3.2 safe: no wait -n, no associative arrays.
 shard_names=(chain members-a members-b)
 shard_bases=(46100 46200 46300)
-run_one_shard() { # run_one_shard <name> <port-base> <log> <timefile>
+shard_tree() { # shard_tree <dir>: a symlink view of this checkout, so $SH inside is unique
+    local e
+    mkdir -p "$1" || return 1
+    for e in "$PWD"/* "$PWD"/.[!.]* "$PWD"/..?*; do
+        [ -e "$e" ] || continue
+        ln -s "$e" "$1/$(basename "$e")" || return 1
+    done
+}
+run_one_shard() { # run_one_shard <name> <port-base> <log> <timefile> <tree>
     local t0=$SECONDS rc
-    SHARE_TEST_PORT_BASE="$2" bash tests/ci/run-shard.sh "$1" >"$3" 2>&1
+    SHARE_TEST_PORT_BASE="$2" bash "$5/tests/ci/run-shard.sh" "$1" >"$3" 2>&1
     rc=$?
     echo $((SECONDS - t0)) >"$4"
     return "$rc"
@@ -111,7 +123,8 @@ run_shards() {
     local pids=()
     dir="$(mktemp -d)" || return 1
     for i in "${!shard_names[@]}"; do
-        run_one_shard "${shard_names[i]}" "${shard_bases[i]}" "$dir/${shard_names[i]}.log" "$dir/${shard_names[i]}.time" &
+        shard_tree "$dir/${shard_names[i]}" || { rm -rf "$dir"; return 1; }
+        run_one_shard "${shard_names[i]}" "${shard_bases[i]}" "$dir/${shard_names[i]}.log" "$dir/${shard_names[i]}.time" "$dir/${shard_names[i]}" &
         pids[i]=$!
     done
     for i in "${!shard_names[@]}"; do
