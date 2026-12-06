@@ -1,8 +1,10 @@
-# Proof of done: phase1a-repokit-m2-harness
+# Proof of done: phase1-repokit-m2
 
 Date: 2026-12-06. Branch: `chore/phase1a-repokit-m2-harness`.
 
-Adopts the Repokit harness under the `public-app` profile and brings the repo to Level M2 enforced. One `kit.toml` replaces `.kit.toml`. `AGENTS.md` is the single instruction file, citing Repokit control IDs; the `CLAUDE.md` shim is removed and its lessons live in `.claude/memory/`. New: the harness scripts, the git hooks, `.github/workflows/repokit.yml`, the playbooks, the Cursor render, `docs/team/TEAM-WORKFLOW.md`, `docs/team/digest.md`, `docs/product/design/guideline.md`, and two Handout gates, `scripts/check-no-tenant-leak.sh` and `scripts/check-features-sync.sh`. `release.yml` gains a concurrency block, and the CI lint job runs the two gates. Home paths, an Apple Team ID and real emails are redacted from dated records, token by token. `bin/handout`, `mac/`, `site/` and every wire or on-disk format are untouched.
+Two parts in one PR. Phase 1A adopts the Repokit harness. Phase 1B adds `docs/FEATURES.md`, `docs/product/ROADMAP.md` and `docs/product/USER-JOURNEY.md`, and brings the status text up to v0.10.0. Every run below is on the combined tree unless its line says otherwise.
+
+Phase 1A adopts the harness under the `public-app` profile and brings the repo to Level M2 enforced. One `kit.toml` replaces `.kit.toml`. `AGENTS.md` is the single instruction file, citing Repokit control IDs; the `CLAUDE.md` shim is removed and its lessons live in `.claude/memory/`. New: the harness scripts, the git hooks, `.github/workflows/repokit.yml`, the playbooks, the Cursor render, `docs/team/TEAM-WORKFLOW.md`, `docs/team/digest.md`, `docs/product/design/guideline.md`, and two Handout gates, `scripts/check-no-tenant-leak.sh` and `scripts/check-features-sync.sh`. `release.yml` gains a concurrency block, and the CI lint job runs the two gates. Home paths, an Apple Team ID and real emails are redacted from dated records, token by token. `bin/handout`, `mac/`, `site/` and every wire or on-disk format are untouched.
 
 ## Green runs
 
@@ -27,8 +29,8 @@ Exit: 0
 Output:
 shard-check: 87 sections, 3 shards, each section in exactly one
 owners: 18 paths, all have a row
-secret-scan: 908 tracked files, no secret found
-check-no-tenant-leak: PASS (908 files scanned, 0 leaks)
+secret-scan: 912 tracked files, no secret found
+check-no-tenant-leak: PASS (912 files scanned, 0 leaks)
 Verdict: PASS
 
 Command: swift test --package-path mac
@@ -37,19 +39,13 @@ Output:
 Executed 428 tests, with 0 failures (0 unexpected) in 6.373 (6.407) seconds
 Verdict: PASS
 
-Command: bash scripts/check-features-sync.sh, with the feature registry from the Phase 1B branch copied to docs/FEATURES.md (untracked, removed after)
+Command: bash scripts/check-features-sync.sh
 Exit: 0
 Output:
 features-sync: PASS (37 rows, 36 shipped)
 Verdict: PASS
 
-Without that file the check fails loudly, as it should until the registry lands:
-
-Command: bash scripts/check-features-sync.sh
-Exit: 1
-Output:
-features-sync: docs/FEATURES.md is missing
-Verdict: RED, as expected. The registry is not on this branch; `scripts/check.sh` notes the gap locally and the CI lint job fails on it.
+The full suite ran on the first 1A commit (6eb67d8). Nothing it runs or reads (`bin/`, `tests/`, `README.md`, `CHANGELOG.md`, `docs/setup.md`, `docs/how-it-works.md`, SPEC-009) changes in this PR.
 
 Command: SHARE_TEST_PORT_BASE=46100 bash tests/share.sh
 Exit: 0
@@ -57,17 +53,21 @@ Output:
 1970 checks, PASS
 Verdict: PASS
 
-Command: CHECK_PR_TITLE="chore: adopt the Repokit harness at M2 (public-app)" CHECK_PR_BODY="no-board-row: repo harness adoption, tracked by the Phase 1 integration" bash scripts/check.sh
+The suite sections that read the docs, run again on the combined tree:
+
+Command: SHARE_TEST_PORT_BASE=47100 SHARE_TEST_ONLY='docs cover every|^tenant docs|^members: phase 0' bash tests/share.sh
 Exit: 0
-Output (trimmed to the result lines):
-pr-shape: 0 failed
-Executed 428 tests, with 0 failures (0 unexpected) in 6.882 (6.912) seconds
-check: all clear
+Output (trimmed):
+  ok    every handout state field name appears in docs/how-it-works.md
+  ok    every tenant command, flag, and state key in the docs is in bin/share
+  ok    every member verb, flag, config key and code in the docs is in bin/share, and the docs name each
+  ok    mm OT-19: handout version equals the newest CHANGELOG heading
+1628 checks, PASS (filtered by SHARE_TEST_ONLY: 68 sections ran, the rest skipped)
 Verdict: PASS
 
 ## Negative control
 
-Three gates, each broken once with `scripts/negctl.sh` or by hand, red, restored, green.
+Three gates, each broken once with `scripts/negctl.sh` on the combined tree: green, red, restored, green.
 
 Command: bash scripts/negctl.sh "bash scripts/check-no-tenant-leak.sh" "printf 'see /Users/%s/notes\n' realperson >> docs/setup.md"
 Exit: 1 (under the break)
@@ -83,14 +83,14 @@ owners: FAIL
   no owner row: scripts/negctl.sh
 Verdict: RED, as expected. Dropping one owner row fails CI-05; negctl restored the file and the check was green again (exit 0).
 
-Command: bash scripts/check-features-sync.sh, with the Phase 1B registry copied in and one proof path renamed to `docs/verification/no-such-proof.md`
-Exit: 1
-Output:
+Command: bash scripts/negctl.sh "bash scripts/check-features-sync.sh" "perl -i -pe 's{docs/verification/live-shares.md}{docs/verification/no-such-proof.md}' docs/FEATURES.md"
+Exit: 1 (under the break)
+Output (row names trimmed):
 features-sync: line 17: Shipped row 'Snapshot publishing (...)' cites missing Tests / Verification proof path: docs/verification/no-such-proof.md
 features-sync: line 18: Shipped row 'Live dev-server shares (...)' cites missing Tests / Verification proof path: docs/verification/no-such-proof.md
 features-sync: line 21: Shipped row 'Link lifecycle (...)' cites missing Tests / Verification proof path: docs/verification/no-such-proof.md
 features-sync: FAILED (3 problem(s) in docs/FEATURES.md)
-Verdict: RED, as expected. A Shipped row that cites a missing path fails; with the registry copied back unchanged it was green again (`features-sync: PASS (37 rows, 36 shipped)`, exit 0).
+Verdict: RED, as expected. A Shipped row that cites a missing path fails; negctl restored the file and the check was green again (exit 0).
 
 ## Not proven
 
