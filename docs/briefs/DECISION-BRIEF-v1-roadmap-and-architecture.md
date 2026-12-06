@@ -116,7 +116,7 @@ Two pages exist, and they disagree about money in public.
 
 | Item | State | Recommended |
 |---|---|---|
-| `handout.so` | Owner item 306, tracked outside this repo. No file here uses the domain yet | Register it before any public page names it. Run the trademark search before v1.0 |
+| `handout.so` | Owner item 306, tracked outside this repo. No file here uses the domain yet | Register it before any public page names it, this brief included. Run the trademark search before v1.0 |
 | #72, rename | The rename shipped. The rest of its plan (new env prefix, new folders, new service label) conflicts with the kept-names door | Close it. Keep only the domain and trademark checks |
 | #73, landing page | `site/` shipped in #90. The issue also asks for the product's own domain | Close it when the D3 page is live on the domain |
 | #71, promo screenshots | Open | Wait for the v0.12 screens, or shoot them twice |
@@ -266,5 +266,7 @@ The order follows the audit, which puts B04 and B12 beside the P0s.
 | **D6** | Signing identity | Keep | Move before v1.0 | n/a | **6B** |
 
 Reply with one line, for example: `1A 2A 3B 4A 5B 6B, start v0.11`. Or just `defaults, start v0.11`.
+
+Picking 1C, 2C or 4C reverses a written non-goal, so it also means an edit to `DIRECTION.md`, a door path.
 
 `start v0.11` starts steps 1 to 7, without B11. B11 and the longer ids each wait for their own yes. If only one thing starts, make it step 1.
