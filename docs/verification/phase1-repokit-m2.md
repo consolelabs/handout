@@ -23,38 +23,6 @@ swift test: Executed 428 tests, with 0 failures (0 unexpected) in 7.234 (7.268) 
 check: all clear
 Verdict: PASS
 
-An external check: the `repokit` CLI lives in another repo, so a sandbox that holds only this repo cannot run it.
-
-External command (from a checkout of the Repokit repo at 19a58e9): go run ./cmd/repokit check --profile public-app <path to this repo>
-Exit: 0
-Output:
-Level: M2 enforced
-Controls: 32 of 32 pass (profile public-app)
-S1 Design 2/2, S2 Plan 2/2, S3 Build 8/8, S4 Verify 5/5, S5 Merge 5/5, S6 CI 6/6, S7 Release 4/4
-Verdict: PASS
-
-No waiver is used. The CI-06 warning about `release.yml` that the baseline printed is gone. The baseline on `main` was `Level: M0 none`, 9 of 32.
-
-The full suite ran on the first 1A commit (6eb67d8). Nothing it runs or reads (`bin/`, `tests/`, `README.md`, `CHANGELOG.md`, `docs/setup.md`, `docs/how-it-works.md`, SPEC-009) changes in this PR.
-
-Command: SHARE_TEST_PORT_BASE=46100 bash tests/share.sh
-Exit: 0
-Output:
-1970 checks, PASS
-Verdict: PASS
-
-The suite sections that read the docs, run again on the combined tree:
-
-Command: SHARE_TEST_PORT_BASE=47100 SHARE_TEST_ONLY='docs cover every|^tenant docs|^members: phase 0' bash tests/share.sh
-Exit: 0
-Output (trimmed):
-  ok    every handout state field name appears in docs/how-it-works.md
-  ok    every tenant command, flag, and state key in the docs is in bin/share
-  ok    every member verb, flag, config key and code in the docs is in bin/share, and the docs name each
-  ok    mm OT-19: handout version equals the newest CHANGELOG heading
-1628 checks, PASS (filtered by SHARE_TEST_ONLY: 68 sections ran, the rest skipped)
-Verdict: PASS
-
 ## Negative control
 
 Three gates, each broken once with `scripts/negctl.sh` on the combined tree: green, red, restored, green.
@@ -82,15 +50,19 @@ features-sync: line 21: Shipped row 'Link lifecycle (...)' cites missing Tests /
 features-sync: FAILED (3 problem(s) in docs/FEATURES.md)
 Verdict: RED, as expected. A Shipped row that cites a missing path fails; negctl restored the file and the check was green again (exit 0).
 
-The PR lookup in `scripts/check.sh` on a detached HEAD, where `gh pr view` finds no branch. The same clone at 3f16c0d, whose commit body has no `no-board-row:` line, with the script from before the fix:
+## External and CI-only records (not re-run in tagless single-repo sandbox)
 
-Command: git checkout --detach 3f16c0d && bash scripts/check.sh --fast
-Exit: 1
-Output:
-FAIL  board (PLAN-04): a behavior path changed, _meta/BACKLOG.md did not, and the body has no issue link
-pr-shape: 1 failed
-check: 1 failed
-Verdict: RED, as expected. With the fixed script in the same clone the PR is found by its commit sha, and the run ends `check: all clear` (exit 0).
+These are records of past runs and CI evidence. They are not commands to re-run in a sandbox: each one needs the full git history and tags, another repo, or an older commit.
+
+| Record | Where it ran | Result | Why a sandbox cannot re-run it |
+|---|---|---|---|
+| The bash suite, in shards | GitHub CI on PR #97 at 0077877, [run 47678323843](https://github.com/consolelabs/handout/actions/runs/47678323843) | 6 of 6 jobs that ran tests or lint passed: `lint`, `test (chain)`, `test (members-a)`, `test (members-b)`, `test-macos`, `mac` | The suite reads the v0.5.1 script from its git tag. In a shallow clone with no tags, 2 checks fail for that reason |
+| The bash suite, whole (`tests/share.sh`) | By hand at 6eb67d8, the first harness commit | 1970 checks, PASS | Same, and it takes about 25 minutes |
+| The suite sections that read the docs | By hand on the combined tree | 1628 checks, PASS (68 sections) | Same |
+| `repokit check --profile public-app` | By hand, with the CLI from the Repokit repo at 19a58e9 | Level M2 enforced, 32 of 32, no waivers. `main` was M0, 9 of 32 | The CLI lives in another repo |
+| `scripts/check.sh` from before the detached-HEAD fix | By hand, in a detached clone at 3f16c0d | Red on PLAN-04, as expected. The fixed script in the same clone: all clear | A shallow clone does not hold that commit |
+
+Nothing the suite runs or reads (`bin/`, `tests/`, `README.md`, `CHANGELOG.md`, `docs/setup.md`, `docs/how-it-works.md`, SPEC-009) changes in this PR.
 
 ## Not proven
 
