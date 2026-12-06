@@ -9,9 +9,10 @@
 #                                    (chain, members-a, members-b on port bases 46100 to 46300)
 #
 # A tool that is not installed (shellcheck, swift) is skipped with a note: CI
-# runs it. With no base ref (a tagless shallow clone) the PR-shape check is
-# skipped with a note instead of failing. Exit 0 all clear, 1 a check failed,
-# 2 a bad flag.
+# runs it. The PR-shape check is skipped with a note only when there is no
+# merge base AND the clone is shallow AND neither CHECK_BASE_REF nor CI is
+# set; anywhere else a missing merge base still exits 2. Exit 0 all clear,
+# 1 a check failed, 2 a bad flag or no base ref.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
 
@@ -33,9 +34,16 @@ done
 base_ref="${CHECK_BASE_REF:-origin/main}"
 have_base=1
 if ! BASE_SHA="$(git merge-base "$base_ref" HEAD 2>/dev/null)"; then
-    have_base=0
-    BASE_SHA=""
-    echo "note  no merge base with $base_ref: the PR-shape check is skipped (a shallow clone has no base ref)"
+    # Fail closed, with one narrow carve-out: a tagless shallow clone run standalone
+    # (no CHECK_BASE_REF override, no CI) has no base ref to diff against at all.
+    if [ "$(git rev-parse --is-shallow-repository 2>/dev/null)" = "true" ] && [ -z "${CHECK_BASE_REF-}" ] && [ -z "${CI-}" ]; then
+        have_base=0
+        BASE_SHA=""
+        echo "note  no merge base with $base_ref: the PR-shape check is skipped (a shallow clone has no base ref)"
+    else
+        echo "check: no merge base with $base_ref. Run: git fetch origin main" >&2
+        exit 2
+    fi
 fi
 HEAD_SHA="$(git rev-parse HEAD)"
 export BASE_SHA HEAD_SHA
@@ -118,31 +126,60 @@ run_one_shard() { # run_one_shard <name> <port-base> <log> <timefile> <tree>
     echo $((SECONDS - t0)) >"$4"
     return "$rc"
 }
+# The pids and the temp dir an EXIT/INT/TERM trap reaps are globals: a trap runs after
+# the function's locals are gone (memory: exit-trap-reads-globals). pkill -P the shard
+# subshell before kill, since kill alone orphans its foreground child (memory:
+# reap-subshell-children); set +u so bash 3.2 can read an empty list. Deeper
+# descendants (share.sh's children, handout serve) sit more than one level down, so
+# pkill -f on the shard tree path reaps them too; the mktemp dir is unique to this run,
+# and every shard process carries it in argv because $SH points inside the tree.
+shard_tmp_dir=""
+shard_pids=()
+cleanup_shards() { # kill started shards, reap them, drop the temp dir; safe to call twice
+    trap - EXIT INT TERM
+    set +u
+    local pid
+    for pid in ${shard_pids[@]+"${shard_pids[@]}"}; do
+        pkill -P "$pid" 2>/dev/null || true
+        kill "$pid" 2>/dev/null || true
+    done
+    [ -n "$shard_tmp_dir" ] && pkill -f "$shard_tmp_dir" 2>/dev/null
+    wait 2>/dev/null || true
+    [ -n "$shard_tmp_dir" ] && rm -rf "$shard_tmp_dir"
+    shard_pids=()
+    shard_tmp_dir=""
+}
 run_shards() {
-    local dir i rc=0 failed=0 t0=$SECONDS elapsed shard_rc
-    local pids=()
-    dir="$(mktemp -d)" || return 1
+    local i rc=0 failed=0 t0=$SECONDS elapsed shard_rc
+    shard_tmp_dir="$(mktemp -d)" || return 1
+    shard_pids=()
+    trap cleanup_shards EXIT INT TERM
     for i in "${!shard_names[@]}"; do
-        shard_tree "$dir/${shard_names[i]}" || { rm -rf "$dir"; return 1; }
-        run_one_shard "${shard_names[i]}" "${shard_bases[i]}" "$dir/${shard_names[i]}.log" "$dir/${shard_names[i]}.time" "$dir/${shard_names[i]}" &
-        pids[i]=$!
+        if ! shard_tree "$shard_tmp_dir/${shard_names[i]}"; then
+            cleanup_shards
+            return 1
+        fi
+        run_one_shard "${shard_names[i]}" "${shard_bases[i]}" "$shard_tmp_dir/${shard_names[i]}.log" "$shard_tmp_dir/${shard_names[i]}.time" "$shard_tmp_dir/${shard_names[i]}" &
+        shard_pids[i]=$!
     done
     for i in "${!shard_names[@]}"; do
-        if wait "${pids[i]}"; then shard_rc=0; else shard_rc=1; fi
+        if wait "${shard_pids[i]}"; then shard_rc=0; else shard_rc=1; fi
         elapsed="-"
-        [ -f "$dir/${shard_names[i]}.time" ] && read -r elapsed <"$dir/${shard_names[i]}.time"
+        [ -f "$shard_tmp_dir/${shard_names[i]}.time" ] && read -r elapsed <"$shard_tmp_dir/${shard_names[i]}.time"
         if [ "$shard_rc" -eq 0 ]; then
             echo "  ok    shard ${shard_names[i]} (port base ${shard_bases[i]}, ${elapsed}s)"
         else
             echo "  FAIL  shard ${shard_names[i]} (port base ${shard_bases[i]}, ${elapsed}s)"
-            grep -n "  FAIL" "$dir/${shard_names[i]}.log"
-            tail -n 40 "$dir/${shard_names[i]}.log"
+            if [ -f "$shard_tmp_dir/${shard_names[i]}.log" ]; then
+                grep -n "  FAIL" "$shard_tmp_dir/${shard_names[i]}.log"
+                tail -n 40 "$shard_tmp_dir/${shard_names[i]}.log"
+            fi
             failed=$((failed + 1))
             rc=1
         fi
     done
     echo "shards: $((SECONDS - t0))s wall clock, ${#shard_names[@]} shards, $failed failed"
-    rm -rf "$dir"
+    cleanup_shards
     return "$rc"
 }
 
