@@ -4,7 +4,7 @@ Date: 2026-12-07. Audited tree: `ac229fe` (`main`, `SHARE_VERSION` 0.10.0 at `bi
 
 Readers: the Rev D integrator takes sections 2, 5 and 7. The v0.11 planner takes section 6.
 
-Method: every line of `bin/handout` that holds logic was read, the Worker source inside it included (the page CSS, the skill text and most of the dry-seam fixtures were skimmed). Claims were then checked against `docs/SYSTEM-DESIGN.md` Rev C, `docs/research/2026-11-13-implicit-state-machines.md`, SPEC-008 to SPEC-011 and the suite. The serious defects were run in throwaway homes with the suite's own dry seams and stubs. No live profile and no Cloudflare account was touched, so nothing here is proved against the live API.
+Method: every line of `bin/handout` that holds logic was read, the Worker source inside it included (page CSS, page script, the skill text and the Access dry fixtures were skimmed). Claims were then checked against `docs/SYSTEM-DESIGN.md` Rev C, `docs/research/2026-11-13-implicit-state-machines.md`, SPEC-008 to SPEC-011 and the suite. The serious defects were run in throwaway homes with the suite's own dry seams and stubs. No live profile and no Cloudflare account was touched, so nothing here is proved against the live API.
 
 Cite form: `bin/handout:N` is a line at `ac229fe`. `tests/share.sh:N`, `tests/members.sh:N` and `tests/worker.mjs:N` are the suite (`tests/share.sh` sources `tests/members.sh` and runs `tests/worker.mjs`). "The journal readers" are the three helpers at `bin/handout:3136`, `bin/handout:3156` and `bin/handout:3171`.
 
@@ -145,8 +145,6 @@ Status is for the CLI and Worker half. Where a row has a Swift half, builder 2B 
 
 Cross-cutting X1 to X5: X1 (schema 1, additive, `codes_v` 1) holds at `bin/handout:2086` and `bin/handout:51`. X2 holds for guarded refusals (`die_code`, `bin/handout:124`); plain `die` (`bin/handout:47`) is still common. X3 is B08 to B19. X4 is tested at `tests/share.sh:4845`. X5 is `state-fn` (`bin/handout:8526`).
 
-</content>
-</invoke>
 ## 5. Verb contracts
 
 The dispatch table is `bin/handout:8587` to `bin/handout:8633`. Three names in the audit brief are not verbs: `open` and `url` do not exist (both print the help and exit 1), and `reconcile` is an internal pass run by `prune`, `ls` and the hourly loop. Use `ls` or `state` for a link, and the Handout Bar for open.
@@ -215,7 +213,7 @@ Every row is a one-way door: an older CLI or a deployed Worker reads it.
 | Sealed bundle | AES-256-CBC, PBKDF2 200,000 rounds, key `share-invite-key:<code>`; HMAC key from `share-invite-mac:<code>` | `bin/handout:6956` to `bin/handout:6961` |
 | `state` | `schema: 1`, keys only added; `codes_v: 1` | `bin/handout:2086`, `bin/handout:51` |
 | Worker bindings | `BUCKET`, `HITS`, `HOST`, `TEAM`, `VERSION`, `SHA`, `PASS`, `ALIASES`, `MEMBERS`, `PAUSED`, `DEPLOY`, `M_<8hex>`, secret `SALT`. No KV | `bin/handout:5316` to `bin/handout:5326` |
-| `X-Share-*` headers | `Worker`, `Gate`, `Deploy`, `Tunnel` on `/healthz` only; `Served` from Caddy, removed before the visitor sees it | `bin/handout:3845` to `bin/handout:3856`, `bin/handout:3742` |
+| `X-Share-*` headers | `Worker`, `Gate`, `Deploy`, `Tunnel` on `/healthz` only; `Served` from Caddy: the Worker removes it, except on a passed 101; a T0 or quick visitor sees it | `bin/handout:3845` to `bin/handout:3856`, `bin/handout:3742` |
 | `min_cli` | Checked by the client before its first PUT or DELETE. An unreadable marker refuses nothing | `bin/handout:4910` to `bin/handout:4920` |
 
 ## 6. Defects
@@ -244,7 +242,7 @@ P0: links or data lost from a normal command. P1: a wrong result, a dead end or 
 | B09 | **A cloud add works while `setup --r2` is dead at its route step.** `op_interrupted_guard` refuses steps 11 and 12 only (`bin/handout:3151`). `op_step 13` is written before the route POST (`bin/handout:5835`), so 13 means "not attached yet". This follows the spec: DEC-37 and the note "13 and later are a finished tenant" are the wrong premise, and `tests/share.sh:4565` asserts it | Kill `setup --r2` at step 13, then `add --cloud f`: a URL prints, no route exists | ran | Refuse 11 through 13. Amend DEC-37 and JN-16 |
 | B10 | **Member verbs write the intent status before they test the Worker version.** The test sits in `mb_deploy` (`bin/handout:6978`), after `pausing` or `removing` is recorded (`bin/handout:7561`, `bin/handout:7389`). After an upgrade that bumps the Worker, an urgent `member rm` stops half way until someone reruns `setup --r2` on the origin machine | Deployed `VERSION` 5: `member pause an` dies `worker_mismatch`, the record reads `pausing`, links still serve and the member's adds are refused | ran, built state | Test the pair in `member_context`. For `rm` and `pause`, carry the deployed script instead of refusing |
 | B11 | **After `--no-r2`, the Worker and bucket can never be purged.** `--no-r2` removes the route and config only (`bin/handout:5891` to `bin/handout:5902`). `PASS=1` stays, and `--purge` (`bin/handout:6428`) and `setup --backend r2` (`bin/handout:5955`) both refuse on it; the purge refusal tells the user to run `--no-r2` | `setup --no-r2`, then `teardown --yes --purge` from an r2 profile on that host: refused, naming `--no-r2` | ran, built state (r2 profile config) | Decide "tenant" by the route, not by `PASS`, or redeploy without `PASS` in `--no-r2`. Purge is a door (data deletion) |
-| B12 | **`leave` never finishes on a Mac with no `trash` command.** `to_trash "$root"` moves the root into itself (`bin/handout:380`) after the keys are gone and the journal is closed (`bin/handout:7856` to `bin/handout:7857`) | `leave`: `mv: Invalid argument`; the record reads `left`, the config stays `role=member`. `leave` and `leave --local` then fail every time | ran, patched (`trash` lookup) | Fix with B02. Close the journal last |
+| B12 | **`leave` never finishes on a Mac with no `trash` command** (an older macOS without one, and none from Homebrew). `to_trash "$root"` moves the root into itself (`bin/handout:380`) after the keys are gone and the journal is closed (`bin/handout:7856` to `bin/handout:7857`) | `leave`: `mv: Invalid argument`; the record reads `left`, the config stays `role=member`. `leave` and `leave --local` then fail every time | ran, patched (`trash` lookup) | Fix with B02. Close the journal last |
 | B13 | **A `migrate` rerun dies on a file name with regex characters.** "Already copied" is a `grep -qE` with the raw name (`bin/handout:1498`), so `plan (v2).txt` never matches and the target refuses the second import (`bin/handout:1279`) | First run dies at the switch, rerun: `import: <id> is already here` | ran | Compare the three fields exactly with `awk`, values through the environment |
 | B14 | **A `setup <host>` rerun drops every `--host` ingress rule.** Step 3 PUTs a fixed two-rule ingress (`bin/handout:6207` to `bin/handout:6208`). Rows and CNAMEs stay, so those links answer 404. Two messages recommend the rerun: `no_tunnel_token` (`bin/handout:54`) and the edited-ingress refusal (`bin/handout:2371`) | `add --host`, then `setup <host>` again | read | Build the ingress from the host rows in the index, between rule 0 and the catch-all |
 | B15 | **A conditional PUT is retried after a 5xx.** `r2_call` retries any method (`bin/handout:4942` to `bin/handout:4947`). If the first PUT landed, the retry answers 412. `add --cloud` then says "another publisher took id ...; nothing was published" (`bin/handout:4394`) while its own link is live; `reg_status` can report `member_not_allowed` for a write that worked (`bin/handout:6790`) | Needs R2 to commit and then answer 5xx. The dry seam returns before the retry loop | read | On a 412 that follows a retry, GET the key and compare it with the body sent |
@@ -284,6 +282,17 @@ P0: links or data lost from a normal command. P1: a wrong result, a dead end or 
 Checked and not a defect at this commit:
 - The two-link `teardown --purge` failure from SPEC-010's review did not reproduce in the dry seam: both links, the Worker and the bucket went in one run.
 - The Worker's pass-through on a failed bucket read is specified (SPEC-008 line 361). Only Rev C's sentence is wrong.
+- SPEC-011 (the media folder index) has no state machine. Its one contract is the `<title>index</title>` first line that `type_of` reads (`bin/handout:4009`).
+
+Open LOW items from SPEC-010's Phase 2 review, beside the two in B30:
+
+| Item | Status | Cite |
+|---|---|---|
+| `add_sweep` removes the journal before a token-less prune can drop the pointer | still open, harmless: the reconcile removes the pointer later | `bin/handout:1195`, `bin/handout:1201` |
+| A failed Access GET clears a true `gate_missing` | still open: only a 404 is listed, then the list is replaced, so a 5xx hides a public link until the next check | `bin/handout:3398` to `bin/handout:3400` |
+| A cloud row's `revoked_by=` prints unsanitized | fixed: every row, cloud rows included, passes `rows_in` | `bin/handout:299` to `bin/handout:302` |
+
+Evidence totals for the 42: 9 ran, 8 ran on a built state, 3 ran patched, 22 read only.
 
 ### 6.4 Suggested waves for v0.11
 
@@ -431,7 +440,7 @@ Owner: `cmd_add` (`bin/handout:839`), `cmd_rm` (`bin/handout:1062`), the reconci
 | keep | LISTED | PAUSED (503) | member paused | v:3 | Worker only; the row does not change | `bin/handout:3687` |
 | keep | PAUSED (503) | LISTED | member resumed | v:3 | Worker only | `bin/handout:7569` |
 | keep | LISTED | REVOKED | admin `rm`, `member rm` | `t/` present, `m/` gone | row gains `revoked revoked_by=`, handle dropped, bytes stay | `bin/handout:4248` |
-| keep | REVOKED | TRASHED | owner `rm`, row expiry, `leave` | none | as `rm` | `bin/handout:1159` |
+| keep | REVOKED | TRASHED | owner `rm`, row expiry, `leave` | none | as `rm` | `bin/handout:1062` |
 
 ### 7.6 `sm-cloud-link`: cloud link
 
@@ -496,7 +505,7 @@ Order is the decision order. `route` (`bin/handout:3654`) runs before any bucket
 | 3 | `REDEEM_METHOD`, redeem | `/_share/redeem` | not POST: 405; POST: 7.11 |
 | 4 | `SHARE_PATH_UNKNOWN` | any other `/_share` path | 404 |
 | 5 | `BAD_PATH` | no `PASS` and not GET or HEAD; or an encoded `/`, `\`, `.` or control byte, or `//` | 405; 400 |
-| 6 | `HEALTHZ` | `/healthz` | 200 `ok`; with `PASS` and the tunnel down, 503 with `X-Share-Tunnel: 0` |
+| 6 | `HEALTHZ` | `/healthz` | 200 `ok`; with `PASS` and the tunnel down, 503 with `X-Share-Tunnel: 0`; not GET or HEAD: 405 |
 | 7 | `PASS_NON_ID` | first segment is not 6 hex | `PASS`: origin; else 404 |
 | 8 | `PASS_MISS` | no record, or the read failed or took over 2 s | `PASS`: origin; else 404 |
 | 9 | `BAD_JSON` | body is not JSON | 404 |
@@ -510,7 +519,7 @@ Order is the decision order. `route` (`bin/handout:3654`) runs before any bucket
 | 17 | `V3_SERVED` | the member answered | its status; a redirect outside `/<id>/`: 502; live row: WebSocket 101 |
 | 18 | `BAD_RECORD` | not a sound v:1, or v:1 past expiry | 404 |
 | 19 | `GATE_DENIED` | gated and the Access JWT fails | 404 |
-| 20 | `CLOUD_OBJECT` | v:1 | 200, 206, 308, 404, 405, 412 or 416; counted as a hit under 400 |
+| 20 | `CLOUD_OBJECT` | v:1 | 200, 206, 308, 400, 404, 405, 412 or 416; counted as a hit under 400 |
 
 An unexpected throw answers 404 (`bin/handout:3933`). Passed and member answers are never counted.
 
@@ -547,15 +556,17 @@ Owner: `lease_take`, `lease_renew`, `lease_release` (`bin/handout:6647` to `bin/
 
 Owner: the CLI writes it (`bin/handout:7123`), the Worker redeems it (`bin/handout:3761`). Initial: none. Terminal: deleted.
 
-| From | To | Event | Guard | Redeem answer, CLI code |
+| From | To | Event | Guard | Redeem answer (Worker row), CLI code |
 |---|---|---|---|---|
 | none | sealed | `member add`, `invite`, `rotate` | hash in the record first; at most 30 days | none |
 | sealed | claimed | POST redeem | 64-hex body, within expiry, etag still matches | none yet |
-| claimed | deleted | the same request | the delete worked | 200, the envelope |
-| claimed | claimed | the same request | the delete failed; the code is spent | 503, `invite_unavailable` |
-| sealed | sealed | POST redeem | bucket read or claim failed | 503, `invite_unavailable` (the code may still work) |
-| sealed | deleted | POST redeem | past expiry | 410, `invite_expired` |
-| none, claimed | same | POST redeem | none | 404, `invite_unknown_or_used` |
+| claimed | deleted | the same request | the delete worked | 200 the envelope (`REDEEM_OK`) |
+| claimed | claimed | the same request | the delete failed; the code is spent | 503 (`REDEEM_UNAVAILABLE`), `invite_unavailable` |
+| sealed | sealed | POST redeem | bucket read or claim failed | 503 (`REDEEM_UNAVAILABLE`), `invite_unavailable`; the code may still work |
+| sealed | deleted | POST redeem | past expiry | 410 (`REDEEM_EXPIRED`), `invite_expired` |
+| none, claimed | same | POST redeem | none | 404 (`REDEEM_UNKNOWN`), `invite_unknown_or_used` |
+| any | same | POST redeem, body not 64 hex | none | 400 (`REDEEM_BAD_BODY`), `invite_unavailable` |
+| any | same | not POST | none | 405 (`REDEEM_METHOD`) |
 | sealed, claimed | deleted | newer code, `member rm`, or `member sync` past expiry | envelope names the member, or expired | none |
 
 ### 7.12 `sm-join` (new sheet)
