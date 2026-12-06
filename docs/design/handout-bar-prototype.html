@@ -1,0 +1,1422 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Handout Bar Design Parity Prototype (CleanShot X + Reflex + Kiri)</title>
+<meta name="description" content="Self-contained interactive prototype for Handout Bar synthesizing CleanShot X calm menu-bar popover and macOS Sequoia settings, Reflex airy cards with dashed amber attention states, and Kiri compact grouped tables.">
+<style>
+:root{
+  --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display","Helvetica Neue",system-ui,sans-serif;
+  --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace;
+  --ease:cubic-bezier(.2,0,0,1);
+  --t-micro:170ms;
+  --t-reveal:260ms;
+  --blue:#0066d6; --accent:#0066d6; --green:#28a745; --green-ink:#166f2c;
+  --orange:#e67e00; --orange-ink:#9a5100; --purple:#7c4dff; --purple-ink:#5c34b8;
+  --teal:#0d9488; --teal-ink:#0f6a78; --red:#dc3545; --red-ink:#b91c2b;
+  --page:#ececee; --ink:#1d1d1f; --ink-2:#4a4a52; --ink-3:#6e6e77; --ink-4:#8a8a94;
+  --win:#f6f6f7; --win-2:#ffffff; --side:rgba(236,236,240,.82); --pop:rgba(248,248,250,.92);
+  --row:#ffffff; --row-hover:rgba(0,0,0,.042); --sel:rgba(0,102,214,.11);
+  --hair:rgba(0,0,0,.085); --hair-2:rgba(0,0,0,.145);
+  --field:#ffffff; --field-b:rgba(0,0,0,.16);
+  --chip:rgba(0,0,0,.055); --chip-ink:#3a3a42;
+  --menubar:rgba(246,246,248,.68); --menubar-ink:#111113;
+  --shadow-win:0 0 0 .5px rgba(0,0,0,.16),0 24px 62px -14px rgba(0,0,0,.28),0 8px 20px -8px rgba(0,0,0,.14);
+  --shadow-pop:0 0 0 .5px rgba(0,0,0,.16),0 18px 44px -10px rgba(0,0,0,.28);
+  --code-bg:#f2f2f5; --code-ink:#23232a;
+  --wall-a:#c7d4da; --wall-b:#e9dfd2; --wall-c:#b2c4cb;
+  --proto:#fbfbfc; --proto-b:rgba(0,0,0,.085);
+  color-scheme:light;
+}
+:root[data-theme="dark"]{
+  --blue:#4da3ff; --accent:#0a74e6; --green:#30d158; --green-ink:#30d158;
+  --orange:#ff9f0a; --orange-ink:#ffb340; --purple:#bf8cff; --purple-ink:#cda6ff;
+  --teal:#2dd4bf; --teal-ink:#5eead4; --red:#ff6369; --red-ink:#ff8085;
+  --page:#121214; --ink:#f2f2f5; --ink-2:#c8c8cf; --ink-3:#9a9aa5; --ink-4:#7d7d88;
+  --win:#222226; --win-2:#2a2a2f; --side:rgba(34,34,39,.84); --pop:rgba(38,38,43,.93);
+  --row:#2f2f35; --row-hover:rgba(255,255,255,.06); --sel:rgba(77,163,255,.20);
+  --hair:rgba(255,255,255,.09); --hair-2:rgba(255,255,255,.16);
+  --field:#1c1c20; --field-b:rgba(255,255,255,.15);
+  --chip:rgba(255,255,255,.085); --chip-ink:#d6d6de;
+  --menubar:rgba(28,28,32,.64); --menubar-ink:#f4f4f7;
+  --shadow-win:0 0 0 .5px rgba(255,255,255,.14),0 0 0 1px rgba(0,0,0,.62),0 26px 66px -10px rgba(0,0,0,.68);
+  --shadow-pop:0 0 0 .5px rgba(255,255,255,.16),0 0 0 1px rgba(0,0,0,.58),0 18px 48px -8px rgba(0,0,0,.62);
+  --code-bg:#1a1a1f; --code-ink:#e4e4ec;
+  --wall-a:#1c2b33; --wall-b:#322922; --wall-c:#182728;
+  --proto:#19191d; --proto-b:rgba(255,255,255,.09);
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--page);color:var(--ink);font:13px/1.42 var(--font);-webkit-font-smoothing:antialiased;overflow-x:hidden}
+button,input{font:inherit;color:inherit}
+.tnum{font-variant-numeric:tabular-nums}
+.mono{font-family:var(--mono)}
+svg.i{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+
+/* ===== Prototype Chrome Bar (strictly outside app windows) ===== */
+#proto{position:sticky;top:0;z-index:50;display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:8px 16px;background:var(--proto);border-bottom:1px solid var(--proto-b)}
+#proto .brand{display:flex;align-items:center;gap:8px;font-weight:600;letter-spacing:-.01em;font-size:13px;margin-right:4px}
+#proto .brand small{font-weight:400;color:var(--ink-3);font-size:11.5px}
+#proto .grp{display:flex;align-items:center;gap:6px}
+#proto .lbl{font-size:10px;color:var(--ink-3);text-transform:uppercase;letter-spacing:.05em;font-weight:600}
+#proto .sp{flex:1}
+.seg{display:inline-flex;flex-wrap:nowrap;padding:2px;border-radius:8px;background:var(--chip);gap:2px}
+.seg button{border:0;background:transparent;padding:3.5px 9px;border-radius:6px;font-size:11.5px;font-weight:500;cursor:pointer;color:var(--ink-2);white-space:nowrap;transition:background var(--t-micro) var(--ease),color var(--t-micro) var(--ease)}
+.seg button:hover{color:var(--ink)}
+.seg button[aria-pressed="true"]{background:var(--win-2);color:var(--ink);box-shadow:0 0 0 .5px var(--hair-2),0 1px 2px rgba(0,0,0,.10)}
+#selftest{font-size:11px;font-weight:600;padding:3px 9px;border-radius:999px;background:var(--chip);color:var(--ink-2);white-space:nowrap}
+#selftest.ok{background:color-mix(in srgb,var(--green) 14%,transparent);color:var(--green-ink)}
+#selftest.fail{background:color-mix(in srgb,var(--red) 14%,transparent);color:var(--red-ink)}
+
+/* ===== Stage & macOS Menu Bar ===== */
+#stage-wrap{position:relative;width:100%;overflow:hidden}
+#stage{position:absolute;left:0;top:0;width:1280px;height:800px;transform-origin:0 0;overflow:hidden;
+  background:radial-gradient(115% 85% at 15% 12%,var(--wall-b),transparent 62%),radial-gradient(95% 85% at 88% 88%,var(--wall-c),transparent 62%),linear-gradient(155deg,var(--wall-a),var(--wall-b))}
+.menubar{position:absolute;left:0;right:0;top:0;height:28px;display:flex;align-items:center;gap:18px;padding:0 14px;background:var(--menubar);backdrop-filter:blur(28px) saturate(170%);-webkit-backdrop-filter:blur(28px) saturate(170%);color:var(--menubar-ink);font-size:12.5px;z-index:10;border-bottom:.5px solid var(--hair)}
+.menubar .app{font-weight:700;letter-spacing:-.01em}
+.menubar .sp{flex:1}
+.menubar .mi{display:flex;align-items:center;height:22px;padding:0 7px;border-radius:5px;gap:5px}
+.menubar .mi.status{cursor:pointer;position:relative}
+.menubar .mi.status.open,.menubar .mi.status:hover{background:rgba(127,127,127,.22)}
+.menubar .mi .dot{width:6px;height:6px;border-radius:50%;background:var(--green)}
+.hb-glyph{width:15px;height:15px;display:block}
+
+/* ===== Shared Windows & Controls ===== */
+.win{position:absolute;background:var(--win);border-radius:12px;box-shadow:var(--shadow-win);overflow:hidden;display:flex;flex-direction:column;opacity:0;transform:scale(.98) translateY(4px);transition:opacity var(--t-reveal) var(--ease),transform var(--t-reveal) var(--ease);pointer-events:none}
+.win.on{opacity:1;transform:none;pointer-events:auto}
+.titlebar{height:40px;display:flex;align-items:center;padding:0 14px;gap:8px;flex:none;position:relative;border-bottom:.5px solid var(--hair);background:var(--win)}
+.traffic{display:flex;gap:8px}
+.traffic i{width:12px;height:12px;border-radius:50%;display:block;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.22)}
+.traffic i:nth-child(1){background:#ff5f57}
+.traffic i:nth-child(2){background:#febc2e}
+.traffic i:nth-child(3){background:#28c840}
+.titlebar .ttl{position:absolute;left:0;right:0;text-align:center;font-weight:600;font-size:13px;pointer-events:none;color:var(--ink)}
+.btn{border:0;border-radius:7px;padding:5px 12px;white-space:nowrap;font-size:12px;font-weight:500;cursor:pointer;background:var(--win-2);color:var(--ink);box-shadow:0 0 0 .5px var(--hair-2),0 1px 1.5px rgba(0,0,0,.07);transition:background var(--t-micro),transform 100ms var(--ease)}
+.btn:hover{background:var(--row-hover)}
+.btn:active{transform:scale(.97)}
+.btn.primary{background:var(--accent);color:#fff;box-shadow:0 1px 2px rgba(0,0,0,.16)}
+.btn.primary:hover{filter:brightness(1.06)}
+.btn.danger{background:color-mix(in srgb,var(--red) 14%,var(--win-2));color:var(--red-ink);box-shadow:0 0 0 .5px color-mix(in srgb,var(--red) 38%,transparent)}
+.btn.small{padding:3.5px 9px;font-size:11.5px;border-radius:6px}
+.btn.ghost{background:transparent;box-shadow:none;color:var(--ink-2)}
+.btn.ghost:hover{background:var(--chip);color:var(--ink)}
+.pill{display:inline-flex;align-items:center;gap:5px;padding:1.5px 8px 1.5px 7px;border-radius:999px;font-size:11px;font-weight:500;line-height:17px;white-space:nowrap}
+.pill::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;flex:none}
+.pill.ok{color:var(--green-ink);background:color-mix(in srgb,var(--green) 14%,transparent)}
+.pill.warn{color:var(--orange-ink);background:color-mix(in srgb,var(--orange) 15%,transparent)}
+.pill.error{color:var(--red-ink);background:color-mix(in srgb,var(--red) 14%,transparent)}
+.pill.muted{color:var(--ink-3);background:var(--chip)}
+.pill.info{color:var(--blue);background:color-mix(in srgb,var(--blue) 13%,transparent)}
+.key{display:inline-flex;gap:1px;color:var(--ink-4);font-size:11.5px;letter-spacing:.02em;font-weight:500}
+.field{height:29px;border-radius:7px;border:0;box-shadow:inset 0 0 0 1px var(--field-b);background:var(--field);color:var(--ink);padding:0 10px;font:12.5px var(--font);outline:none;transition:box-shadow var(--t-micro)}
+.field:focus{box-shadow:inset 0 0 0 1px var(--blue),0 0 0 3px color-mix(in srgb,var(--blue) 24%,transparent)}
+.switch{position:relative;width:34px;height:20px;border-radius:999px;background:var(--hair-2);border:0;padding:0;cursor:pointer;flex:none;transition:background var(--t-micro) var(--ease)}
+.switch::after{content:"";position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.3);transition:transform var(--t-micro) var(--ease)}
+.switch[aria-checked="true"]{background:var(--green)}
+.switch[aria-checked="true"]::after{transform:translateX(14px)}
+.code{background:var(--code-bg);color:var(--code-ink);font:11.5px/1.55 var(--mono);border-radius:8px;padding:10px 12px;white-space:pre-wrap;word-break:break-all;overflow:auto;box-shadow:inset 0 0 0 .5px var(--hair)}
+
+/* Toast */
+.toast{position:absolute;right:18px;bottom:18px;transform:translateY(10px);opacity:0;background:var(--pop);backdrop-filter:blur(24px) saturate(170%);-webkit-backdrop-filter:blur(24px) saturate(170%);box-shadow:var(--shadow-pop);border-radius:10px;padding:9px 14px;min-width:240px;max-width:380px;transition:opacity 200ms var(--ease),transform 200ms var(--ease);z-index:80;pointer-events:none}
+.toast.on{opacity:1;transform:none;pointer-events:auto}
+.toast b{display:block;font-size:12.5px}
+.toast span{color:var(--ink-3);font-size:11.5px}
+
+/* Modal Sheet */
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.24);opacity:0;transition:opacity 180ms var(--ease);pointer-events:none;z-index:40}
+.scrim.on{opacity:1;pointer-events:auto}
+.sheet{position:absolute;left:50%;top:50%;width:520px;max-width:calc(100% - 40px);transform:translate(-50%,-52%) scale(.98);opacity:0;background:var(--win);border-radius:12px;box-shadow:var(--shadow-pop);padding:20px 22px;transition:transform 200ms var(--ease),opacity 180ms var(--ease);pointer-events:none;z-index:41}
+.sheet.on{transform:translate(-50%,-50%) scale(1);opacity:1;pointer-events:auto}
+.sheet h3{margin:0 0 4px;font-size:15px;font-weight:700;letter-spacing:-.01em}
+.sheet p.sub{margin:0 0 14px;color:var(--ink-2);font-size:12.5px}
+.sheet .acts{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+.impact-list{display:flex;flex-direction:column;gap:7px;padding:12px 14px;border-radius:10px;background:var(--row);box-shadow:0 0 0 .5px var(--hair);margin:10px 0}
+.impact-item{display:flex;align-items:flex-start;gap:8px;font-size:12px;line-height:1.4}
+.impact-item .mk{font-weight:700;width:14px;text-align:center;flex:none}
+.impact-item.stop .mk{color:var(--red-ink)}
+.impact-item.keep .mk{color:var(--green-ink)}
+.form-stack{display:flex;flex-direction:column;gap:12px}
+.f-row{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.f-row label{font-size:12.5px;font-weight:500;color:var(--ink)}
+
+/* ===== Surface 1: CleanShot X Menu-Bar Popover (<= 480px, ZERO scroll) ===== */
+#s-pop{position:absolute;inset:0;pointer-events:none}
+#pop{position:absolute;top:36px;right:108px;width:332px;background:var(--pop);backdrop-filter:blur(34px) saturate(180%);-webkit-backdrop-filter:blur(34px) saturate(180%);border-radius:12px;box-shadow:var(--shadow-pop);padding:7px;display:flex;flex-direction:column;gap:0;opacity:0;transform:scale(.96);transform-origin:calc(100% - 26px) 0;transition:opacity 180ms var(--ease),transform 200ms var(--ease);pointer-events:none;overflow:visible}
+#pop.on{opacity:1;transform:none;pointer-events:auto}
+.pop-hd{display:flex;align-items:center;gap:8px;padding:5px 8px 6px}
+.pop-dot{width:8px;height:8px;border-radius:50%;background:var(--green);flex:none}
+.pop-host{font-weight:600;font-size:13px;letter-spacing:-.01em;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pop-meta-tag{font-size:11px;color:var(--ink-3);white-space:nowrap}
+.pop-drop{margin:2px 4px 4px;padding:8px 10px;border-radius:8px;border:1px dashed var(--hair-2);background:color-mix(in srgb,var(--row) 65%,transparent);display:flex;align-items:center;gap:9px;cursor:pointer;transition:border-color var(--t-micro),background var(--t-micro)}
+.pop-drop:hover{border-color:var(--blue);background:color-mix(in srgb,var(--blue) 7%,var(--row))}
+.pop-drop .ico{width:26px;height:26px;border-radius:7px;background:color-mix(in srgb,var(--blue) 12%,transparent);color:var(--blue);display:grid;place-items:center;flex:none}
+.pop-drop .txt{flex:1;min-width:0}
+.pop-drop .txt b{display:block;font-size:12px;font-weight:600;line-height:1.25}
+.pop-drop .txt small{display:block;font-size:11px;color:var(--ink-3)}
+.pop-div{height:.5px;background:var(--hair-2);margin:5px 6px}
+.pop-sec-lbl{padding:2px 9px 3px;font-size:10.5px;font-weight:600;color:var(--ink-3);letter-spacing:.02em;display:flex;justify-content:space-between;align-items:center}
+.pop-recent{display:flex;flex-direction:column;gap:1px}
+.pop-link{display:flex;align-items:center;gap:8px;padding:5px 9px;border-radius:6px;cursor:pointer;transition:background var(--t-micro);position:relative;border:0;background:transparent;text-align:left;width:100%}
+.pop-link:hover{background:var(--row-hover)}
+.pop-link .ldot{width:6px;height:6px;border-radius:50%;background:var(--green);flex:none}
+.pop-link .ldot.warn{background:var(--orange)}
+.pop-link .lname{flex:1;min-width:0;font-size:12.5px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pop-link .lmeta{font-size:11px;color:var(--ink-3);white-space:nowrap;flex:none}
+.pop-link .lcopied{display:none;font-size:11px;font-weight:600;color:var(--green-ink);white-space:nowrap;flex:none}
+.pop-link.copied .lmeta{display:none}
+.pop-link.copied .lcopied{display:inline}
+.pop-menu{display:flex;flex-direction:column;gap:1px}
+.pop-item{display:flex;align-items:center;gap:8px;padding:5.5px 9px;border-radius:6px;cursor:pointer;font-size:12.5px;color:var(--ink);border:0;background:transparent;width:100%;text-align:left;transition:background var(--t-micro)}
+.pop-item:hover{background:var(--accent);color:#fff}
+.pop-item:hover .key,.pop-item:hover svg{color:rgba(255,255,255,.86)}
+.pop-item .lbl{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pop-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 9px 3px;font-size:11px;color:var(--ink-3)}
+.pop-foot .proof{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pop-foot .attn-btn{border:0;background:transparent;padding:1px 5px;border-radius:5px;font-size:11px;font-weight:600;color:var(--orange-ink);cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:4px}
+.pop-foot .attn-btn:hover{background:color-mix(in srgb,var(--orange) 14%,transparent)}
+.pop-foot .attn-btn::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--orange)}
+
+/* ===== Surfaces 2 & 3: Full Window (All Links & Members: Reflex Cards <-> Kiri Table) ===== */
+.app-win{left:100px;top:44px;width:1080px;height:724px}
+.toolbar{display:flex;align-items:center;gap:10px;padding:11px 18px;border-bottom:.5px solid var(--hair);background:var(--win);flex:none;flex-wrap:nowrap}
+.search-wrap{position:relative;flex:1;max-width:320px;display:flex;align-items:center}
+.search-wrap input{width:100%;padding-left:30px;padding-right:42px}
+.search-wrap .s-ico{position:absolute;left:9px;color:var(--ink-3);pointer-events:none}
+.search-wrap .kbd-hint{position:absolute;right:7px;font-size:10.5px;font-weight:500;padding:1px 5px;border-radius:4px;background:var(--chip);color:var(--ink-3);pointer-events:none}
+.pill-tabs{display:inline-flex;align-items:center;gap:3px}
+.ptab{border:0;background:transparent;padding:4.5px 10px;border-radius:999px;font-size:12px;font-weight:500;cursor:pointer;color:var(--ink-2);white-space:nowrap;transition:background var(--t-micro),color var(--t-micro)}
+.ptab:hover{background:var(--chip);color:var(--ink)}
+.ptab[aria-pressed="true"]{background:var(--sel);color:var(--blue);font-weight:600}
+.toolbar .sp{flex:1;min-width:6px}
+.win-body{flex:1;overflow-y:auto;overflow-x:hidden;padding:18px 20px;background:var(--win-2)}
+.win-foot{height:34px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 18px;border-top:.5px solid var(--hair);background:var(--win);font-size:11.5px;color:var(--ink-3)}
+
+/* Reflex Airy Cards */
+.card-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}
+.rcard{border-radius:12px;background:var(--row);box-shadow:0 0 0 .5px var(--hair-2);padding:14px 16px;display:flex;flex-direction:column;gap:9px;transition:box-shadow var(--t-micro),transform 120ms var(--ease)}
+.rcard:hover{box-shadow:0 0 0 1px var(--hair-2),0 6px 18px -8px rgba(0,0,0,.14)}
+.rcard.attn{border:1.5px dashed var(--orange);box-shadow:none;background:color-mix(in srgb,var(--orange) 4.5%,var(--row))}
+.rcard.dim{opacity:.68}
+.rcard-top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.rcard-id{display:flex;align-items:center;gap:11px;min-width:0}
+.rcard-ico{width:34px;height:34px;border-radius:9px;background:var(--chip);color:var(--ink-2);display:grid;place-items:center;flex:none;font-weight:600;font-size:13px}
+.rcard-id .tx{min-width:0}
+.rcard-id b{display:block;font-size:13.5px;font-weight:600;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rcard-id .meta{display:block;font-size:11.5px;color:var(--ink-3);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rcard-stats{display:flex;align-items:center;gap:16px;font-size:12px;color:var(--ink-2)}
+.rcard-stats span b{color:var(--ink);font-weight:600}
+.rcard-note{font-size:11.5px;color:var(--orange-ink);background:color-mix(in srgb,var(--orange) 10%,transparent);padding:5px 9px;border-radius:7px}
+.rcard-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:9px;border-top:.5px solid var(--hair)}
+.rcard-url{font:11px var(--mono);color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qacts{display:inline-flex;align-items:center;gap:5px;flex:none}
+
+/* Kiri Compact Grouped Table */
+.ktable-wrap{border-radius:10px;background:var(--row);box-shadow:0 0 0 .5px var(--hair-2);overflow:hidden}
+table.kt{width:100%;border-collapse:collapse;font-size:12px}
+table.kt th{text-align:left;font-weight:600;color:var(--ink-3);font-size:11px;padding:8px 12px;border-bottom:.5px solid var(--hair);background:var(--win);white-space:nowrap}
+table.kt th.num,table.kt td.num{text-align:right;font-variant-numeric:tabular-nums}
+table.kt td{padding:8.5px 12px;border-bottom:.5px solid var(--hair);vertical-align:middle}
+table.kt tbody tr:last-child td{border-bottom:0}
+table.kt tbody tr.item-row:hover td{background:var(--row-hover)}
+table.kt tbody tr.grp-row td{background:color-mix(in srgb,var(--win) 85%,var(--row));font-weight:600;font-size:11.5px;color:var(--ink-2);padding:6px 12px}
+table.kt tbody tr.grp-row.attn-grp td{color:var(--orange-ink);background:color-mix(in srgb,var(--orange) 8%,var(--win))}
+table.kt tbody tr.dim td{opacity:.62}
+.kt-name{display:flex;align-items:center;gap:8px;min-width:0}
+.kt-name b{font-weight:500;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kt-sub{font-size:11px;color:var(--ink-3);margin-top:1px}
+.kt-hover{display:inline-flex;gap:4px;justify-content:flex-end;opacity:.35;transition:opacity var(--t-micro)}
+table.kt tbody tr.item-row:hover .kt-hover{opacity:1}
+
+/* ===== Surface 4: macOS Sequoia Translucent Settings Window ===== */
+#s-set{left:220px;top:64px;width:840px;height:664px;flex-direction:row}
+.set-side{width:210px;flex:none;background:var(--side);backdrop-filter:blur(30px) saturate(165%);-webkit-backdrop-filter:blur(30px) saturate(165%);border-right:.5px solid var(--hair);display:flex;flex-direction:column;padding-bottom:12px}
+.set-side .side-top{height:40px;display:flex;align-items:center;padding:0 14px;flex:none}
+.set-id{display:flex;align-items:center;gap:9px;margin:2px 10px 12px;padding:8px 10px;border-radius:10px;background:var(--chip)}
+.set-id .av{width:30px;height:30px;border-radius:8px;background:linear-gradient(135deg,#0066d6,#0d9488);color:#fff;display:grid;place-items:center;font-weight:700;font-size:13px;flex:none}
+.set-id .tx{min-width:0;flex:1}
+.set-id .tx b{display:block;font-size:12.5px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.set-id .tx small{display:block;font-size:11px;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.set-nav{display:flex;flex-direction:column;gap:2px;padding:0 10px;flex:1}
+.set-nav button{border:0;background:transparent;display:flex;align-items:center;gap:9px;padding:6.5px 9px;border-radius:8px;cursor:pointer;text-align:left;font-size:12.5px;color:var(--ink);transition:background var(--t-micro)}
+.set-nav button:hover{background:var(--row-hover)}
+.set-nav button[aria-selected="true"]{background:var(--sel);font-weight:600}
+.set-nav .sq{width:22px;height:22px;border-radius:6px;display:grid;place-items:center;color:#fff;flex:none;box-shadow:0 1px 2px rgba(0,0,0,.18)}
+.set-nav .sq svg{width:13px;height:13px;stroke-width:2}
+.set-nav .about-pin{margin-top:auto}
+.set-main{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--win)}
+.set-hd{height:50px;display:flex;align-items:center;justify-content:space-between;padding:0 24px;border-bottom:.5px solid var(--hair);flex:none}
+.set-hd h2{margin:0;font-size:15px;font-weight:700;letter-spacing:-.01em}
+.set-body{flex:1;overflow-y:auto;overflow-x:hidden;padding:18px 24px 24px}
+.spane{display:none;flex-direction:column;gap:18px}
+.spane.on{display:flex}
+.sgrp h4{margin:0 0 7px 4px;font-size:12.5px;font-weight:600;color:var(--ink)}
+.scard{border-radius:12px;background:var(--row);box-shadow:0 0 0 .5px var(--hair);overflow:hidden}
+.srow{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:11px 14px;border-top:.5px solid var(--hair);min-height:48px}
+.srow:first-child{border-top:0}
+.srow .sinfo{flex:1;min-width:0}
+.srow .sinfo b{display:block;font-size:12.5px;font-weight:500;color:var(--ink)}
+.srow .sinfo small{display:block;font-size:11.5px;color:var(--ink-3);margin-top:1.5px;line-height:1.35}
+.srow .sctl{display:flex;align-items:center;gap:8px;flex:none}
+.doc-grid{display:grid;grid-template-columns:16px 1fr auto;gap:8px 10px;align-items:center;padding:12px 14px;border-radius:10px;background:var(--row);box-shadow:0 0 0 .5px var(--hair);font-size:12px}
+.doc-ok{color:var(--green-ink);font-weight:700}
+.doc-warn{color:var(--orange-ink);font-weight:700}
+
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:1ms!important;transition-duration:1ms!important}
+}
+@media (prefers-reduced-transparency:reduce){
+  #pop,.set-side,.menubar,.toast{backdrop-filter:none;-webkit-backdrop-filter:none;background:var(--win)}
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<defs>
+<symbol id="i-handout" viewBox="0 0 16 16"><path d="M3 4.5h10M3 8h6.5M3 11.5h8.5"/><circle cx="12.5" cy="8" r="1.5" fill="currentColor" stroke="none"/></symbol>
+<symbol id="i-upload" viewBox="0 0 16 16"><path d="M8 11V3.5M5 6.2L8 3.2l3 3"/><path d="M2.5 11.5v1.5a1 1 0 001 1h9a1 1 0 001-1v-1.5"/></symbol>
+<symbol id="i-file" viewBox="0 0 16 16"><path d="M4 2h5.5L13 5.5V14H4z"/><path d="M9.5 2v3.5H13"/></symbol>
+<symbol id="i-clip" viewBox="0 0 16 16"><rect x="4" y="3" width="8" height="11" rx="1.4"/><path d="M6 2h4v2H6z"/></symbol>
+<symbol id="i-link" viewBox="0 0 16 16"><path d="M6.5 9.5l3-3"/><path d="M7.5 4.5l1-1a2.8 2.8 0 014 4l-1 1M8.5 11.5l-1 1a2.8 2.8 0 01-4-4l1-1"/></symbol>
+<symbol id="i-users" viewBox="0 0 16 16"><circle cx="5.8" cy="5.8" r="2.2"/><circle cx="11.2" cy="6.4" r="1.8"/><path d="M1.8 13.5c.5-2.3 2-3.5 4-3.5s3.5 1.2 4 3.5M10 10.3c1.8-.2 3.5.7 4.2 3.2"/></symbol>
+<symbol id="i-gear" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.6v1.8M8 12.6v1.8M14.4 8h-1.8M3.4 8H1.6M12.5 3.5l-1.3 1.3M4.8 11.2l-1.3 1.3M12.5 12.5l-1.3-1.3M4.8 4.8L3.5 3.5"/></symbol>
+<symbol id="i-cloud" viewBox="0 0 16 16"><path d="M4.5 12.5h7.3a2.7 2.7 0 00.4-5.3A4 4 0 004.7 6a2.8 2.8 0 00-.2 6.5z"/></symbol>
+<symbol id="i-clock" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/></symbol>
+<symbol id="i-pulse" viewBox="0 0 16 16"><path d="M1.5 8.5h3l1.6-4.2 2.8 7.6 1.8-3.4h3.8"/></symbol>
+<symbol id="i-info" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 7v4M8 5h.01"/></symbol>
+<symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.4 10.4L14 14"/></symbol>
+<symbol id="i-copy" viewBox="0 0 16 16"><rect x="5" y="5" width="8.5" height="8.5" rx="1.5"/><path d="M11 5V3.5A1 1 0 0010 2.5H3.5a1 1 0 00-1 1V10a1 1 0 001 1H5"/></symbol>
+<symbol id="i-ext" viewBox="0 0 16 16"><path d="M6.5 3.5h6v6M12.5 3.5l-7 7"/><path d="M10.5 9.5v3h-7v-7h3"/></symbol>
+<symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol>
+</defs>
+</svg>
+
+<!-- Prototype Chrome Bar (strictly outside app windows, zero <select> controls) -->
+<header id="proto" aria-label="Prototype controls">
+  <div class="brand">
+    <svg class="i hb-glyph"><use href="#i-handout"/></svg>
+    Handout Bar <small>CleanShot X + Reflex + Kiri Parity</small>
+  </div>
+  <div class="grp">
+    <span class="lbl">Surface</span>
+    <div class="seg" id="sw-surface" role="group" aria-label="Surface">
+      <button data-v="pop">1 Popover</button>
+      <button data-v="links">2 All Links</button>
+      <button data-v="members">3 Members</button>
+      <button data-v="set">4 Settings</button>
+    </div>
+  </div>
+  <div class="grp">
+    <span class="lbl">Theme</span>
+    <div class="seg" id="sw-theme" role="group" aria-label="Theme">
+      <button data-v="light">Light</button>
+      <button data-v="dark">Dark</button>
+    </div>
+  </div>
+  <div class="sp"></div>
+  <span id="selftest">checking...</span>
+</header>
+
+<div id="stage-wrap">
+<main id="stage" aria-label="macOS Desktop Stage">
+  <!-- macOS Menu Bar -->
+  <div class="menubar">
+    <span class="app">Handout Bar</span>
+    <span>File</span>
+    <span>Edit</span>
+    <span>View</span>
+    <div class="sp"></div>
+    <div class="mi status open" id="mb-icon" title="Toggle Handout Bar Popover">
+      <svg class="i hb-glyph"><use href="#i-handout"/></svg>
+      <span class="dot"></span>
+    </div>
+    <div class="mi tnum">Mon 9:41 AM</div>
+  </div>
+
+  <!-- Surface 1: CleanShot X Menu-Bar Popover (<= 480px, 0 scroll) -->
+  <section id="s-pop" aria-label="Menu-Bar Popover">
+    <div id="pop" role="dialog" aria-label="Handout Bar Menu">
+      <div class="pop-hd">
+        <span class="pop-dot"></span>
+        <span class="pop-host mono">s.example.com</span>
+        <span class="pop-meta-tag">Owner · R2</span>
+      </div>
+
+      <div class="pop-drop" id="pop-drop-zone" role="button" tabindex="0">
+        <div class="ico"><svg class="i"><use href="#i-upload"/></svg></div>
+        <div class="txt">
+          <b>Drop file to publish</b>
+          <small>Uploads to Cloudflare R2 and copies link</small>
+        </div>
+      </div>
+
+      <div class="pop-div"></div>
+      <div class="pop-sec-lbl">
+        <span>Recent Shares</span>
+        <span class="tnum">Click to copy</span>
+      </div>
+      <div class="pop-recent" id="pop-recent"></div>
+
+      <div class="pop-div"></div>
+      <div class="pop-menu">
+        <button class="pop-item" id="act-share-file">
+          <svg class="i"><use href="#i-file"/></svg>
+          <span class="lbl">Share File...</span>
+          <span class="key">⌘N</span>
+        </button>
+        <button class="pop-item" id="act-share-clip">
+          <svg class="i"><use href="#i-clip"/></svg>
+          <span class="lbl">Share Clipboard</span>
+          <span class="key">⌘V</span>
+        </button>
+        <button class="pop-item" id="act-all-links">
+          <svg class="i"><use href="#i-link"/></svg>
+          <span class="lbl">All Links...</span>
+          <span class="key">⌘K</span>
+        </button>
+        <button class="pop-item" id="act-members">
+          <svg class="i"><use href="#i-users"/></svg>
+          <span class="lbl">Members &amp; Invites...</span>
+          <span class="key">⇧⌘M</span>
+        </button>
+        <button class="pop-item" id="act-settings">
+          <svg class="i"><use href="#i-gear"/></svg>
+          <span class="lbl">Settings...</span>
+          <span class="key">⌘,</span>
+        </button>
+      </div>
+
+      <div class="pop-div"></div>
+      <div class="pop-foot">
+        <span class="proof tnum" id="pop-proof">Ready · 12 active · Cloudflare R2</span>
+        <button class="attn-btn tnum" id="pop-attn-btn">3 need a look</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Surface 2: All Links Window (Reflex Cards <-> Kiri Grouped Table) -->
+  <section id="s-links" class="win app-win" aria-label="All Links">
+    <div class="titlebar">
+      <div class="traffic"><i></i><i></i><i></i></div>
+      <div class="ttl">All Links - s.example.com</div>
+    </div>
+    <div class="toolbar">
+      <div class="search-wrap">
+        <svg class="i s-ico"><use href="#i-search"/></svg>
+        <input class="field" id="links-q" type="text" placeholder="Search links or owners..." aria-label="Search links">
+        <span class="kbd-hint">⌘K</span>
+      </div>
+      <div class="pill-tabs" id="links-filter" role="group" aria-label="Link status filter">
+        <button class="ptab" data-v="all" aria-pressed="true">All <span class="tnum" id="cnt-l-all">6</span></button>
+        <button class="ptab" data-v="active" aria-pressed="false">Active <span class="tnum" id="cnt-l-act">2</span></button>
+        <button class="ptab" data-v="attention" aria-pressed="false">Attention <span class="tnum" id="cnt-l-attn">3</span></button>
+        <button class="ptab" data-v="expired" aria-pressed="false">Expired <span class="tnum" id="cnt-l-exp">1</span></button>
+      </div>
+      <div class="sp"></div>
+      <div class="seg" id="links-group" role="group" aria-label="Group by">
+        <button data-v="status" aria-pressed="true">Status</button>
+        <button data-v="owner" aria-pressed="false">Owner</button>
+      </div>
+      <div class="seg" id="links-view" role="group" aria-label="Links display mode">
+        <button data-v="cards" aria-pressed="true">Cards</button>
+        <button data-v="table" aria-pressed="false">Table</button>
+      </div>
+      <button class="btn primary small" id="links-new-btn">+ Share File</button>
+    </div>
+    <div class="win-body" id="links-body"></div>
+    <div class="win-foot">
+      <span class="tnum" id="links-foot-left">Showing 6 links on s.example.com</span>
+      <span class="tnum">Storage: Cloudflare R2 + Local Origin · Dashed amber = needs attention</span>
+    </div>
+  </section>
+
+  <!-- Surface 3: Members & Invites Window (Reflex Cards <-> Kiri Grouped Table) -->
+  <section id="s-members" class="win app-win" aria-label="Members and Invites">
+    <div class="titlebar">
+      <div class="traffic"><i></i><i></i><i></i></div>
+      <div class="ttl">Members &amp; Invites - s.example.com</div>
+    </div>
+    <div class="toolbar">
+      <div class="search-wrap">
+        <svg class="i s-ico"><use href="#i-search"/></svg>
+        <input class="field" id="members-q" type="text" placeholder="Search members or hosts..." aria-label="Search members">
+        <span class="kbd-hint">⌘K</span>
+      </div>
+      <div class="pill-tabs" id="members-filter" role="group" aria-label="Member status filter">
+        <button class="ptab" data-v="all" aria-pressed="true">All <span class="tnum">6</span></button>
+        <button class="ptab" data-v="active" aria-pressed="false">Active <span class="tnum">3</span></button>
+        <button class="ptab" data-v="attention" aria-pressed="false">Attention <span class="tnum">3</span></button>
+      </div>
+      <div class="sp"></div>
+      <div class="seg" id="members-view" role="group" aria-label="Members display mode">
+        <button data-v="cards" aria-pressed="true">Cards</button>
+        <button data-v="table" aria-pressed="false">Table</button>
+      </div>
+      <button class="btn primary small" id="btn-open-invite">+ Invite Member</button>
+    </div>
+    <div class="win-body" id="members-body"></div>
+    <div class="win-foot">
+      <span class="tnum" id="members-foot-left">6 members · Tier T2 (Cloudflare R2 + Members)</span>
+      <span>Actions bound to member_can from handout member ls --json</span>
+    </div>
+  </section>
+
+  <!-- Surface 4: macOS Sequoia Translucent Settings Window -->
+  <section id="s-set" class="win" aria-label="Handout Bar Settings">
+    <aside class="set-side">
+      <div class="side-top"><div class="traffic"><i></i><i></i><i></i></div></div>
+      <div class="set-id">
+        <div class="av">H</div>
+        <div class="tx">
+          <b class="mono">s.example.com</b>
+          <small>Owner · Tier T2</small>
+        </div>
+      </div>
+      <nav class="set-nav" id="set-nav" aria-label="Settings sections">
+        <button data-tab="general" aria-selected="true">
+          <span class="sq" style="background:#007aff"><svg class="i"><use href="#i-gear"/></svg></span>
+          General
+        </button>
+        <button data-tab="storage" aria-selected="false">
+          <span class="sq" style="background:#0d9488"><svg class="i"><use href="#i-cloud"/></svg></span>
+          Storage &amp; Domain
+        </button>
+        <button data-tab="members" aria-selected="false">
+          <span class="sq" style="background:#5856d6"><svg class="i"><use href="#i-users"/></svg></span>
+          Members
+        </button>
+        <button data-tab="defaults" aria-selected="false">
+          <span class="sq" style="background:#f59e0b"><svg class="i"><use href="#i-clock"/></svg></span>
+          Defaults &amp; Expiry
+        </button>
+        <button data-tab="diagnostics" aria-selected="false">
+          <span class="sq" style="background:#64748b"><svg class="i"><use href="#i-pulse"/></svg></span>
+          Diagnostics
+        </button>
+        <button data-tab="about" class="about-pin" aria-selected="false">
+          <span class="sq" style="background:#8b5cf6"><svg class="i"><use href="#i-info"/></svg></span>
+          About
+        </button>
+      </nav>
+    </aside>
+
+    <div class="set-main">
+      <div class="set-hd">
+        <h2 id="set-title">General</h2>
+        <span class="pill ok">Serving</span>
+      </div>
+      <div class="set-body">
+        <!-- Tab 1: General -->
+        <div class="spane on" id="pane-general">
+          <div class="sgrp">
+            <h4>Startup &amp; Menu Bar</h4>
+            <div class="scard">
+              <div class="srow">
+                <div class="sinfo"><b>Open Handout Bar at login</b><small>Starts quietly in the menu bar with no Dock icon.</small></div>
+                <div class="sctl"><button class="switch" role="switch" aria-checked="true" aria-label="Open at login"></button></div>
+              </div>
+              <div class="srow">
+                <div class="sinfo"><b>Global popover shortcut</b><small>Opens the menu-bar popover from any space.</small></div>
+                <div class="sctl"><span class="field mono" style="display:inline-flex;align-items:center;height:26px;font-size:11.5px">⌃⌥S</span></div>
+              </div>
+              <div class="srow">
+                <div class="sinfo"><b>Recent links in popover</b><small>Capped at 4 rows to keep the popover calm and scrollbar-free.</small></div>
+                <div class="sctl">
+                  <div class="seg" data-local-seg>
+                    <button aria-pressed="false">3</button>
+                    <button aria-pressed="true">4</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="sgrp">
+            <h4>After Publishing</h4>
+            <div class="scard">
+              <div class="srow">
+                <div class="sinfo"><b>Copy link to clipboard</b><small>Copies the published URL immediately when upload finishes.</small></div>
+                <div class="sctl"><button class="switch" role="switch" aria-checked="true" aria-label="Copy link after publishing"></button></div>
+              </div>
+              <div class="srow">
+                <div class="sinfo"><b>Notify when a link is expiring</b><small>Alerts 6 hours before an active link expires.</small></div>
+                <div class="sctl"><button class="switch" role="switch" aria-checked="true" aria-label="Notify on expiry"></button></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 2: Storage & Domain -->
+        <div class="spane" id="pane-storage">
+          <div class="sgrp">
+            <h4>Active Hostname &amp; Origin</h4>
+            <div class="scard">
+              <div class="srow">
+                <div class="sinfo"><b>Custom domain</b><small>Served over Cloudflare Tunnel + R2 custom domain.</small></div>
+                <div class="sctl"><span class="mono" style="font-size:12px;color:var(--ink-2)">s.example.com</span><button class="btn small" id="btn-open-domain">Open</button></div>
+              </div>
+              <div class="srow">
+                <div class="sinfo"><b>Local origin service</b><small>Answers machine-hosted links while this Mac is awake.</small></div>
+                <div class="sctl"><span class="pill ok">Serving</span><button class="btn small" id="btn-toggle-serve">Stop</button></div>
+              </div>
+            </div>
+          </div>
+          <div class="sgrp">
+            <h4>Cloudflare R2 Bucket</h4>
+            <div class="scard">
+              <div class="srow">
+                <div class="sinfo"><b>Bucket name</b><small>Tier T2 bucket with automatic lifecycle expiry.</small></div>
+                <div class="sctl"><span class="mono" style="font-size:12px;color:var(--ink-2)">share-s-example-com</span></div>
+              </div>
+              <div class="srow">
+                <div class="sinfo"><b>Default upload target</b><small>Cloudflare R2 links keep answering when your Mac sleeps.</small></div>
+                <div class="sctl">
+                  <div class="seg" data-local-seg>
+                    <button aria-pressed="true">Cloudflare R2</button>
+                    <button aria-pressed="false">This Mac</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 3: Members -->
+        <div class="spane" id="pane-members">
+          <div class="sgrp">
+            <h4>Team Access (Tier T2)</h4>
+            <div class="scard">
+              <div class="srow">
+                <div class="sinfo"><b>Members enabled on s.example.com</b><small>6 members (3 active, 1 paused, 1 offline Mac, 1 pending invite).</small></div>
+                <div class="sctl"><button class="btn primary small" id="btn-set-open-members">Open Members Window</button></div>
+              </div>
+              <div class="srow">
+                <div class="sinfo"><b>Invite a new member</b><small>Generates a one-time sealed invite token bound to this tenant.</small></div>
+                <div class="sctl"><button class="btn small" id="btn-set-invite">Invite Member...</button></div>
+              </div>
+            </div>
+          </div>
+          <div class="sgrp">
+            <h4>Admin Key Source</h4>
+            <div class="scard">
+              <div class="srow">
+                <div class="sinfo"><b>Cloudflare admin token</b><small>Read on demand via 1Password CLI; never stored in plaintext.</small></div>
+                <div class="sctl">
+                  <div class="seg" data-local-seg>
+                    <button aria-pressed="true">1Password</button>
+                    <button aria-pressed="false">Command</button>
+                    <button aria-pressed="false">Ask</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 4: Defaults & Expiry -->
+        <div class="spane" id="pane-defaults">
+          <div class="sgrp">
+            <h4>Link Lifetimes</h4>
+            <div class="scard">
+              <div class="srow">
+                <div class="sinfo"><b>Default expiry (ttl=)</b><small>Written to handout config so the CLI and Bar share the same default.</small></div>
+                <div class="sctl">
+                  <div class="seg" data-local-seg>
+                    <button aria-pressed="false">24h</button>
+                    <button aria-pressed="true">7d</button>
+                    <button aria-pressed="false">30d</button>
+                    <button aria-pressed="false">Never</button>
+                  </div>
+                </div>
+              </div>
+              <div class="srow">
+                <div class="sinfo"><b>Undo window on delete</b><small>Holds handout rm for 6 seconds so Command Z can cancel.</small></div>
+                <div class="sctl"><span class="tnum" style="color:var(--ink-2);font-size:12px">6 seconds</span></div>
+              </div>
+            </div>
+          </div>
+          <div class="sgrp">
+            <h4>Invite Defaults</h4>
+            <div class="scard">
+              <div class="srow">
+                <div class="sinfo"><b>Sealed invite code expiry</b><small>Unused codes expire automatically after this window.</small></div>
+                <div class="sctl">
+                  <div class="seg" data-local-seg>
+                    <button aria-pressed="false">1 day</button>
+                    <button aria-pressed="true">7 days</button>
+                    <button aria-pressed="false">30 days</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 5: Diagnostics -->
+        <div class="spane" id="pane-diagnostics">
+          <div class="sgrp">
+            <h4>Verification &amp; Repair</h4>
+            <div class="scard">
+              <div class="srow">
+                <div class="sinfo"><b>Health Check (handout doctor)</b><small>Verifies CLI version, R2 bucket reachability, DNS, and Keychain token.</small></div>
+                <div class="sctl"><button class="btn primary small" id="btn-open-doctor">Run Health Check...</button></div>
+              </div>
+              <div class="srow">
+                <div class="sinfo"><b>Reconcile State (handout reconcile)</b><small>Checks for orphaned R2 objects, stale leases, or expired records.</small></div>
+                <div class="sctl"><button class="btn small" id="btn-open-reconcile">Run Reconcile...</button></div>
+              </div>
+              <div class="srow">
+                <div class="sinfo"><b>State JSON snapshot</b><small>Inspect or copy redacted handout state output for bug reports.</small></div>
+                <div class="sctl"><button class="btn small" id="btn-open-json">Inspect JSON...</button></div>
+              </div>
+            </div>
+          </div>
+          <div class="sgrp">
+            <h4>CLI Runtime</h4>
+            <div class="scard">
+              <div class="srow">
+                <div class="sinfo"><b>Binary path</b><small>Every Bar action invokes this exact CLI binary.</small></div>
+                <div class="sctl"><span class="mono" style="font-size:11.5px;color:var(--ink-2)">/opt/homebrew/bin/handout</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 6: About -->
+        <div class="spane" id="pane-about">
+          <div class="sgrp">
+            <h4>Handout Bar</h4>
+            <div class="scard">
+              <div class="srow">
+                <div class="sinfo"><b>Version</b><small>Handout Bar 0.11.0 (macOS Sequoia SwiftUI shell)</small></div>
+                <div class="sctl"><span class="pill ok">Up to date</span></div>
+              </div>
+              <div class="srow">
+                <div class="sinfo"><b>CLI compatibility</b><small>handout 0.11.0 meets min_cli 0.10.0</small></div>
+                <div class="sctl"><span class="tnum mono" style="font-size:11.5px;color:var(--ink-2)">schema v1</span></div>
+              </div>
+              <div class="srow">
+                <div class="sinfo"><b>License &amp; source</b><small>Public repository: consolelabs/handout</small></div>
+                <div class="sctl"><button class="btn small" id="btn-copy-diag">Copy Version</button></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Modal Scrim & Sheets -->
+  <div class="scrim" id="modal-scrim"></div>
+
+  <!-- Sheet 1: Invite Member Sealed Token -->
+  <div class="sheet" id="sheet-invite" role="dialog" aria-label="Invite Member">
+    <h3>Invite Member to s.example.com</h3>
+    <p class="sub">Generates a one-time sealed invite token. No email or message is sent automatically.</p>
+    <div class="form-stack">
+      <div class="f-row">
+        <label for="inv-handle">Member email</label>
+        <input class="field" id="inv-handle" type="text" value="maya@example.com" style="width:260px">
+      </div>
+      <div class="f-row">
+        <label>Default storage</label>
+        <div class="seg" id="inv-mode">
+          <button data-v="cloud" aria-pressed="true">Cloudflare R2</button>
+          <button data-v="machine" aria-pressed="false">Their Mac</button>
+        </div>
+      </div>
+      <div class="f-row">
+        <label>Invite code expiry</label>
+        <div class="seg" id="inv-ttl">
+          <button data-v="1d" aria-pressed="false">1 day</button>
+          <button data-v="7d" aria-pressed="true">7 days</button>
+          <button data-v="30d" aria-pressed="false">30 days</button>
+        </div>
+      </div>
+      <div class="code" id="inv-cmd-out"></div>
+    </div>
+    <div class="acts">
+      <button class="btn" data-close-modal>Cancel</button>
+      <button class="btn primary" id="inv-copy-btn">Copy Sealed Invite</button>
+    </div>
+  </div>
+
+  <!-- Sheet 2: Pause / Rotate Member Confirmation -->
+  <div class="sheet" id="sheet-confirm" role="dialog" aria-label="Confirm Member Action">
+    <h3 id="cf-title">Pause dev@example.com?</h3>
+    <p class="sub" id="cf-sub">Review what stops and what keeps working before running handout member pause.</p>
+    <div class="impact-list" id="cf-impacts"></div>
+    <div class="acts">
+      <button class="btn" data-close-modal>Cancel</button>
+      <button class="btn danger" id="cf-ok-btn">Pause Member</button>
+    </div>
+  </div>
+
+  <!-- Sheet 3: Diagnostics - Health Check -->
+  <div class="sheet" id="sheet-doctor" role="dialog" aria-label="Health Check">
+    <h3>Health Check (handout doctor)</h3>
+    <p class="sub">Live verification of CLI, Cloudflare R2, DNS, and Keychain credentials on s.example.com.</p>
+    <div class="doc-grid">
+      <span class="doc-ok">✓</span><span>CLI binary &amp; schema compatibility</span><span class="mono tnum">0.11.0</span>
+      <span class="doc-ok">✓</span><span>Cloudflare R2 bucket (share-s-example-com)</span><span class="mono tnum">42 ms</span>
+      <span class="doc-ok">✓</span><span>Custom domain TLS &amp; Worker route</span><span class="mono">s.example.com</span>
+      <span class="doc-ok">✓</span><span>Keychain token (1Password op:// bridge)</span><span class="mono">valid</span>
+      <span class="doc-warn">!</span><span>Member machine heartbeat (sam@example.com)</span><span class="mono">offline 3h</span>
+    </div>
+    <div class="acts">
+      <button class="btn primary" data-close-modal>Done</button>
+    </div>
+  </div>
+
+  <!-- Sheet 4: Diagnostics - Reconcile -->
+  <div class="sheet" id="sheet-reconcile" role="dialog" aria-label="Reconcile State">
+    <h3>Reconcile State (handout reconcile)</h3>
+    <p class="sub">Dry-run diff between local state, Worker KV index, and Cloudflare R2 objects.</p>
+    <div class="impact-list">
+      <div class="impact-item keep"><span class="mk">✓</span><span>12 active links match R2 objects and Worker metadata.</span></div>
+      <div class="impact-item keep"><span class="mk">✓</span><span>1 expired record (q3-budget-draft.xlsx) ready to prune.</span></div>
+      <div class="impact-item stop"><span class="mk">!</span><span>1 stale member lease (dev@example.com pause step 2) can be finalized cleanly.</span></div>
+    </div>
+    <div class="acts">
+      <button class="btn" data-close-modal>Close</button>
+      <button class="btn primary" id="btn-apply-reconcile">Apply Reconcile</button>
+    </div>
+  </div>
+
+  <!-- Sheet 5: Diagnostics - State JSON -->
+  <div class="sheet" id="sheet-json" role="dialog" aria-label="State JSON">
+    <h3>Handout State JSON</h3>
+    <p class="sub">Redacted snapshot from handout state (safe for bug reports and diagnostics).</p>
+    <div class="code">{
+  "schema": 1,
+  "host": "s.example.com",
+  "role": "owner",
+  "tier": "T2",
+  "storage": "cloudflare_r2",
+  "active_links": 12,
+  "attention_count": 3,
+  "members": { "active": 3, "paused": 1, "offline": 1, "pending": 1 }
+}</div>
+    <div class="acts">
+      <button class="btn" id="btn-copy-json">Copy JSON</button>
+      <button class="btn primary" data-close-modal>Done</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"><b id="toast-t"></b><span id="toast-s"></span></div>
+</main>
+</div>
+
+<script>
+(() => {
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+
+const LINKS = [
+  { id: 'lnk-1', name: 'q4-architecture-deck.pdf', owner: 'alex@example.com', storage: 'Cloudflare R2', size: '14.2 MB', hits: 142, expires: '5d', status: 'active', url: 'https://s.example.com/q4-arch', recent: true },
+  { id: 'lnk-2', name: 'release-0.11-notes.md', owner: 'linh@example.com', storage: 'Cloudflare R2', size: '84 KB', hits: 63, expires: '2h', status: 'attention', reason: 'Expiring in 2 hours', url: 'https://s.example.com/rel-011', recent: true },
+  { id: 'lnk-3', name: 'design-tokens-v3.zip', owner: 'alex@example.com', storage: 'Cloudflare R2', size: '4.8 MB', hits: 29, expires: '12d', status: 'active', url: 'https://s.example.com/tokens-v3', recent: true },
+  { id: 'lnk-4', name: 'onboarding-walkthrough.mp4', owner: 'sam@example.com', storage: 'MacBook Air', size: '82.4 MB', hits: 18, expires: '6d', status: 'attention', reason: 'Host MacBook Air offline (visitors get 503)', url: 'https://s.example.com/walkthrough', recent: true },
+  { id: 'lnk-5', name: 'client-staging-build.dmg', owner: 'dev@example.com', storage: 'MacBook Pro', size: '118 MB', hits: 9, expires: '3d', status: 'attention', reason: 'Owner dev@example.com is paused', url: 'https://s.example.com/staging-dmg', recent: false },
+  { id: 'lnk-6', name: 'q3-budget-draft.xlsx', owner: 'hana@example.com', storage: 'Cloudflare R2', size: '612 KB', hits: 41, expires: 'Expired', status: 'expired', url: 'https://s.example.com/q3-budget', recent: false }
+];
+
+const MEMBERS = [
+  { id: 'm-1', email: 'alex@example.com', role: 'Owner', storage: 'Mac Studio + R2', links: 7, status: 'active', statusLabel: 'Active', detail: 'Online · Origin serving' },
+  { id: 'm-2', email: 'linh@example.com', role: 'Admin', storage: 'Cloudflare R2', links: 4, status: 'active', statusLabel: 'Active', detail: 'Cloud-only publisher' },
+  { id: 'm-3', email: 'dev@example.com', role: 'Member', storage: 'MacBook Pro', links: 2, status: 'attention', statusLabel: 'Paused', detail: 'Paused by admin · 2 machine links return 503' },
+  { id: 'm-4', email: 'sam@example.com', role: 'Member', storage: 'MacBook Air', links: 1, status: 'attention', statusLabel: 'Offline 3h', detail: 'MacBook Air unreachable · 1 live machine link affected' },
+  { id: 'm-5', email: 'chi@example.com', role: 'Member', storage: 'Cloudflare R2', links: 0, status: 'attention', statusLabel: 'Pending Invite', detail: 'Sealed invite code expires in 4 hours' },
+  { id: 'm-6', email: 'hana@example.com', role: 'Member', storage: 'Cloudflare R2', links: 3, status: 'active', statusLabel: 'Active', detail: 'Cloud-only publisher' }
+];
+
+const S = {
+  surface: 'pop',
+  theme: 'light',
+  linksFilter: 'all',
+  linksGroup: 'status',
+  linksView: 'cards',
+  linksQuery: '',
+  membersFilter: 'all',
+  membersView: 'cards',
+  membersQuery: '',
+  tab: 'general',
+  modal: null,
+  invMode: 'cloud',
+  invTtl: '7d',
+  confirmTarget: null,
+  confirmAction: 'pause'
+};
+
+let toastTimer = null;
+function toast(title, sub) {
+  $('#toast-t').textContent = title;
+  $('#toast-s').textContent = sub || '';
+  $('#toast').classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $('#toast').classList.remove('on'), 2400);
+}
+
+function segSet(el, v) {
+  if (!el) return;
+  $$('button', el).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === v)));
+}
+
+function applyTheme(t) {
+  S.theme = t === 'dark' ? 'dark' : 'light';
+  document.documentElement.setAttribute('data-theme', S.theme);
+  segSet($('#sw-theme'), S.theme);
+}
+
+function showSurface(v) {
+  S.surface = ['pop', 'links', 'members', 'set'].includes(v) ? v : 'pop';
+  segSet($('#sw-surface'), S.surface);
+  $('#pop').classList.toggle('on', S.surface === 'pop');
+  $('#mb-icon').classList.toggle('open', S.surface === 'pop');
+  $('#s-links').classList.toggle('on', S.surface === 'links');
+  $('#s-members').classList.toggle('on', S.surface === 'members');
+  $('#s-set').classList.toggle('on', S.surface === 'set');
+  if (S.surface === 'links') renderLinks();
+  if (S.surface === 'members') renderMembers();
+}
+
+function selTab(tab) {
+  const valid = ['general', 'storage', 'members', 'defaults', 'diagnostics', 'about'];
+  S.tab = valid.includes(tab) ? tab : 'general';
+  const titles = {
+    general: 'General',
+    storage: 'Storage & Domain',
+    members: 'Members',
+    defaults: 'Defaults & Expiry',
+    diagnostics: 'Diagnostics',
+    about: 'About'
+  };
+  $('#set-title').textContent = titles[S.tab];
+  $$('#set-nav button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === S.tab)));
+  $$('.spane').forEach(p => p.classList.toggle('on', p.id === 'pane-' + S.tab));
+}
+
+function openModal(name) {
+  closeModal();
+  if (!name) return;
+  S.modal = name;
+  $('#modal-scrim').classList.add('on');
+  const sh = $('#sheet-' + name);
+  if (sh) sh.classList.add('on');
+  if (name === 'invite') renderInviteCmd();
+}
+
+function closeModal() {
+  S.modal = null;
+  $('#modal-scrim').classList.remove('on');
+  $$('.sheet.on').forEach(s => s.classList.remove('on'));
+}
+
+/* ---------- Render Popover ---------- */
+function renderPopover() {
+  const recent = LINKS.filter(l => l.recent).slice(0, 4);
+  const host = $('#pop-recent');
+  host.innerHTML = recent.map(l => `
+    <button class="pop-link" data-copy-id="${l.id}">
+      <span class="ldot ${l.status === 'attention' ? 'warn' : ''}"></span>
+      <span class="lname">${l.name}</span>
+      <span class="lmeta tnum">${l.status === 'attention' && l.expires === '2h' ? '2h left' : l.expires}</span>
+      <span class="lcopied">Copied</span>
+    </button>
+  `).join('');
+  $$('.pop-link', host).forEach(btn => {
+    btn.addEventListener('click', () => {
+      const l = LINKS.find(x => x.id === btn.dataset.copyId);
+      btn.classList.add('copied');
+      toast('Copied link', l.url);
+      setTimeout(() => btn.classList.remove('copied'), 1300);
+    });
+  });
+  const attn = LINKS.filter(l => l.status === 'attention').length;
+  $('#pop-attn-btn').textContent = `${attn} need a look`;
+}
+
+/* ---------- Render All Links ---------- */
+function filteredLinks() {
+  const q = S.linksQuery.trim().toLowerCase();
+  return LINKS.filter(l => {
+    if (S.linksFilter !== 'all' && l.status !== S.linksFilter) return false;
+    if (!q) return true;
+    return l.name.toLowerCase().includes(q) || l.owner.toLowerCase().includes(q) || l.storage.toLowerCase().includes(q);
+  });
+}
+
+function linkPill(l) {
+  if (l.status === 'active') return '<span class="pill ok">Active</span>';
+  if (l.status === 'expired') return '<span class="pill muted">Expired</span>';
+  const lbl = l.expires === '2h' ? 'Expiring in 2h' : l.storage === 'MacBook Air' ? 'Target offline' : 'Owner paused';
+  return `<span class="pill warn">${lbl}</span>`;
+}
+
+function renderLinks() {
+  const rows = filteredLinks();
+  $('#links-foot-left').textContent = `Showing ${rows.length} of ${LINKS.length} links on s.example.com`;
+  const body = $('#links-body');
+  if (!rows.length) {
+    body.innerHTML = '<div style="padding:48px;text-align:center;color:var(--ink-3)">No links match the current filter.</div>';
+    return;
+  }
+  if (S.linksView === 'cards') {
+    body.innerHTML = `<div class="card-grid">${rows.map(l => `
+      <article class="rcard ${l.status === 'attention' ? 'attn' : ''} ${l.status === 'expired' ? 'dim' : ''}" data-lid="${l.id}">
+        <div class="rcard-top">
+          <div class="rcard-id">
+            <div class="rcard-ico"><svg class="i"><use href="#i-file"/></svg></div>
+            <div class="tx">
+              <b>${l.name}</b>
+              <span class="meta">${l.owner} · ${l.storage}</span>
+            </div>
+          </div>
+          ${linkPill(l)}
+        </div>
+        ${l.reason ? `<div class="rcard-note">${l.reason}</div>` : ''}
+        <div class="rcard-stats tnum">
+          <span><b>${l.hits}</b> hits</span>
+          <span><b>${l.size}</b></span>
+          <span>Expires: <b>${l.expires}</b></span>
+        </div>
+        <div class="rcard-foot">
+          <span class="rcard-url">${l.url}</span>
+          <div class="qacts">
+            <button class="btn small" data-lact="copy" data-id="${l.id}" ${l.status === 'expired' ? 'disabled' : ''}>Copy URL</button>
+            <button class="btn small ghost" data-lact="open" data-id="${l.id}">Open</button>
+            <button class="btn small ghost" data-lact="extend" data-id="${l.id}">Extend</button>
+            <button class="btn small ghost" data-lact="revoke" data-id="${l.id}">Revoke</button>
+          </div>
+        </div>
+      </article>
+    `).join('')}</div>`;
+  } else {
+    const groups = new Map();
+    const keyFn = S.linksGroup === 'owner'
+      ? l => l.owner
+      : l => l.status === 'attention' ? 'Needs Attention' : l.status === 'active' ? 'Active' : 'Expired';
+    const order = S.linksGroup === 'status' ? ['Needs Attention', 'Active', 'Expired'] : [...new Set(rows.map(keyFn))];
+    order.forEach(k => groups.set(k, []));
+    rows.forEach(l => { const k = keyFn(l); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(l); });
+
+    let trs = '';
+    for (const [grp, items] of groups.entries()) {
+      if (!items.length) continue;
+      const isAttn = grp === 'Needs Attention';
+      trs += `<tr class="grp-row ${isAttn ? 'attn-grp' : ''}"><td colspan="7">${grp} (${items.length})</td></tr>`;
+      trs += items.map(l => `
+        <tr class="item-row ${l.status === 'expired' ? 'dim' : ''}">
+          <td>
+            <div class="kt-name">
+              <div>
+                <b>${l.name}</b>
+                ${l.reason ? `<div class="kt-sub" style="color:var(--orange-ink)">${l.reason}</div>` : `<div class="kt-sub mono">${l.url}</div>`}
+              </div>
+            </div>
+          </td>
+          <td>${l.owner}</td>
+          <td>${l.storage}</td>
+          <td class="num">${l.size}</td>
+          <td class="num">${l.hits}</td>
+          <td class="num">${l.expires}</td>
+          <td style="text-align:right;white-space:nowrap">
+            <div class="kt-hover">
+              <button class="btn small" data-lact="copy" data-id="${l.id}" ${l.status === 'expired' ? 'disabled' : ''}>Copy</button>
+              <button class="btn small ghost" data-lact="open" data-id="${l.id}">Open</button>
+              <button class="btn small ghost" data-lact="extend" data-id="${l.id}">Extend</button>
+              <button class="btn small ghost" data-lact="revoke" data-id="${l.id}">Revoke</button>
+            </div>
+          </td>
+        </tr>
+      `).join('');
+    }
+    body.innerHTML = `<div class="ktable-wrap"><table class="kt">
+      <thead><tr><th>Link</th><th>Owner</th><th>Storage</th><th class="num">Size</th><th class="num">Hits</th><th class="num">Expires</th><th style="text-align:right">Quick Actions</th></tr></thead>
+      <tbody>${trs}</tbody>
+    </table></div>`;
+  }
+
+  $$('[data-lact]', body).forEach(b => {
+    b.addEventListener('click', () => {
+      const l = LINKS.find(x => x.id === b.dataset.id);
+      if (!l) return;
+      const act = b.dataset.lact;
+      if (act === 'copy') toast('Copied URL', l.url);
+      else if (act === 'open') toast('Opened in browser', l.url);
+      else if (act === 'extend') {
+        l.expires = '14d';
+        if (l.reason && l.reason.startsWith('Expiring')) { l.status = 'active'; delete l.reason; }
+        renderLinks(); renderPopover();
+        toast('Extended link expiry', `${l.name} now expires in 14d`);
+      } else if (act === 'revoke') {
+        l.status = 'expired'; l.expires = 'Revoked'; delete l.reason;
+        renderLinks(); renderPopover();
+        toast('Revoked link', `handout rm ${l.id} completed`);
+      }
+    });
+  });
+}
+
+/* ---------- Render Members ---------- */
+function filteredMembers() {
+  const q = S.membersQuery.trim().toLowerCase();
+  return MEMBERS.filter(m => {
+    if (S.membersFilter !== 'all' && m.status !== S.membersFilter) return false;
+    if (!q) return true;
+    return m.email.toLowerCase().includes(q) || m.role.toLowerCase().includes(q) || m.storage.toLowerCase().includes(q);
+  });
+}
+
+function openMemberConfirm(m, action) {
+  S.confirmTarget = m;
+  S.confirmAction = action;
+  const isPause = action === 'pause';
+  $('#cf-title').textContent = isPause ? `Pause ${m.email}?` : `Rotate keys for ${m.email}?`;
+  $('#cf-sub').textContent = isPause
+    ? 'Runs handout member pause. Review exact link impact before confirming.'
+    : 'Runs handout member rotate. Generates a new sealed invite code for re-join.';
+  $('#cf-impacts').innerHTML = isPause
+    ? `<div class="impact-item stop"><span class="mk">×</span><span>${m.links} machine-hosted link(s) on ${m.storage} will return 503 while paused.</span></div>
+       <div class="impact-item keep"><span class="mk">✓</span><span>Cloudflare R2 links and other members' links keep answering normally.</span></div>`
+    : `<div class="impact-item stop"><span class="mk">×</span><span>Existing member API token is revoked immediately.</span></div>
+       <div class="impact-item keep"><span class="mk">✓</span><span>All existing published links remain live while they re-join with the new code.</span></div>`;
+  $('#cf-ok-btn').textContent = isPause ? 'Pause Member' : 'Rotate Keys';
+  openModal('confirm');
+}
+
+function renderMembers() {
+  const rows = filteredMembers();
+  const body = $('#members-body');
+  if (!rows.length) {
+    body.innerHTML = '<div style="padding:48px;text-align:center;color:var(--ink-3)">No members match the current filter.</div>';
+    return;
+  }
+  if (S.membersView === 'cards') {
+    body.innerHTML = `<div class="card-grid">${rows.map(m => `
+      <article class="rcard ${m.status === 'attention' ? 'attn' : ''}">
+        <div class="rcard-top">
+          <div class="rcard-id">
+            <div class="rcard-ico">${m.email.slice(0, 2).toUpperCase()}</div>
+            <div class="tx">
+              <b>${m.email}</b>
+              <span class="meta">${m.role} · ${m.storage}</span>
+            </div>
+          </div>
+          <span class="pill ${m.status === 'active' ? 'ok' : 'warn'}">${m.statusLabel}</span>
+        </div>
+        ${m.status === 'attention' ? `<div class="rcard-note">${m.detail}</div>` : `<div class="rcard-stats"><span>${m.detail}</span></div>`}
+        <div class="rcard-foot">
+          <span class="tnum" style="font-size:12px;color:var(--ink-2)"><b>${m.links}</b> active links</span>
+          <div class="qacts">
+            ${m.statusLabel === 'Pending Invite'
+              ? `<button class="btn small" data-mact="reinvite" data-id="${m.id}">New Code</button>`
+              : m.statusLabel === 'Paused'
+                ? `<button class="btn small primary" data-mact="resume" data-id="${m.id}">Resume</button><button class="btn small ghost" data-mact="rotate" data-id="${m.id}">Rotate</button>`
+                : `<button class="btn small ghost" data-mact="pause" data-id="${m.id}">Pause</button><button class="btn small ghost" data-mact="rotate" data-id="${m.id}">Rotate</button>`
+            }
+          </div>
+        </div>
+      </article>
+    `).join('')}</div>`;
+  } else {
+    const groups = [
+      { title: 'Needs Attention', attn: true, items: rows.filter(m => m.status === 'attention') },
+      { title: 'Active Members', attn: false, items: rows.filter(m => m.status === 'active') }
+    ];
+    let trs = '';
+    for (const g of groups) {
+      if (!g.items.length) continue;
+      trs += `<tr class="grp-row ${g.attn ? 'attn-grp' : ''}"><td colspan="6">${g.title} (${g.items.length})</td></tr>`;
+      trs += g.items.map(m => `
+        <tr class="item-row">
+          <td><b>${m.email}</b><div class="kt-sub">${m.detail}</div></td>
+          <td>${m.role}</td>
+          <td>${m.storage}</td>
+          <td><span class="pill ${m.status === 'active' ? 'ok' : 'warn'}">${m.statusLabel}</span></td>
+          <td class="num">${m.links}</td>
+          <td style="text-align:right;white-space:nowrap">
+            <div class="kt-hover">
+              ${m.statusLabel === 'Pending Invite'
+                ? `<button class="btn small" data-mact="reinvite" data-id="${m.id}">New Code</button>`
+                : m.statusLabel === 'Paused'
+                  ? `<button class="btn small primary" data-mact="resume" data-id="${m.id}">Resume</button>`
+                  : `<button class="btn small" data-mact="pause" data-id="${m.id}">Pause</button>`
+              }
+              <button class="btn small ghost" data-mact="rotate" data-id="${m.id}">Rotate</button>
+            </div>
+          </td>
+        </tr>
+      `).join('');
+    }
+    body.innerHTML = `<div class="ktable-wrap"><table class="kt">
+      <thead><tr><th>Member</th><th>Role</th><th>Storage</th><th>Status</th><th class="num">Links</th><th style="text-align:right">Actions</th></tr></thead>
+      <tbody>${trs}</tbody>
+    </table></div>`;
+  }
+
+  $$('[data-mact]', body).forEach(b => {
+    b.addEventListener('click', () => {
+      const m = MEMBERS.find(x => x.id === b.dataset.id);
+      if (!m) return;
+      const act = b.dataset.mact;
+      if (act === 'pause' || act === 'rotate') openMemberConfirm(m, act);
+      else if (act === 'resume') {
+        m.status = 'active'; m.statusLabel = 'Active'; m.detail = 'Online · Serving machine links';
+        renderMembers(); toast('Resumed member', `handout member resume ${m.email}`);
+      } else if (act === 'reinvite') {
+        $('#inv-handle').value = m.email;
+        openModal('invite');
+      }
+    });
+  });
+}
+
+function renderInviteCmd() {
+  const email = ($('#inv-handle').value || 'member@example.com').trim();
+  const flag = S.invMode === 'cloud' ? '--cloud' : '--machine';
+  $('#inv-cmd-out').textContent =
+`# Generated sealed invite (single-use, expires in ${S.invTtl})
+# handout member add ${email} ${flag} --ttl ${S.invTtl}
+handout join hnd_inv_1.EXAMPLE-SEALED-TOKEN-9F4A`;
+}
+
+/* ---------- Stage Fit ---------- */
+function fit() {
+  const wrap = $('#stage-wrap'), st = $('#stage');
+  const w = wrap.clientWidth, sc = Math.min(1, w / 1280);
+  st.style.transform = `scale(${sc})`;
+  st.style.left = Math.max(0, (w - 1280 * sc) / 2) + 'px';
+  wrap.style.height = Math.round(800 * sc) + 'px';
+}
+addEventListener('resize', fit);
+
+/* ---------- Hash Deep Links ---------- */
+function applyHash() {
+  const raw = location.hash.replace(/^#/, '');
+  if (!raw) return;
+  const p = new URLSearchParams(raw);
+  if (p.has('theme')) applyTheme(p.get('theme'));
+  if (p.has('surface')) showSurface(p.get('surface'));
+  if (p.has('linksView')) { S.linksView = p.get('linksView'); segSet($('#links-view'), S.linksView); renderLinks(); }
+  if (p.has('linksGroup')) { S.linksGroup = p.get('linksGroup'); segSet($('#links-group'), S.linksGroup); renderLinks(); }
+  if (p.has('membersView')) { S.membersView = p.get('membersView'); segSet($('#members-view'), S.membersView); renderMembers(); }
+  if (p.has('tab')) selTab(p.get('tab'));
+  if (p.has('modal')) openModal(p.get('modal')); else closeModal();
+}
+
+/* ---------- Comprehensive Programmatic Self-Test ---------- */
+window.boardSelfTest = () => {
+  const checks = [];
+  const add = (name, pass, detail = '') => checks.push({ name, pass: !!pass, detail: pass ? '' : detail });
+
+  // Save state to restore cleanly after interactive checks
+  const snap = {
+    surface: S.surface, theme: S.theme, linksView: S.linksView,
+    membersView: S.membersView, tab: S.tab, modal: S.modal
+  };
+
+  // 1. Zero <select> elements anywhere in the DOM
+  const selCount = document.querySelectorAll('select').length;
+  add('zero <select> elements anywhere in the UI', selCount === 0, `found=${selCount}`);
+
+  // 2. Popover height <= 480px and zero vertical scrollbar
+  showSurface('pop');
+  const pop = $('#pop');
+  const popH = pop.offsetHeight;
+  const popNoScroll = pop.scrollHeight <= pop.clientHeight + 1;
+  add('popover height <= 480px with zero vertical scrollbar', popH > 120 && popH <= 480 && popNoScroll, `h=${popH} scrollH=${pop.scrollHeight} clientH=${pop.clientHeight}`);
+
+  // 3. Light and Dark theme toggle works cleanly
+  applyTheme('dark');
+  const darkOk = document.documentElement.getAttribute('data-theme') === 'dark';
+  applyTheme('light');
+  const lightOk = document.documentElement.getAttribute('data-theme') === 'light';
+  add('light and dark theme toggles cleanly', darkOk && lightOk, `dark=${darkOk} light=${lightOk}`);
+
+  // 4. All Links: Reflex Cards <-> Kiri Table toggle & dashed amber attention outline
+  showSurface('links');
+  S.linksView = 'cards'; segSet($('#links-view'), 'cards'); renderLinks();
+  const attnCards = $$('#links-body .rcard.attn').length;
+  const healthyCards = $$('#links-body .rcard:not(.attn)').length;
+  const cardsNoOverflow = $('#links-body').scrollWidth <= $('#links-body').clientWidth + 1;
+  S.linksView = 'table'; segSet($('#links-view'), 'table'); renderLinks();
+  const tableRows = $$('#links-body table.kt tbody tr.item-row').length;
+  const tableNoOverflow = $('#links-body').scrollWidth <= $('#links-body').clientWidth + 1;
+  add('All Links Reflex Cards <-> Kiri Table toggle cleanly with 0 overflow',
+    attnCards === 3 && healthyCards >= 2 && tableRows === 6 && cardsNoOverflow && tableNoOverflow,
+    `attn=${attnCards} healthy=${healthyCards} rows=${tableRows}`);
+
+  // 5. Members & Invites: Cards <-> Table + Invite & Confirm modals open/close
+  showSurface('members');
+  S.membersView = 'cards'; segSet($('#members-view'), 'cards'); renderMembers();
+  const mAttn = $$('#members-body .rcard.attn').length;
+  S.membersView = 'table'; segSet($('#members-view'), 'table'); renderMembers();
+  const mRows = $$('#members-body table.kt tbody tr.item-row').length;
+  openModal('invite');
+  const invOpen = $('#sheet-invite').classList.contains('on');
+  closeModal();
+  const invClosed = !$('#sheet-invite').classList.contains('on');
+  openMemberConfirm(MEMBERS[2], 'pause');
+  const cfOpen = $('#sheet-confirm').classList.contains('on');
+  closeModal();
+  add('Members view toggle and Invite/Confirm modals open and close cleanly',
+    mAttn === 3 && mRows === 6 && invOpen && invClosed && cfOpen, `mAttn=${mAttn} mRows=${mRows}`);
+
+  // 6. Settings: 210px sidebar, all 6 tabs render, Diagnostic modals open/close
+  showSurface('set');
+  const sideW = $('#s-set .set-side').offsetWidth;
+  let allTabsOk = true;
+  for (const t of ['general', 'storage', 'members', 'defaults', 'diagnostics', 'about']) {
+    selTab(t);
+    if (!$('#pane-' + t).classList.contains('on')) allTabsOk = false;
+  }
+  openModal('doctor'); const docOpen = $('#sheet-doctor').classList.contains('on'); closeModal();
+  openModal('reconcile'); const recOpen = $('#sheet-reconcile').classList.contains('on'); closeModal();
+  openModal('json'); const jsonOpen = $('#sheet-json').classList.contains('on'); closeModal();
+  const modClosed = !$('#modal-scrim').classList.contains('on');
+  add('Settings 210px sidebar, all 6 tabs, and Diagnostic modals work cleanly',
+    sideW === 210 && allTabsOk && docOpen && recOpen && jsonOpen && modClosed,
+    `sideW=${sideW} tabs=${allTabsOk} doc=${docOpen} rec=${recOpen} json=${jsonOpen}`);
+
+  // 7. Zero horizontal overflow across viewport
+  const noHoriz = document.documentElement.scrollWidth <= window.innerWidth + 1;
+  add('zero horizontal page overflow', noHoriz, `scrollW=${document.documentElement.scrollWidth} innerW=${window.innerWidth}`);
+
+  // Restore snapshot
+  applyTheme(snap.theme);
+  S.linksView = snap.linksView; segSet($('#links-view'), S.linksView);
+  S.membersView = snap.membersView; segSet($('#members-view'), S.membersView);
+  selTab(snap.tab);
+  showSurface(snap.surface);
+  if (snap.modal) openModal(snap.modal); else closeModal();
+
+  return {
+    ok: checks.every(c => c.pass),
+    passed: checks.filter(c => c.pass).length,
+    total: checks.length,
+    popHeight: popH,
+    selectCount: selCount,
+    sidebarWidth: sideW,
+    checks
+  };
+};
+
+/* ---------- Bindings & Boot ---------- */
+function boot() {
+  $$('#sw-surface button').forEach(b => b.addEventListener('click', () => showSurface(b.dataset.v)));
+  $$('#sw-theme button').forEach(b => b.addEventListener('click', () => applyTheme(b.dataset.v)));
+  $('#mb-icon').addEventListener('click', () => showSurface('pop'));
+
+  // Popover actions
+  $('#pop-drop-zone').addEventListener('click', () => toast('Published sample-report.pdf', 'https://s.example.com/sample-rep copied'));
+  $('#act-share-file').addEventListener('click', () => toast('Choose file to publish', 'Runs handout add <path>'));
+  $('#act-share-clip').addEventListener('click', () => toast('Shared clipboard', 'Runs handout add --stdin and copies URL'));
+  $('#act-all-links').addEventListener('click', () => showSurface('links'));
+  $('#act-members').addEventListener('click', () => showSurface('members'));
+  $('#act-settings').addEventListener('click', () => showSurface('set'));
+  $('#pop-attn-btn').addEventListener('click', () => {
+    S.linksFilter = 'attention';
+    segSet($('#links-filter'), 'attention');
+    showSurface('links');
+  });
+
+  // Links controls
+  $('#links-q').addEventListener('input', e => { S.linksQuery = e.target.value; renderLinks(); });
+  $$('#links-filter button').forEach(b => b.addEventListener('click', () => {
+    S.linksFilter = b.dataset.v; segSet($('#links-filter'), S.linksFilter); renderLinks();
+  }));
+  $$('#links-group button').forEach(b => b.addEventListener('click', () => {
+    S.linksGroup = b.dataset.v; segSet($('#links-group'), S.linksGroup); renderLinks();
+  }));
+  $$('#links-view button').forEach(b => b.addEventListener('click', () => {
+    S.linksView = b.dataset.v; segSet($('#links-view'), S.linksView); renderLinks();
+  }));
+  $('#links-new-btn').addEventListener('click', () => toast('Share File', 'Opens macOS file picker -> handout add'));
+
+  // Members controls
+  $('#members-q').addEventListener('input', e => { S.membersQuery = e.target.value; renderMembers(); });
+  $$('#members-filter button').forEach(b => b.addEventListener('click', () => {
+    S.membersFilter = b.dataset.v; segSet($('#members-filter'), S.membersFilter); renderMembers();
+  }));
+  $$('#members-view button').forEach(b => b.addEventListener('click', () => {
+    S.membersView = b.dataset.v; segSet($('#members-view'), S.membersView); renderMembers();
+  }));
+  $('#btn-open-invite').addEventListener('click', () => openModal('invite'));
+
+  // Settings navigation & switches
+  $$('#set-nav button').forEach(b => b.addEventListener('click', () => selTab(b.dataset.tab)));
+  $$('.switch').forEach(sw => sw.addEventListener('click', () => {
+    const cur = sw.getAttribute('aria-checked') === 'true';
+    sw.setAttribute('aria-checked', String(!cur));
+  }));
+  $$('[data-local-seg]').forEach(seg => {
+    $$('button', seg).forEach(b => b.addEventListener('click', () => {
+      $$('button', seg).forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+    }));
+  });
+  $('#btn-set-open-members').addEventListener('click', () => showSurface('members'));
+  $('#btn-set-invite').addEventListener('click', () => openModal('invite'));
+  $('#btn-open-doctor').addEventListener('click', () => openModal('doctor'));
+  $('#btn-open-reconcile').addEventListener('click', () => openModal('reconcile'));
+  $('#btn-open-json').addEventListener('click', () => openModal('json'));
+  $('#btn-open-domain').addEventListener('click', () => toast('Opened in browser', 'https://s.example.com'));
+  $('#btn-toggle-serve').addEventListener('click', e => {
+    const stop = e.target.textContent === 'Stop';
+    e.target.textContent = stop ? 'Start' : 'Stop';
+    toast(stop ? 'Stopped local origin' : 'Started local origin', stop ? 'Cloudflare R2 links keep answering' : 'handout start serving');
+  });
+  $('#btn-copy-diag').addEventListener('click', () => toast('Copied version info', 'Handout Bar 0.11.0 / CLI 0.11.0'));
+
+  // Modal controls
+  $('#modal-scrim').addEventListener('click', closeModal);
+  $$('[data-close-modal]').forEach(b => b.addEventListener('click', closeModal));
+  $('#inv-handle').addEventListener('input', renderInviteCmd);
+  $$('#inv-mode button').forEach(b => b.addEventListener('click', () => { S.invMode = b.dataset.v; segSet($('#inv-mode'), S.invMode); renderInviteCmd(); }));
+  $$('#inv-ttl button').forEach(b => b.addEventListener('click', () => { S.invTtl = b.dataset.v; segSet($('#inv-ttl'), S.invTtl); renderInviteCmd(); }));
+  $('#inv-copy-btn').addEventListener('click', () => { closeModal(); toast('Copied sealed invite', 'Single-use code valid for ' + S.invTtl); });
+  $('#cf-ok-btn').addEventListener('click', () => {
+    if (S.confirmTarget && S.confirmAction === 'pause') {
+      S.confirmTarget.status = 'attention'; S.confirmTarget.statusLabel = 'Paused';
+      S.confirmTarget.detail = 'Paused by admin · machine links return 503';
+      renderMembers();
+    }
+    const em = S.confirmTarget ? S.confirmTarget.email : 'member';
+    closeModal();
+    toast(S.confirmAction === 'pause' ? 'Paused member' : 'Rotated member keys', `Updated ${em}`);
+  });
+  $('#btn-apply-reconcile').addEventListener('click', () => { closeModal(); toast('Reconcile complete', 'Pruned 1 expired record and finalized 1 lease'); });
+  $('#btn-copy-json').addEventListener('click', () => toast('Copied state JSON', 'Redacted handout state snapshot copied'));
+
+  // Keyboard shortcuts
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && S.modal) closeModal();
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      if (S.surface === 'links') $('#links-q').focus();
+      else if (S.surface === 'members') $('#members-q').focus();
+      else showSurface('links');
+    }
+  });
+
+  renderPopover();
+  renderLinks();
+  renderMembers();
+  selTab('general');
+  applyTheme('light');
+  showSurface('pop');
+  applyHash();
+  fit();
+
+  const r = window.boardSelfTest();
+  const st = $('#selftest');
+  st.textContent = r.ok ? `checks ${r.passed}/${r.total}` : `checks FAILED (${r.passed}/${r.total})`;
+  st.className = r.ok ? 'ok' : 'fail';
+  st.title = r.checks.map(c => `${c.pass ? 'PASS' : 'FAIL'} ${c.name}${c.detail ? ': ' + c.detail : ''}`).join('\n');
+}
+
+addEventListener('hashchange', applyHash);
+boot();
+})();
+</script>
+</body>
+</html>
