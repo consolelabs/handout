@@ -715,7 +715,7 @@ transitions:
 
 ## L4: Tenant tier
 
-T2 is true when the config says `members=on` or the marker says `members:true`. A disagreement shows as `tier_drift`. While any member record or binding exists, every verb that could drop a binding is refused and writes nothing.
+T2 is true when the config says `members=on` or the marker says `members:true`. A disagreement shows as `tier_drift`. While any member record or binding exists, every verb that could drop a binding is refused and writes nothing, and so is a `setup --force` that lowers the Worker version. `setup --r2` takes the bucket from `--bucket`.
 
 ```uml
 id: sm-tenant
@@ -762,7 +762,7 @@ transitions:
   - {from: stopped, to: elsewhere, event: "host not in hosts="}
   - {from: stopped, to: starting, event: "start, login"}
   - {from: starting, to: serving, event: "/ready answers"}
-  - {from: starting, to: tunnel_down, event: 30 s, via: [[2.5, 1], [2.5, 3]]}
+  - {from: starting, to: tunnel_down, event: 30 s}
   - {from: serving, to: tunnel_down, event: edge lost}
   - {from: tunnel_down, to: serving, event: "/ready again"}
   - {from: serving, to: stopped, event: stop, via: [[3, 0], [1, 0]]}
@@ -834,7 +834,7 @@ transitions:
   - {from: EXPIRED, to: TRASHED, event: "prune (B04: --host row stuck)", tone: amber}
   - {from: LISTED, to: REVOKED, event: "owner rm, member rm", tone: violet}
   - {from: REVOKED, to: TRASHED, event: "rm, expiry, leave"}
-  - {from: LISTED, to: TRASHED, event: rm, via: [[2.5, 2], [2.5, 3.5], [3, 3.5]]}
+  - {from: LISTED, to: TRASHED, event: rm}
   - {from: LISTED, to: MIGRATED, event: migrate, via: [[2, 3], [0, 3]]}
 ```
 
@@ -900,7 +900,7 @@ transitions:
 
 ## L4: Member lifecycle
 
-The status lives in `u/<member_id>.json` and changes only through `member_can`. This sheet shows the resting states; every admin edge passes through an intent state, drawn on the next sheet. EXPIRED and OFFLINE are derived and never stored. `prev_status` brings a paused member back paused after a rotate.
+The status lives in `u/<member_id>.json` and changes only through `member_can`. This sheet shows the resting states; every admin edge passes through an intent state, drawn on the next sheet. EXPIRED and OFFLINE are derived and never stored. `prev_status` brings a paused member back paused after a rotate. `rotate` also runs from INVITED and joining, and `invite` from joining. INVITED again is the same state as INVITED.
 
 ```uml
 id: sm-member
@@ -916,6 +916,7 @@ states:
   - {name: OFFLINE (derived), at: [4, 0], tone: gray}
   - {name: PAUSED, at: [4, 4], tone: violet}
   - {name: LEFT, at: [5, 2], tone: violet}
+  - {name: INVITED again, at: [6, 2], tone: violet}
   - {name: REMOVED, at: [5, 4], tone: rose}
   - {name: purged, final: true, at: [5, 5], tone: rose}
 transitions:
@@ -925,7 +926,7 @@ transitions:
   - {from: INVITED, to: joining, event: "join <host> <code>"}
   - {from: joining, to: ACTIVE, event: probe passes, guard: not paused before}
   - {from: joining, to: PAUSED, event: probe passes, guard: prev_status paused, via: [[2, 4]]}
-  - {from: none, to: ACTIVE, event: "member adopt (cloud)", via: [[0, 1], [3.5, 1], [3.5, 2]]}
+  - {from: none, to: ACTIVE, event: "member adopt (cloud)", via: [[0, 1], [3.5, 1], [3.5, 1.5], [4, 1.5]]}
   - {from: ACTIVE, to: INVITED, event: member rotate, via: [[4, 2.5], [1, 2.5]]}
   - {from: PAUSED, to: INVITED, event: member rotate, via: [[4, 4.5], [1, 4.5]]}
   - {from: ACTIVE, to: PAUSED, event: member pause}
@@ -933,6 +934,8 @@ transitions:
   - {from: ACTIVE, to: OFFLINE (derived), event: no connector, tone: gray}
   - {from: OFFLINE (derived), to: ACTIVE, event: connector back, tone: gray}
   - {from: ACTIVE, to: LEFT, event: leave}
+  - {from: PAUSED, to: LEFT, event: leave, via: [[4.5, 4], [4.5, 2]]}
+  - {from: LEFT, to: INVITED again, event: member invite}
   - {from: LEFT, to: REMOVED, event: "member rm (from any state)", tone: rose}
   - {from: REMOVED, to: purged, event: member purge}
 ```
@@ -1562,7 +1565,7 @@ Nothing in this table is fixed yet. B rows are in [the CLI and Worker audit](res
 
 | ID | Level | What happens today | Machine | Evidence |
 |---|---|---|---|---|
-| B01 | P0 | A second add with the same `--host` writes a Caddyfile that Caddy refuses; after a restart nothing serves | `sm-serve` | ran |
+| B01 | P0 | A second add with the same `--host` writes a Caddyfile that Caddy refuses; after a restart nothing serves | `seq-add` | ran |
 | B02 | P0 | `leave` on the default profile moves every named profile's data to the Trash | `sm-leave` | ran |
 | B03 | P1 | A cloud member's plain `add` prints a link that is always 404 | `sm-worker` | ran |
 | B04 | P1 | An expired `--host` link stays public when the profile has a login cert and no API token | `sm-machine-link` | ran |
@@ -1635,7 +1638,7 @@ All verbs ship in v0.10.0. The tests are in `tests/members.sh`.
 | `join` | invited | joining | `prev_status`, else active | no |
 | `leave` | active, paused | none | left | no |
 
-`pause`, `resume` and `rotate` run on machine members only. `member add --cloud` deploys nothing new, because a cloud member has no binding.
+`pause`, `resume` and `rotate` run on machine members only. `member add` makes a machine member by default (`--machine`); `--cloud` deploys nothing new, because a cloud member has no binding.
 
 ## Review questions closed in Rev D
 
@@ -1699,7 +1702,7 @@ Rev C carried 25 open questions. The code answers all of them.
 
 ## Related documents and rebuild
 
-- The drawing set is [design/architecture-uml.html](design/architecture-uml.html), with one 2x PNG per sheet beside it (`design/architecture-uml-NN-<sheet id>.png`). The sheet numbers follow the order of the blocks on this page.
+- The drawing set is [design/architecture-uml.html](design/architecture-uml.html), with one 2x PNG for the cover and for each diagram sheet beside it (`design/architecture-uml-NN-<sheet id>.png`). The sheet numbers follow the order of the blocks on this page.
 - [design/multi-member-uml.html](design/multi-member-uml.html) is the Rev C set, kept as it was reviewed.
 - [SECURITY-TRANSPARENCY.md](SECURITY-TRANSPARENCY.md) lists every endpoint, token and file. [QUALITY.md](QUALITY.md) holds the measurable qualities.
-- Rebuild: drop the `text` fences into a copy of this page, run the agent kit's `lib/system-design/build` on the copy, then inline js-yaml and the fonts, so the page opens offline.
+- Rebuild: copy this page without its `text` fences, run the agent kit's `lib/system-design/build` on the copy, then inline js-yaml and the fonts, so the page opens offline.

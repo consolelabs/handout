@@ -66,8 +66,9 @@ cert is `cert.pem` mode 600 (`bin/handout:2157`).
 
 ### Rules the code enforces
 
-- `ls` takes a token from the **environment only**; a listing never runs your
-  `api_token_cmd` or touches the Keychain, so `op read` is never invoked just to list (`bin/handout:1123-1129`).
+- On a tunnel profile, the cleanup that `ls` runs takes a token from the **environment
+  only**: it never runs your `api_token_cmd` or reads the Keychain. An r2 profile lists
+  from the bucket, so its `ls` does use the stored publisher token (`bin/handout:1123-1129`).
 - A member machine's hourly `prune --loop` runs with `env -u CLOUDFLARE_API_TOKEN`
   and uses only its own Keychain publisher key (`bin/handout:1761-1762`,
   `:1146-1152`) -- a member never holds the tenant admin token.
@@ -191,7 +192,7 @@ your own Cloudflare resources.
    world-readable.
 7. **Read the member token isolation.** `sed -n '1761,1762p' bin/handout` shows the
    member prune loop running `env -u CLOUDFLARE_API_TOKEN`; `sed -n '1123,1129p'`
-   shows `ls` resolving from env only. Pass: confirmed by reading.
+   shows the `ls` cleanup on a tunnel profile resolving from env only. Pass: confirmed by reading.
 8. **Read the invite crypto.** `sed -n '6956,6967p' bin/handout` (seal/open) and
    `sed -n '3718,3790p'` (single-use redeem). Pass: the code itself is the
    passphrase and only its hash is stored as the R2 key.
