@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping. This page holds the mechanics (branches, commits, tests, the changelog and releases) and the code guidelines. The team rules live in one place: the repo section of [`AGENTS.md`](AGENTS.md). New here? Read [`docs/team/onboarding.md`](docs/team/onboarding.md) first.
+Thanks for helping. This page holds the mechanics (branches, commits, tests, the changelog and releases) and the code guidelines. The team rules live in one place: [`AGENTS.md`](AGENTS.md). Run `bash scripts/check.sh` before every push, and `bash scripts/doctor.sh --fix` once per clone to turn on the git hooks. New here? Read [`docs/team/onboarding.md`](docs/team/onboarding.md) first.
 
 ## Branches and worktrees
 

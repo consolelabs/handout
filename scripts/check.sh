@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# check.sh - the one local command before a push (VER-01). It runs the checks
+# CI runs, so a push does not wait for CI to find them. Needs bash, git and gh.
+#
+#   bash scripts/check.sh            the harness checks, parse, lint, shards, leak gates, Swift tests
+#   bash scripts/check.sh --fast     the same without the Swift tests
+#   bash scripts/check.sh --suite    the same plus the bash suite (bash tests/share.sh, minutes)
+#
+# A tool that is not installed (shellcheck, swift) is skipped with a note: CI
+# runs it. Exit 0 all clear, 1 a check failed, 2 no base ref or a bad flag.
+set -uo pipefail
+cd "$(dirname "$0")/.." || exit 2
+
+fast=0
+suite=0
+for arg in "$@"; do
+    case "$arg" in
+    --fast) fast=1 ;;
+    --suite) suite=1 ;;
+    *)
+        echo "check: unknown flag $arg (use --fast or --suite)" >&2
+        exit 2
+        ;;
+    esac
+done
+
+base_ref="${CHECK_BASE_REF:-origin/main}"
+if ! BASE_SHA="$(git merge-base "$base_ref" HEAD 2>/dev/null)"; then
+    echo "check: no merge base with $base_ref. Run: git fetch origin main" >&2
+    exit 2
+fi
+HEAD_SHA="$(git rev-parse HEAD)"
+export BASE_SHA HEAD_SHA
+
+if [ -n "$(git status --porcelain 2>/dev/null)" ]; then
+    echo "note  uncommitted changes are not checked: PR shape reads commits, so commit first"
+fi
+
+PR_TITLE="${CHECK_PR_TITLE-}"
+PR_BODY="${CHECK_PR_BODY-}"
+if [ -z "$PR_TITLE" ] && command -v gh >/dev/null 2>&1; then
+    PR_TITLE="$(gh pr view --json title --jq .title 2>/dev/null || true)"
+    if [ -z "$PR_BODY" ]; then PR_BODY="$(gh pr view --json body --jq .body 2>/dev/null || true)"; fi
+fi
+if [ -z "$PR_TITLE" ]; then
+    PR_TITLE="$(git log -1 --format=%s 2>/dev/null || true)"
+fi
+if [ -z "$PR_BODY" ]; then
+    PR_BODY="$(git log -1 --format=%b 2>/dev/null || true)"
+fi
+export PR_TITLE PR_BODY
+
+fails=0
+step() { # step <label> <command...>
+    local label="$1"
+    shift
+    echo "== $label"
+    if ! "$@"; then
+        fails=$((fails + 1))
+        echo "== $label: FAILED"
+    fi
+}
+
+if [ -f scripts/check-owners.sh ]; then step "owners (CI-05)" bash scripts/check-owners.sh; fi
+if [ -f scripts/secret-scan.sh ]; then step "secret scan (BLD-06)" bash scripts/secret-scan.sh; fi
+if [ -f scripts/pr-shape.sh ]; then step "PR shape (PLAN-04, VER-02 to VER-05, MRG-02, REL-01, BLD-02)" bash scripts/pr-shape.sh; fi
+if [ -f scripts/check-no-tenant-leak.sh ]; then step "tenant leak gate" bash scripts/check-no-tenant-leak.sh; fi
+if [ -f scripts/check-features-sync.sh ]; then step "feature registry sync" bash scripts/check-features-sync.sh; fi
+
+# The repo's own commands, the same ones CI runs (AGENTS.md, Commands).
+step "parse under /bin/bash 3.2" bash -c '/bin/bash -n bin/handout && /bin/bash -n install.sh'
+if command -v shellcheck >/dev/null 2>&1; then
+    step "shellcheck" shellcheck bin/handout install.sh tests/share.sh tests/members.sh tests/e2e.sh tests/ci/*.sh demo/render.sh mac/*.sh
+    # The harness scripts come from Repokit unchanged; their info notes stay upstream's call.
+    step "shellcheck (harness)" shellcheck --severity=warning scripts/*.sh .githooks/pre-commit .githooks/pre-push
+else
+    echo "note  shellcheck is not installed, so lint is skipped here; CI runs it"
+fi
+step "suite shards (tests/ci/shards.txt)" bash tests/ci/shard-check.sh
+if [ "$fast" -eq 1 ]; then
+    echo "note  --fast: swift test skipped"
+elif command -v swift >/dev/null 2>&1; then
+    step "Handout Bar (swift test)" swift test --package-path mac
+else
+    echo "note  swift is not installed, so the Handout Bar tests are skipped here; CI runs them"
+fi
+if [ "$suite" -eq 1 ]; then
+    step "suite (tests/share.sh)" bash tests/share.sh
+fi
+
+if [ "$fails" -ne 0 ]; then
+    echo "check: $fails failed"
+    exit 1
+fi
+echo "check: all clear"

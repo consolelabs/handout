@@ -59,6 +59,10 @@ jobs:
       # Every suite section runs in exactly one PR shard (tests/ci/shards.txt); a new section must join one.
       - run: bash tests/ci/shard-check.sh
       - run: bash tests/ci/shard-check-test.sh
+      # No home path, personal email, Apple Team ID or tailnet IP in a tracked file of this public repo.
+      - run: bash scripts/check-no-tenant-leak.sh
+      # docs/FEATURES.md cites only paths that exist.
+      - run: bash scripts/check-features-sync.sh
 
   # A pull request runs the suite as shards on Ubuntu (tests/ci/shards.txt), so its wall time is the longest shard.
   # `chain` cannot shrink: the core, r2, groundwork and late groups share state. macOS runs the whole suite on main only,

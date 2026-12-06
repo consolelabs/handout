@@ -2,7 +2,7 @@
 Generated: 2026-09-27
 Status: APPROVED (built; validation gate overridden by the operator, see DEC-017)
 Lane: full
-References: `/Users/tieubao/workspace/dwarvesf/spacedown/scripts/release.sh` (Developer ID sign, `notarytool submit --wait`, staple the `.app`, then `ditto -c -k --keepParent` zip: imitate its precondition checks and order); `/Users/tieubao/workspace/dwarvesf/homebrew-tools/Casks/spacedown.rb` (cask shape: `livecheck`, `depends_on macos`, `zap`); `bin/share` `cmd_ls` and `share_url` (the row loop and link logic `share state` reuses).
+References: `~/workspace/dwarvesf/spacedown/scripts/release.sh` (Developer ID sign, `notarytool submit --wait`, staple the `.app`, then `ditto -c -k --keepParent` zip: imitate its precondition checks and order); `~/workspace/dwarvesf/homebrew-tools/Casks/spacedown.rb` (cask shape: `livecheck`, `depends_on macos`, `zap`); `bin/share` `cmd_ls` and `share_url` (the row loop and link logic `share state` reuses).
 
 ## Problem
 

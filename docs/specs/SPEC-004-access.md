@@ -176,7 +176,7 @@ See `## Failure modes`.
 | Form | Example | Validation | Policy `include` |
 |---|---|---|---|
 | `group:<name>` | `group:dwarves-ops` | `name` is 1 to 64 chars of `A-Za-z0-9._-`; exactly one Access Group on the account has that name | `[{"group":{"id":"<uuid>"}}]` |
-| `email:<a>[,<b>...]` | `email:han@d.foundation,an@d.foundation` | each lowercased; one `@`; local part of `a-z0-9._%+-`, domain passes the hostname check; 1 to 50 addresses | one `{"email":{"email":"<a>"}}` per address |
+| `email:<a>[,<b>...]` | `email:a@example.com,b@example.com` | each lowercased; one `@`; local part of `a-z0-9._%+-`, domain passes the hostname check; 1 to 50 addresses | one `{"email":{"email":"<a>"}}` per address |
 | `domain:<domain>` | `domain:d.foundation` | the hostname regex `rows()` uses | `[{"email_domain":{"domain":"<domain>"}}]` |
 
 Checks use `case` patterns and `${#var}` lengths in bash, and length checks in the `rows()` awk: no regex intervals, because `rows()` must run under mawk. Anything else: `die "usage: --access group:<name> | email:<a>[,<b>...] | domain:<domain>"` before any write. `domain:` prints one stderr line: `share: --access domain:<d> admits every address at <d>, contractors included; use group: to narrow it`.

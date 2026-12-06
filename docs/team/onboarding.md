@@ -100,7 +100,7 @@ Keep tokens out of git and out of prompts. Handout reads them from an environmen
 
 ## Where work lives
 
-GitHub Issues are the work queue: `gh issue list --assignee @me --label ready --state open` lists yours, and assigning yourself is the claim. The Task form ([`.github/ISSUE_TEMPLATE/task.yml`](../../.github/ISSUE_TEMPLATE/task.yml)) gives the shape: Goal, Done when, Scope. Larger work starts as a spec in `docs/specs/` and a decision in `docs/decisions/`; the rules are in [`AGENTS.md`](../../AGENTS.md), section "This repo: team rules for agents".
+GitHub Issues are the work queue: `gh issue list --assignee @me --label ready --state open` lists yours, and assigning yourself is the claim. The Task form ([`.github/ISSUE_TEMPLATE/task.yml`](../../.github/ISSUE_TEMPLATE/task.yml)) gives the shape: Goal, Done when, Scope. Larger work starts as a spec in `docs/specs/` and a decision in `docs/decisions/`; the rules are in [`AGENTS.md`](../../AGENTS.md).
 
 ## What to learn
 
@@ -110,8 +110,8 @@ What each teammate should be able to do, where to learn it, and how to show it. 
 |---|---|---|---|
 | Brief an agent: goal, done check, stop condition, scope fence | An agent with no done check stops early or never. A fence keeps it away from the names that live installs depend on | The Task form, [Names kept from the share era](development.md#names-kept-from-the-share-era) | Write a brief for a small issue. It names the files the agent may touch, one command that proves done, and when to stop |
 | Verify agent output | The agent says "done" before it is. You are the check | [testing.md](testing.md), [`../verification/README.md`](../verification/README.md) | Take one agent PR. Run its command yourself, read the diff, break the code on purpose and show the test go red |
-| bash 3.2 discipline | The CLI runs under the macOS system bash | [`CLAUDE.md`](../../CLAUDE.md): no empty arrays under `set -u`, no heredoc inside `$( )` | Run `/bin/bash -n bin/handout` after each edit |
-| Process lifecycle in bash | Serve starts background daemons; a trap or a pipe that holds on strands a caller | [`CLAUDE.md`](../../CLAUDE.md), the traps that bit once each | Explain why a daemon loop needs a redirect to a log |
+| bash 3.2 discipline | The CLI runs under the macOS system bash | [bash 3.2 floor](../../.claude/memory/bash-32-floor.md): no empty arrays under `set -u`, no heredoc inside `$( )` | Run `/bin/bash -n bin/handout` after each edit |
+| Process lifecycle in bash | Serve starts background daemons; a trap or a pipe that holds on strands a caller | The lessons in [`.claude/memory/MEMORY.md`](../../.claude/memory/MEMORY.md), the traps that bit once each | Explain why a daemon loop needs a redirect to a log |
 | The Cloudflare model | Tunnel, DNS, Access, R2, Workers, Workers VPC: each has its own token scope and its own failure | [../how-it-works.md](../how-it-works.md), [../setup.md](../setup.md) | Draw the path of one link on a tunnel profile and on an r2 profile |
 | Step journals and refusal codes | Multi-step verbs can die half-way; every refusal names its next command | [../../CONTEXT.md](../../CONTEXT.md) (`step journal`, `code`, `serve phase`) | Let a dry multi-step run die half-way, then find its `rerun` in `state.ops` |
 | Secrets hygiene | A token in a prompt or a commit is a leak | [Running your own stack](#running-your-own-stack) | Run `git status` before each commit and see no key file staged |
@@ -125,9 +125,10 @@ Pick one more skill each week and do its exercise. The exercises are for you. No
 | Tool | Purpose | Status | Setup |
 |---|---|---|---|
 | Claude Code or another coding agent | Builds the change | Install yourself | Read [`AGENTS.md`](../../AGENTS.md) first |
-| Agent kit plugin | Extra gates (proof of done, lane gates) that read `.kit.toml` | Optional | The repo's own rules sit in `AGENTS.md`; the kit adds checks, nothing here needs it |
+| Agent kit plugin | Extra gates (proof of done, lane gates) that read `kit.toml` `[dev]` | Optional | The repo's own rules sit in `AGENTS.md`; the kit adds checks, nothing here needs it |
 | `gh` CLI | PRs, issues, merges | Install yourself | `gh auth login` with access to this repo |
 | `shellcheck` | Lint, as CI | Install yourself | [Prerequisites](#prerequisites) |
+| Git hooks | Refuse a commit on `main`, run `scripts/check.sh` before a push | Once per clone | `bash scripts/doctor.sh --fix` |
 | Swift toolchain | Handout Bar | Install yourself | [Prerequisites](#prerequisites) |
 | `vhs`, `ffmpeg` | Re-record the README GIFs | Optional | [`../../demo/README.md`](../../demo/README.md) |
 | PR template, issue forms | The PR sections; the Task and Bug shapes | In repo | `.github/pull_request_template.md`, `.github/ISSUE_TEMPLATE/`. Nothing to set up |

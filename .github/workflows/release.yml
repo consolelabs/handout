@@ -10,6 +10,11 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  # One run per tag: a re-pushed tag cancels the run it replaces (CI-06).
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   release:
     runs-on: ubuntu-latest
