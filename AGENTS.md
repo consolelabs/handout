@@ -1,314 +1,145 @@
-# AGENTS.md: the operating layer
+# AGENTS.md
 
-> Tool-agnostic front door. Any agent runtime (Claude Code, Codex, Gemini, a
-> human) reads this first to learn how work is done in this repo. It carries the
-> portable operate-contract: what to read, how to run a unit of work, when work
-> is done, and when to stop and ask.
+This file is the one home of the rules for Handout (BLD-01): the CLI, the Worker it deploys and the Handout Bar menu bar app. It is for maintainers, teammates, outside contributors and their coding agents. It is the single instruction file: there is no `CLAUDE.md` shim, so do not add one back. Everything you need is here and in the files it names. No plugin or extra tool is required: a shell with `git` and `gh` is enough.
 
-## Enforcement boundary (read this first)
+Each rule cites a Repokit control ID (for example VER-02). The ID is the contract: the text of a rule lives once, in the Repokit registry, and this file says how this repo applies it. Do not restate a rule in another document; cite its ID. The reasons behind the rules are in `docs/team/TEAM-WORKFLOW.md`. How to start as an outside contributor is in `CONTRIBUTING.md` (BLD-09), and the terms your change lands under are in `LICENSE` (REL-05). Start reading the docs at `docs/README.md` and `docs/team/HANDOVER.md`.
 
-**This file is a contract, not a guardrail.** Enforcement is Claude-Code-only: the
-hooks (safety-gate, push-to-main blocker, anti-rationalization Stop hook, the
-verification pipeline) are what actually block bad outcomes, and they run only
-under Claude Code. Under any other runtime (Codex, Gemini, a bare LLM)
-`AGENTS.md` is **advisory only**: it tells an agent what to do, but nothing
-enforces it. Do not assume the guardrails are portable. They are not, until the
-v3.x multi-runtime agent-hook work lands. See `docs/PHILOSOPHY.md` (honesty rule:
-never over-claim portable enforcement) and `CLAUDE.md` for the CC-specific layer
-(hooks, slash commands, plugin). The full layering contract, which hook
-backstops what and why (hard / advisory / convenience), is
-`docs/architecture.md` "Hook fallback layer".
+## Commands
 
-Repo rules for Handout itself (commands, PR contents, one-way doors, docs layout) are in the last section, "This repo: team rules for agents".
-
-The rest of this file is four portable zones. The goal-crafter
-(`commands/assign.md`) projects them into a six-section `/goal` (see "How a goal
-is composed" at the end).
-
----
-
-## 1. Read in this order
-
-Orient before you touch anything. Read top to bottom; stop when you have enough.
-
-1. **AGENTS.md** (this file) - how work is done here; the operate-contract.
-2. **CLAUDE.md** - the Claude-Code layer: stack, structure, rules, hooks, commands, plugin.
-3. **docs/specs/SPEC-NNN-<slug>.md** - the active spec; the shared contract for the cycle. Read its `## Verification` and `## After state` before implementing.
-4. **docs/architecture.md** / **WORKFLOW.md** / **docs/data-flow.md** - reference, not required per task. Read `docs/architecture.md` for how the pieces fit; `docs/data-flow.md` for how DATA moves (the signal path telemetry -> proposal -> board, the ledger write/read paths, the module map); read `WORKFLOW.md` for the lanes and the gate at each phase boundary, and its "Mega-goal delegate execution" section for how a multi-sub-goal mega-goal run dispatches (delegate mode: one fresh headless session per sub-goal; `/goal` stays the official outer loop either way).
-
-## 2. Task loop
-
-How to do one unit of work. The smallest verifiable increment, verified, committed.
-
-**Skill routing in an adopted repo.** Idea or design intent ("design X", "brainstorm X",
-"thiết kế X", "should we build X") enters through `/kit:think`, then the opt-in `/kit:design`.
-Bug intent ("fix this", "the test fails", "bị lỗi") enters through `/kit:debug`. Third-party
-process skills that overlap them (superpowers `brainstorming`, `systematic-debugging`) serve
-repos the kit has not adopted; here they would run a parallel pipeline outside the gate
-ledger and the ship-gate, so route past them.
-
-0. **Take work.** Handed a task: use it. **Handed a WAVE (2+ items approved in one
-   conversation): work it from the conversation, one item at a time, and never mint board
-   rows for it.** A follow-up the session does not finish goes in its final report. A board
-   row happens only when the operator asks for one or the work is blocked outside the
-   session; sessions that filed rows as a side effect grew one board by 13 to 25 rows a
-   day. The `board-row-gate` hook enforces this under Claude Code: a commit that adds a new
-   row needs a `board-row-ok: <reason>` line in its message (a repo opts out with
-   `[gate] board_row_gate = false` in its committed `.kit.toml`). Not handed one: pull the board's top queued item,
-   `bash "${DWARVES_KIT:-$HOME/.claude/dwarves-kit}/lib/board/backlog.sh" next`, claim it (goal-registry) and flip it to `claimed` (the
-   `/kit:assign --next` flow). The BACKLOG is the board; its Status column is the state
-   machine (`queued -> claimed -> speccing -> validated -> executing -> shipped`, + parked/
-   dropped). Operator-named work is unchanged; pull is an additional trigger, never a daemon.
-1. **Classify the type, then size the lane.** `bash "${DWARVES_KIT:-$HOME/.claude/dwarves-kit}/lib/classify/task-type-classify.sh" classify "<task>"`
-   first: `spec-feature` picks a lane below; any other type (incident / reconcile / operate /
-   planning / learning / eval / research / review / doc / migration / data-tool) runs its TYPE LOOP per
-   `WORKFLOW.md ## Type loops`, with its executor from the registry's `agent` column. The lane
-   is STILL sized for every type (it is the evidence contract ship-gate enforces via the spec's
-   `Lane:` header; the type is the content contract, `WORKFLOW.md ### Lane x type composition`). For code:
-   pick `tiny` / `normal` / `full` / `bug` / `backfill` per `WORKFLOW.md`; when in doubt between
-   two lanes, take the heavier one. **Between classification and done comes the grill** (`/kit:grill`, or its
-   one-question-at-a-time discipline driven inline): interview until the task is actually
-   understood, type-shaped questions, recommended answers, contradictions checked against the
-   repo, answers WRITTEN as they resolve (glossary / sparse ADR / the goal draft's Context).
-   Tiny lane exempt. **Record the grill's disposition either way**:
-   `bash "${DWARVES_KIT:-$HOME/.claude/dwarves-kit}/lib/gate/gate-ledger.sh" record <rid> grill ran "<N> branches resolved"`, or, when the
-   conversation already resolved the banks, `... record <rid> grill skipped "<why>"`; a
-   skip without a reason is invisible to telemetry, which defeats the point.
-   **Then phase 0: define the done scenario**
-   (`bash "${DWARVES_KIT:-$HOME/.claude/dwarves-kit}/lib/gate/proof-gate.sh" contract "<task>"` + the type's test-design dialect,
-   test-design-standard §5b) BEFORE any work runs; the grill's answers are the done's raw
-   material, and the goal draft carries the `Done =` line.
-2. **Read the spec and its acceptance criteria.** For a spec-driven task: the active spec's task row, its AC, its `## Verification`, and its `## After state`. No spec (tiny lane): the one obvious edit.
-3. **Implement the smallest verifiable increment.** One logical change. No speculative features, no premature abstraction; clarity over cleverness.
-4. **Verify.** Run the spec's `## Verification` command (or the lane's check). Do not claim a result you did not run.
-5. **Commit.** Conventional commit, one logical change. No spec/ticket IDs in the subject line.
-
-One unit of work, with what enforces each step:
-
-```
-  board row or operator ask
-        |
-        v
-  classify type + size lane ----> grill ----> Done = <scenario>   [phase 0]
-        |                                          |
-        |                                          v
-        |                                   the check that will
-        |                                   prove it, named now
-        v
-  implement the smallest verifiable increment
-        |
-        v
-  run the check yourself ......... a local run, not a remote one; a claim
-        |                          you did not run is not a result
-        v
-  commit ......................... commit-format hook  [HARD]
-        |
-        v
-  record the gate you ran ........ gate-ledger
-        |
-        v
-  push / open the PR ............. ship-gate + push-to-main blocker  [HARD]
-                                   (a lane gate with no `ran` or `override`
-                                    entry refuses the push)
-```
-
-The check is local by contract. A repo may or may not run anything of its own after the
-push, so treat a remote pipeline as a second opinion and never as the verification a task
-loop owes. Read the repo's own README or CONTRIBUTING for what it runs and when.
-
-If you cannot make progress, see zone 4 (Pause if) and stop with a named blocker note. Do not churn.
-
-**One rid per run, derived from the branch.** `<rid>` everywhere below is `$(bash "${DWARVES_KIT:-$HOME/.claude/dwarves-kit}/lib/gate/gate-ledger.sh" rid)`: the branch slug (`type/` prefix stripped), the same key `hooks/ship-gate.sh` checks at push, so assign-time records and ship-time enforcement meet with no mirror re-records. Derive it AFTER the work branch exists; the verb refuses master/main/detached.
-
-**Show the road, then your position on it.** Right after a lane is committed,
-print the checklist the run will walk: `bash "${DWARVES_KIT:-$HOME/.claude/dwarves-kit}/lib/gate/gate-ledger.sh" plan <lane>`. At each phase
-entry, print where the run stands: `bash "${DWARVES_KIT:-$HOME/.claude/dwarves-kit}/lib/gate/gate-ledger.sh" progress <rid> <lane>`
-(one status line: `<rid> · <lane> · step k/n (<phase>)` + the ✓/▶/· checklist). For the
-full story of a past or in-flight run: `bash "${DWARVES_KIT:-$HOME/.claude/dwarves-kit}/lib/telemetry/lane-telemetry.sh" trace <rid>`.
-
-**Escalate the review for enforcement surfaces.** A run touching `lib/` or
-`hooks/` uses `/kit:review-team` (multi-lens), not a single reviewer.
-
-**Record your gates.** When you run a phase gate (`/kit:spec`, `/kit:spec-validate`, `/kit:execute`, `/kit:review`, `/kit:docs`, `/kit:ship`, ...), record it so the run is auditable: `bash "${DWARVES_KIT:-$HOME/.claude/dwarves-kit}/lib/gate/gate-ledger.sh" record <rid> <Phase> ran`; record a deliberate skip as `skipped "<why>"`. The `ship-gate` hook refuses a push whose lane has a required gate with no `ran`/`override` entry. Phase ORDER matters too: the lane plan is the V-model descent order; `bash "${DWARVES_KIT:-$HOME/.claude/dwarves-kit}/lib/gate/gate-ledger.sh" descent <rid> <lane>` names out-of-order records, surfaced at ship as an advisory. Full convention + the logged-override path: WORKFLOW.md "## Gate ledger and ship enforcement".
-
-**Gates are also MEASURED, not just recorded.** Beside `ran`/`skipped`, `bash "${DWARVES_KIT:-$HOME/.claude/dwarves-kit}/lib/gate/gate-ledger.sh" outcome <rid> <phase> start|end [caught=<bool>]` brackets a gate with a duration and whether it caught a defect, on the same additive marker convention (a fourth `| OUTCOME |` line beside `| GATE | / | DEBT | / | TOKENS |`; existing readers ignore it). The only live emitter today is `hooks/ship-gate.sh` at the ship boundary, HOOK-ENFORCED but ship-boundary-only, not yet per-phase; read it back with `outcome-read`. **A parallel wave closes the SPEC-number race at dispatch, not at spec-time.** `lib/queue/orchestrate.sh`'s own wavefront dispatch atomically reserves a number per sub-goal via `bash "${DWARVES_KIT:-$HOME/.claude/dwarves-kit}/lib/spec/spec-next.sh" reserve` (a portable mkdir-mutex over an append-only reservations ledger) before any worker can race `spec-next.sh next`; a standalone session still calls `spec-next.sh next` directly, unaffected. **Generate the confirmation table, never hand-author it.** `bash "${DWARVES_KIT:-$HOME/.claude/dwarves-kit}/lib/gate/proof-table-gen.sh" <rid>` renders `docs/verification/generated/<rid>.md` from the same gate/run ledger (surfacing the OUTCOME column above when present); see `docs/verification/README.md` "Generators write run ledgers, never the canonical." Full detail on all three, plus the two advisory measurement gates (coverage-delta, mutation-smoke): WORKFLOW.md "## Gate ledger and ship enforcement" and "## Advisory measurement gates".
-
-## 3. Done means
-
-A task or goal is done only when **its acceptance criteria are met AND the
-verifier actually ran the check**, not when you claim they pass. Self-reported
-"done" is not proof. The check compares against the `Done =` scenario defined at
-phase 0, whatever the work's type (PHILOSOPHY §6 N3): if no done scenario was
-defined before the work ran, the work was not assignable, and "done" has nothing
-to be measured against.
-
-Concretely, done means: **acceptance criteria met, the check actually ran (not
-just asserted), review recorded + report written, and the final response says
-what changed and what was not attempted.** If you could not run the check, report
-that plainly; the anti-rationalization hook is the backstop for premature
-completion under Claude Code, but the honesty obligation is yours under any
-runtime.
-
-**Deployable-done (ADR-0028, reusing ADR-0025).** DEPLOYABLE work is anything that runs
-somewhere, a service, a daemon, a feature behind a flag, or any change `lib/gate/proof-ledger.sh
-classify` puts in its `stateful` class (deploy / rollout / production / migration / schema /
-database / persistent-state signals in the diff or commit subjects). For deployable work,
-`done` = **a deploy-proof + a UAT/acceptance run**: the existing ADR-0025 stateful proof
-shape (a recorded run with `Command:`/`Exit:` AND a `rollback` note or `[UNAVAILABLE:
-reason]`) PLUS a UAT/acceptance line recording that the change was exercised in the target
-environment and accepted. This is enforced at ship by the SAME `hooks/ship-gate.sh` ->
-`proof-ledger.sh check` wall every stateful change already passes through, the ship-gate
-already DETECTS deployability (it classifies `stateful`), so a deployable item marked done
-without the deploy-proof is blocked exactly like any other unproven stateful change, or
-needs a logged override (`proof-ledger.sh override <slug> "<reason>"`). INERT, library,
-refactor, and docs work (the `inert`/`behavioral` classes) is unchanged, it owes no
-deploy-proof or UAT.
-
-**Understanding is a separate, advisory axis -- orthogonal to Done means above.**
-A design record (before build) and an explainer + quiz nudge (at merge) gate the human's
-PARTICIPATION and ATTENTION, never correctness: they never change what "done" means here, never
-block a correct build, and are not enforced by any hook the way the verification gates are.
-Full model: `WORKFLOW.md` "## The understanding axis".
-
-## 4. Pause if (ask a human)
-
-Stop and ask a human before acting on any of these. These are decisions with
-direction or irreversible cost that a goal loop must not make on its own.
-
-- **Architecture direction** - a change to how the pieces fit, a new component, an interface or data-model shape.
-- **Source-of-truth hierarchy** - which file or section is canonical when two disagree (for example, moving the operate-contract between `AGENTS.md`, `CLAUDE.md`, and `WORKFLOW.md`).
-- **Validation removal** - weakening, deleting, or bypassing a test, an assertion, a hook, or any guardrail.
-- **Risk-classification change** - moving work to a lighter lane, or narrowing a `full`-lane trigger (auth, authz, hooks, data model, data loss, audit/security, external provider, API contract, migration).
-- **Privacy / security** - secrets, credentials, access scope, anything that touches what data leaves the repo or who can reach it.
-
-When you pause: write the named blocker, state the decision you are not making and why, and stop.
-
-## Self-intro (what is running and why)
-
-Every `/kit:` command opens its FIRST reply with a one-line banner, `[kit:<name>] <one-line purpose>`, the purpose derived from that command's own frontmatter `description`. Every dispatched agent opens its report the same way (`[kit:<agent>] <one-line purpose>`). One banner line, then the real output; never repeated mid-run, and a mode whose contract is stricter (e.g. `/kit:start --brief`'s single line) wins over the banner. A new user should never have to guess what is running or why it fired. Wired concretely into the highest-traffic entries (`commands/start.md`, `commands/assign.md`, `commands/execute.md`); every other command adopts on next touch, and this contract covers them meanwhile.
-
----
-
-## How the kit composes (subsystem modules)
-
-The kit is a **toolbox of self-contained subsystem modules under `lib/<subsystem>/`**
-(board, classify, gate, goal, queue, session, spec, stats, telemetry, plus the ledger
-substrate and single-purpose orphans), not one appliance you switch on. "tool" vs "lib"
-describes a module's SURFACE (leaf/human vs internal-helper), not its location; there is no
-separate `tools/` tree. Each multi-verb subsystem exposes a **standalone `<subsystem> <verb>`
-command** (`board next`, `gate ledger ...`, `classify ...`, `spec ...`, `goal ...`,
-`session ...`) that forwards to the script owning that verb; the internal
-`bash "${DWARVES_KIT:-$HOME/.claude/dwarves-kit}/lib/<subsystem>/<file>.sh"` form used throughout the task loop still works unchanged.
-There is no `kit` uber-dispatcher, each command's own `--help` is the discovery surface. The
-read plane is **`stats`**: a stateless projection recomputed on demand from the append-only
-ledger, never a persisted second source of truth.
-
-Adoption is **layered, not all-or-nothing**. `install.sh` wires the essential spine
-unconditionally (the spec-driven development (SDD) ship discipline: safety-gate, ship-gate, spec-drift-guard,
-secrets-guard, commit-format, anti-rationalization) and opt-in modules only when asked
-(`install.sh --with board,session,stats,...`), recording the enabled set in the consumer's
-`kit.toml [modules]` manifest, an install artifact that records the choice, never read at
-runtime. Full adoption model + rationale: `docs/PHILOSOPHY.md` and `README.md`.
-
----
-
-## How a goal is composed (for `commands/assign.md`)
-
-The goal-crafter projects these four zones into a six-section `/goal`. The mapping
-is a **composition, not 1:1**: two of the six sections come from the active spec,
-not from this file. Keep the four zone names stable; renaming one without updating
-`commands/assign.md` breaks the projection.
-
-| `/goal` section | Source |
-|---|---|
-| Context-to-read | AGENTS.md zone 1 (Read in this order) |
-| Constraints | CLAUDE.md / AGENTS.md rules |
-| Operating rules | AGENTS.md zone 2 (Task loop) |
-| Validation loop | the active spec's `## Verification` |
-| Done-when | AGENTS.md zone 3 (Done means) + the active spec's `## After state` |
-| Pause-if | AGENTS.md zone 4 (Pause if) |
-
-## This repo: team rules for agents
-
-Handout (the CLI, the Worker it deploys, and the Handout Bar menu bar app) is a public repo. These rules apply to every agent and teammate. They live only here. The kit sections above are the generic operate-contract; where they differ, this section wins. Start at [docs/README.md](docs/README.md) and [docs/team/HANDOVER.md](docs/team/HANDOVER.md).
-
-### Commands
-
-Run the parse, lint and suite commands before every push. The suite is isolated and needs no account.
+Run `bash scripts/check.sh` before every push (VER-01). It runs the same checks CI runs: the Repokit checks, the bash 3.2 parse, shellcheck, the shard check, the leak and feature gates and the Swift tests. `--fast` skips the Swift tests; `--suite` adds the bash suite. A missing `shellcheck` or `swift` is skipped with a note, and CI runs it.
 
 | Area | Run | When |
 |---|---|---|
+| Local check | `bash scripts/check.sh` | before every push |
 | Parse | `/bin/bash -n bin/handout && /bin/bash -n install.sh` | any change to either (the macOS system bash 3.2 is the floor) |
 | Lint | `shellcheck bin/handout install.sh` | any change to either |
 | Suite | `bash tests/share.sh`; `SHARE_TEST_ONLY='<regex>'` while iterating | any CLI change, and any change to a doc the suite greps |
 | Shards | `bash tests/ci/shard-check.sh` | a new or renamed suite section; it must join exactly one shard |
 | Handout Bar | `swift test --package-path mac` | any change in `mac/` or in the JSON the CLI prints |
 | App compat | `bash mac/compat-check.sh <last tag>` | a change to `state` or `profiles --json` |
+| Tenant leak check | `bash scripts/check-no-tenant-leak.sh` | before every push |
+| Feature registry | `bash scripts/check-features-sync.sh` | before every push, and with any change to `docs/FEATURES.md` |
 | Live legs | `tests/e2e.sh`, `e2e-r2.sh`, `e2e-tenant.sh`, `e2e-migrate.sh` | by hand, before a release that touches the area; they need a Cloudflare zone and token |
 
-- CI runs lint, the shards and the Swift job. The live legs never run in CI: you run them.
-- The suite starts a server on a spare port (`SHARE_TEST_PORT_BASE`). Run two at once only with two different bases.
+- The suite is isolated and needs no account. It starts a server on a spare port (`SHARE_TEST_PORT_BASE`): run two at once only with two different bases.
+- `bin/handout` must parse under macOS `/bin/bash` 3.2 as well as brew bash. The traps that already bit, bash 3.2 and process lifecycle, are in `.claude/memory/MEMORY.md`. Read them before you edit `bin/handout`.
 - Test tiers: `docs/team/testing.md`. How to write a proof: `docs/verification/README.md`.
 
-### Work queue
+On a new machine, run `bash scripts/doctor.sh --fix` once (BLD-07). It checks git, bash and gh, and turns on the git hooks below.
 
-- Your work comes from GitHub Issues. List yours: `gh issue list --assignee @me --label ready --state open`.
-- An issue is one unit of work for one agent run. Body: `Goal`, `Done when` (one check you can run), `Scope`, optional `Notes`. The Task form writes it.
+## Work queue
+
+- Work comes from GitHub issues. An issue is one unit of work for one agent run, made with the Task form (`.github/ISSUE_TEMPLATE/task.yml`): Goal, Done when (one check you can run), Scope, optional Notes (PLAN-01). List yours: `gh issue list --assignee @me --label ready --state open`.
 - Labels: `ready` (Goal and Done when are set, an agent may take it), `one-way-door` (a second person says yes before merge), `blocked` (waits on something named in the body).
-- Claim an issue by assigning yourself, before you build. An assigned issue with no linked PR after 7 days goes back to unassigned; anyone may release it.
+- A teammate claims an issue by assigning themselves before they build. An outside contributor says so in a comment, and a maintainer assigns it. An assigned issue with no linked PR after 7 days goes back to unassigned; anyone may release it.
+- A PR links the work it does (PLAN-04): a `Closes #<n>` line in the body, or one body line `no-board-row: <reason, 10+ characters>` for a typo or a tooling fix.
 - Larger work starts as a spec in `docs/specs/` and, when it decides something lasting, a record in `docs/decisions/`. Write a spec only when it hits a gate; otherwise write docs.
 
-### What a PR carries
+## Branches and commits
 
-- A title in the conventional-commit format, 72 characters or less. A squash merge makes it the commit subject, and `bin/release` reads the subjects to pick the version.
-- `Closes #<n>` in the body, or a line saying why there is no issue.
+- Never commit on `main` and never push to it (BLD-03). Work on a branch named `<type>/<short-slug>` (`feat`, `fix`, `refactor`, `docs`, `test`, `chore`, two to five kebab-case words), in your fork or in this repo, and open a PR. The Claude Code hook in `.claude/settings.json` (`scripts/agent-guard.sh`) blocks a commit on main, a push to main and a bare `gh pr merge`, and prints the fix.
+- One worktree per branch under `.claude/worktrees/<name>`. Do not switch branches in the main checkout.
+- Git hooks bind every agent and every person, not only Claude Code (BLD-07). `.githooks/pre-commit` refuses a commit on the default branch and prints the fix. `.githooks/pre-push` runs `scripts/check.sh`. `bash scripts/doctor.sh --fix` turns them on, once per clone. CI stays the wall, because a clone can skip hooks.
+- The PR title is a conventional commit: `type(scope): subject`, 72 characters or less (MRG-02). A squash merge makes it the commit subject on main, and `bin/release` reads the subjects to pick the version and write the changelog.
+- Commits carry no co-author trailer and no "Generated with" line, whatever tool wrote them. The author is the operator.
+- No em dash and no en dash in any file: code, comments or docs. Use a comma, a colon, parentheses or a new sentence.
+- `docs/team/TEAM-WORKFLOW.md` cites the same rule IDs as this file. `pr-shape` fails a PR that changes either file when the two sets differ (BLD-02).
+- No secret value in any tracked file (BLD-06). The `secret-scan` job runs `bash scripts/secret-scan.sh`, a grep scanner that needs nothing installed. A false positive gets `secret-scan: allow <reason>` on its line.
+
+## Proof
+
+- A change to any file that is not documentation adds `docs/verification/<slug>.md`, one file per PR (VER-02). It is shaped like the files there: a title `# Proof of done: <slug>`, the date and branch, a green run (`Command:`, `Exit:`, `Output:` with the trimmed output, `Verdict: PASS`) and a `## Negative control` section. How to write one: `docs/verification/README.md`.
+- The negative control breaks the change on purpose, shows the check go red, restores, and shows green again. Its block ends `Verdict: RED, as expected`, with a line on why it proves the check (VER-03). Commit first, so the restore is clean. `bash scripts/negctl.sh "<test command>" "<command that breaks one thing>"` runs the steps and prints the block.
+- A change with no behavior effect (a comment, a rename, docs) puts `no-proof: <reason, 10+ characters>` in the PR body instead. A `no-proof:` line with a shorter reason fails the PR (VER-05).
+- Evidence stays in the PR: screens and other files go under `docs/verification/<slug>/` and are linked from the PR by the head commit sha. Never push to a branch made to hold evidence: a link into an evidence branch (`pr-evidence`, `evidence/...`) fails the PR (VER-04).
+- `docs/verification/README.md` is the marker that turns the proof gate on. It is never a proof.
+
+## What a PR carries
+
+- The PR template (`.github/pull_request_template.md`) has four sections: What, Demo, Proof, Bookkeeping (MRG-01). Fill each one.
+- `Closes #<n>` in the body, or a `no-board-row:` line saying why there is no issue (PLAN-04).
 - Tests for the change, and the docs it makes wrong, fixed in the same PR. The suite fails when a documented flag, verb or `state` key goes missing.
-- No `CHANGELOG.md` edit: `bin/changelog` generates it from commit subjects.
-- A proof file for a behavior change (see Proof).
-- Commits carry no co-author trailer and no "Generated with" line. The author is the operator.
+- A proof file for a behavior change (see Proof), or a `no-proof:` line.
+- Optional marker lines in the body, each with a reason of 10+ characters: `no-board-row:`, `no-proof:`, `no-changelog:`.
+- No `CHANGELOG.md` edit: `bin/changelog` generates the whole file at release from the commit subjects, so the PR title is the changelog line. For that reason `product_paths` in `kit.toml` `[repo]` is empty, and the tagged-line check of `pr-shape` stays off (REL-01). `scripts/release-notes.sh` turns a tagged changelog section (`- app: what changed`) into release notes (REL-02). The generated changelog has no tagged sections, so today the GitHub release carries GitHub's generated notes and the script is unused until the changelog takes tags.
 
-### Proof
+## Merge
 
-- A behavior change adds `docs/verification/<slug>.md`, shaped like the files there: a title `# Proof of done: <slug>`, the date and branch, a green run (`Command:`, `Exit:`, the trimmed output, `Verdict: PASS`) and a `## Negative control` section.
-- The negative control breaks the change on purpose, shows the check go red (`Verdict: RED as expected`, with a line on why it proves the check), restores, and shows green again. Commit first, so the restore is clean.
-- A change with no behavior effect (a rename, a comment, docs) says so in the PR body instead.
-- `docs/verification/README.md` is the marker that turns the kit's proof gate on. It is never a proof.
-- UI proof (screenshots) sits under `docs/verification/<slug>/` and is linked from the PR by the head commit sha. Never push to a branch made to hold evidence.
+- Merge with `bash scripts/pr-merge.sh <number>`, never a bare `gh pr merge` (MRG-03). It refuses a draft, a red or pending check and a conflict, then squash merges. Add `--wait` to wait for pending checks first.
+- A maintainer is a login in `maintainers` in `kit.toml` `[repo]`. An outside contributor's PR merges only after a maintainer has reviewed and approved it. Reversible work from a maintainer or a teammate merges when the checks pass, with no approval.
+- The default branch is protected, with the `pr-shape`, `owners` and `secret-scan` checks required (MRG-05). With two or more maintainers, the protection also asks for one approving review.
+- A PR that changes `scripts/`, `.github/`, `.githooks/`, `.claude/` or `kit.toml` changes the harness itself, so it is a one-way door (MRG-06). `pr-merge.sh` refuses it until a person who read the diff passes `--allow-harness-change=<head sha>`. A sole maintainer needs it too: it pins the merge to the head that was read.
+- Never push to `main`, never force-push, never rewrite history. `bin/release` is the one script that pushes to `main`, and only a maintainer runs it.
+- Fix CI by pushing to the branch, never by moving the repo to a self-hosted runner: the repo is public, and a fork's PR would run its code there (CI-09).
 
 ### One-way doors
 
-A door is hard to undo after it ships. Get a second person's yes, recorded in the PR, before you change one: the line `One-way door: <door>. Second yes: <github login>` in the PR body. The author cannot be the second yes. Reversible work merges when checks pass, with no approval. Unsure? Treat it as a door.
+A door is hard to undo after it ships. Get a second person's yes, recorded in the PR, before you change one: the line `One-way door: <door>. Second yes: #<github-login>` in the PR body, and that person approves the PR. The author cannot be the second yes. Unsure? Treat it as a door, and add the `one-way-door` label.
 
-| Door | Second yes |
-|---|---|
-| A name kept from the share era: `~/share`, `~/.config/share`, a `SHARE_*` variable, a Keychain item `share-tunnel*` or `share-api*`, a service label `foundation.d.share*`, a Worker, tunnel or Access app name, the `share.json` marker, an `X-Share-*` header, `share-invite-id:`, a refusal code (list: `docs/team/development.md`) | Owner |
-| A wire or on-disk format a deployed Worker or an older CLI reads: record `v`, `state` `schema`, `codes_v`, the bucket marker, `min_cli`, the sealed invite | Any teammate |
-| Money and pricing: prices, tiers, billing, the licence (`docs/product/DIRECTION.md`) | Owner |
-| Brand and naming: the product name, the mark, the domain | Owner |
-| Secrets and access: tokens, the signing identity, who can release or push to the tap | Owner |
-| Production data deletion: a change to `teardown --purge`, `member purge` or `migrate` | Any teammate |
-| Cutting a release | Maintainer |
+`pr-merge.sh` reads `door_paths` from `kit.toml` `[repo]` on the base branch and refuses a PR that changes one of them until that line and that approval are there (MRG-04). A repo that lists exactly one login in `maintainers` has a sole maintainer: the guard then takes the maintainer's own merge as the yes, and the mode comes from that file, never from whose `gh` token runs the merge. This repo lists one maintainer today, so the guard is in sole-maintainer mode. The Second yes column below is still the team rule: a teammate who changes a door asks that person first. A harness PR still needs the head sha (MRG-06).
 
-### Merge
+| Door | Paths | Second yes |
+|---|---|---|
+| A name kept from the share era: `~/share`, `~/.config/share`, a `SHARE_*` variable, a Keychain item `share-tunnel*` or `share-api*`, a service label `foundation.d.share*` (the app's bundle id too), a Worker, tunnel or Access app name, the `share.json` marker, an `X-Share-*` header, `share-invite-id:`, a refusal code (list: `docs/team/development.md`) | `bin/handout`, `mac/Info.plist` | Owner |
+| A wire or on-disk format a deployed Worker or an older CLI reads: record `v`, `state` `schema`, `codes_v`, the bucket marker, `min_cli`, the sealed invite | `bin/handout` (the Worker source is inside it) | Any teammate |
+| Money and pricing: prices, tiers, billing, the licence | `docs/product/DIRECTION.md`, `LICENSE` | Owner |
+| Brand and naming: the product name, the mark, the domain | `docs/brand/` | Owner |
+| Secrets and access: tokens, the signing identity, who can release or push to the tap | `mac/build.sh`, `mac/release.sh` | Owner |
+| Production data deletion: a change to `teardown --purge`, `member purge` or `migrate` | `bin/handout` | Any teammate |
+| Cutting a release | `bin/release` | Maintainer |
 
-- One worktree per branch under `.claude/worktrees/<name>`. Do not switch branches in the main checkout.
-- Branches are `<type>/<short-slug>`: `feat`, `fix`, `refactor`, `docs`, `test`, `chore`, two to five kebab-case words.
-- Merge with a squash when checks are green and there is no conflict. Never push to `main`, never force-push, never rewrite history. `bin/release` is the one script that pushes to `main`, and only a maintainer runs it.
-- Fix CI by pushing to the branch, never by moving the repo to a self-hosted runner: the repo is public, and a fork's PR would run its code there.
+## CI
 
-### Docs layout
+- Every PR runs the `pr-shape`, `owners` and `secret-scan` jobs (CI-01, CI-05, BLD-06), defined in `.github/workflows/repokit.yml`. It runs on `pull_request_target`, so a fork PR is checked by the base branch's scripts and its own code never runs. GitHub blocks `pull_request_target` in a public repo until an Actions event policy allows it for that file: `repokit doctor --repo` checks for the policy and prints the command that adds it.
+- `.github/workflows/ci.yml` runs on `pull_request` and on a push to `main`: lint (shellcheck, the shard check, the leak gate, the feature registry), the bash suite as shards on Ubuntu, a bash 3.2 parse and one shard on macOS, and `swift test` for Handout Bar (CI-03, CI-10). It runs only what the diff can affect (CI-07), and a new push cancels the PR run it replaces (CI-06). The live legs never run in CI: you run them.
+- The jobs run on GitHub-hosted runners, never on a self-hosted one: a fork PR must never reach owned hardware (CI-09).
+- Every script and workflow has an owner row in `docs/team/OWNERS.md` (CI-05). A PR that adds one adds its row in the same PR. `bash scripts/check-owners.sh` checks it.
+
+## Design and release
+
+- `docs/SYSTEM-DESIGN.md` holds the system design (DSN-01).
+- Handout Bar is SwiftUI and AppKit, so the repo has UI code and `docs/product/design/guideline.md` is the design guideline (DSN-02). The design pages and the parity checks it cites live in `docs/design/`.
+- `docs/team/release.md` names the release channel (REL-04). `docs/team/digest.md` says when `bash scripts/team-digest.sh` runs, the digest that replaces the stand-up (OPS-01).
+
+## Docs layout
 
 - Docs sit in `docs/` grouped by reader: `team/` (how we work), `product/` (what the product is), `brand/` and `design/`.
-- `how-it-works.md`, `setup.md`, `SYSTEM-DESIGN.md` and `QUALITY.md` stay at the top of `docs/`: the suite and the specs cite them.
+- `how-it-works.md`, `setup.md`, `SYSTEM-DESIGN.md` and `QUALITY.md` stay at the top of `docs/`: the suite and the specs cite them. `docs/FEATURES.md` is the feature registry; `bash scripts/check-features-sync.sh` keeps it true to the code.
 - `decisions/`, `specs/`, `implementation-notes/`, `verification/`, `retro/`, `research/` and `briefs/` hold dated records. Add to them; never rewrite them. They keep the name `share`, because that was the product name when they were written.
 - A new doc goes in `team/` if it tells people how to work, and in `product/` if it says what the product is or does. Update the index in `docs/README.md` when you add one.
 
-### Never
+## Playbooks and lessons
 
-- Never touch secrets or access. Stop and ask a human.
+- Claude Code loads the skills in `.claude/skills/` as project skills (BLD-05). Any other agent reads each `SKILL.md` as a plain step list.
+  - `ship-pr`: an issue to a merged PR.
+  - `ui-change`: a change to what Handout Bar or the landing page shows.
+  - `write-proof`: a proof file with a negative control.
+  - `repokit-adopt`: set up this harness in a repo and open the PR.
+  - `repokit-check`: run `repokit check` and explain each missing rule ID.
+- Cursor reads `.cursor/rules/repokit.mdc`, which Repokit renders from this file (BLD-08). Edit this file only. When it changes, run `repokit init`: it renders a stale `.mdc` again, since the file is generated.
+- `.claude/memory/MEMORY.md` lists what past work already paid for, one line each. Claude Code prints it at session start through the hook in `.claude/settings.json` (BLD-04). Other agents run `bash scripts/agent-lessons.sh`. Add a lesson when your PR paid for one.
+
+## Devkit operating layer
+
+This repo is adopted into `dwarves-kit` (`devkit`). Every rule in this file stays binding and wins where the two differ.
+
+- **Config:** `kit.toml` is the one config file. `[repo]` holds the Repokit settings (profile, maintainers, door and product paths, runner labels). `[dev.*]` holds the devkit settings: `[dev.gate]` turns on `proof_of_done` and `lane_gates`, `[dev.adopt] agents_only = true` keeps this file as the single instruction file, and `[dev.merge] command = "bash scripts/pr-merge.sh"` routes kit-driven merges through the guard. devkit inherits `[repo].door_paths` into its hard-path floor, so list each door there only, never again under `[dev.lanes]`.
+- **Lane classification:** before touching code, classify the task with `bash ~/.claude/dwarves-kit/bin/classify lane classify "<task>"`. `WORKFLOW.md` points at the lane x phase matrix. A change to auth, secrets, CI, `kit.toml` or a door path (the door table above) takes the full lane.
+- **Gate ledger:** record the lane's required phase gates with `~/.claude/dwarves-kit/bin/gate ledger` before pushing; `ship-gate` checks them on push.
+- **Proof-of-done:** `docs/verification/README.md` opts this repo into both `pr-shape`'s proof check and devkit's proof-of-done gate.
+
+## Never
+
+- Never commit secrets, keys or tokens, and never touch access. Stop and ask a maintainer.
 - Never touch a live profile to test a change. Isolate the run: use the suite, which isolates itself, or throwaway `SHARE_ROOT`, `SHARE_CONFIG_DIR`, `SHARE_PORT` and `SHARE_SERVICE_LABEL`, or a named `--profile` of your own.
-- Never write a real hostname, email or person into a doc, a test or a comment. Use `s.example.com` and `a@example.com`.
-- Do not use em or en dashes in code, comments or docs.
-- Rename nothing in the "names kept" list without the door above.
+- Never write a real hostname, email, person, home path, Apple Team ID or tailnet IP into a doc, a test or a comment. Use `s.example.com` and `a@example.com`. `bash scripts/check-no-tenant-leak.sh` checks it.
+- Rename nothing in the kept-names door without that door's second yes.
+- No Mermaid blocks in docs: draw diagrams in ASCII.
+- Never add a step to `.github/workflows/repokit.yml` that runs a file from the PR head.
 
-<!-- provenance: SPEC-070 (one rid per run), SPEC-063 (run legibility), ADR-0031 (the understanding axis, advisory), SPEC-128 (wavefront spec-reservation), SPEC-129 (gate-outcome marker), SPEC-132 (generated proof-table) -->
+<!-- kit:adopt -->
+## Operating layer (dwarves-kit)
+
+Before touching code, classify the lane: `bash ~/.claude/dwarves-kit/bin/classify lane classify "<task>"`.
+A full-lane change records its gates via `~/.claude/dwarves-kit/bin/gate ledger` or the ship-gate blocks the push.
+<!-- /kit:adopt -->

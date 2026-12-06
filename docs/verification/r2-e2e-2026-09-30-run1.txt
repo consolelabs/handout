@@ -116,7 +116,7 @@ curl: try 'curl --help' or 'curl --manual' for more information
   ok    A's ls left no key under the prefix
 === L9 gated link (group:dwarves-ops) ===
   | share: no setup yet: run 'share setup <hostname>' or 'share setup --quick'
-/Users/tieubao/workspace/dwarvesf/share/.claude/worktrees/r2-backend-spec/tests/e2e-r2.sh: line 245: <tmp>/gate.polls: No such file or directory
+~/workspace/dwarvesf/share/.claude/worktrees/r2-backend-spec/tests/e2e-r2.sh: line 245: <tmp>/gate.polls: No such file or directory
   | gated add took 1s;  polls during the wait
   FAIL  gated add printed a link: expected '0 https://share-e2e-d31313.d.foundation//gated/', got '1 '
   ok    no 200 on the link during the wait

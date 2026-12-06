@@ -1,5 +1,7 @@
 # Releasing
 
+Channel: GitHub Releases on `consolelabs/handout` (tags `vX.Y.Z`), the Homebrew formula and the Handout Bar cask in the `consolelabs/homebrew-tap` tap, and the `install.sh` download over curl (REL-04).
+
 One command cuts a release: `bin/release`, from a clean, synced `main`. It works out the version, writes the changelog, tags, publishes the GitHub release through CI, bumps the Homebrew formula, and builds, signs and notarizes Handout Bar for the cask. Only a maintainer runs it.
 
 ```sh

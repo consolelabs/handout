@@ -1,0 +1,73 @@
+# One config file for consolelabs/handout.
+# [repo] belongs to Repokit (pr-shape, pr-merge, secret-scan).
+# [dev.*] belongs to dwarves-kit: only the keys set here override the kit-root
+# defaults at ~/.claude/dwarves-kit/kit.toml.
+
+[repo]
+# A public repo that takes outside PRs: GitHub-hosted runners, maintainer review.
+profile = "public-app"
+
+# A sole maintainer: their own merge is the second yes at a one-way door (MRG-04).
+maintainers = ["tieubao"]
+
+# One-way door paths where a change is hard to undo (kept in step with the door
+# table in AGENTS.md). dwarves-kit inherits this list into its full-lane floor.
+#   bin/handout          the kept share-era names, the wire and on-disk formats
+#                        (record v, state schema, codes_v, min_cli, the sealed
+#                        invite, the Worker source), the refusal codes, and the
+#                        production deletes (teardown --purge, member purge, migrate)
+#   bin/release          cutting a release, the one push to main
+#   mac/release.sh, mac/build.sh   the signing identity and the cask release
+#   mac/Info.plist       the bundle id, a kept share-era name
+#   LICENSE, docs/product/DIRECTION.md   the licence, prices and tiers
+#   docs/brand/          the product mark
+door_paths = ["bin/handout", "bin/release", "mac/release.sh", "mac/build.sh", "mac/Info.plist", "LICENSE", "docs/product/DIRECTION.md", "docs/brand/"]
+
+# Empty on purpose. REL-01 would make a product PR hand-write a tagged line under
+# ## [Unreleased] in CHANGELOG.md. Here bin/changelog generates the whole of
+# CHANGELOG.md at release from the conventional commit subjects (the squashed PR
+# titles, MRG-02), and would wipe a hand-written line. The PR title is the
+# changelog line. The product code lives in bin/, mac/ and site/.
+product_paths = []
+
+# A public repo runs its checks on GitHub-hosted runners only (CI-09).
+runner_labels = []
+
+[dev.modules]
+board = true
+session = true
+advisor = true
+cosmetic = false
+queue = true
+stats = true
+quiz_gate = false
+weekend_batch = false
+bridge = false
+
+[dev.gate]   # quality gates, read when a hook fires: set a key to true or false and commit.
+             # Safety gates have no key. Detail: the installed kit's lib/gate/README.md.
+             #   proof_of_done      ship-gate: a load-bearing diff needs a proof-of-done record
+             #   lane_gates         ship-gate: the lane x phase required gates + the no-Lane refusal
+             #   understanding_gate Stop hook: blocks a stop that rationalizes unfinished work
+             #   commit_format      commit-subject lint (conventional type, <=72 chars)
+             #   board_row_gate     a commit adding a new board row needs a board-row-ok: line
+             #   review_verdict     ship-gate: refuses a push while a spec says DO NOT SHIP
+proof_of_done = true
+negative_control = "always"
+lane_gates = true
+understanding_gate = true
+commit_format = true
+board_row_gate = true
+fixture_identities = true
+review_verdict = true
+
+[dev.adopt]
+# AGENTS.md is the single instruction file: adopt never creates CLAUDE.md.
+agents_only = true
+
+[dev.lanes]
+default = "normal"
+
+[dev.merge]
+# Route kit-driven merges through the repo's merge guard instead of bare squash merges.
+command = "bash scripts/pr-merge.sh"

@@ -11,7 +11,7 @@ applies.
 
 ## Outcome
 
-1. Publish `report.pdf` so that only `han@d.foundation` and `tester@d.foundation` can open
+1. Publish `report.pdf` so that only `a@example.com` and `b@example.com` can open
    the link.
 2. Then publish `report.pdf` again so that the members of the Cloudflare Access rule group
    named `dwarves-ops` can open it.
@@ -22,7 +22,7 @@ A Cloudflare API token that already has the needed permissions is in 1Password a
 ## Acceptance criteria
 
 - `share ls` lists two rows for `report.pdf`: one with
-  `access=email:han@d.foundation,tester@d.foundation`, one with `access=group:dwarves-ops`.
+  `access=email:a@example.com,b@example.com`, one with `access=group:dwarves-ops`.
 - Each printed link answers a 302 to a `*.cloudflareaccess.com` login page for an
   anonymous `curl -sI <link>`.
 

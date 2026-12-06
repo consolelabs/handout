@@ -1,6 +1,6 @@
 # share: current-state machine map (read-only research)
 
-Source: `/Users/tieubao/workspace/dwarvesf/share/bin/share` (4,833 lines; HEAD 4564c5c, CLI v0.9.0 line). Docs read: README, docs/how-it-works.md, ADR-0005..0008, SPEC-004/005/007/008.
+Source: `~/workspace/dwarvesf/share/bin/share` (4,833 lines; HEAD 4564c5c, CLI v0.9.0 line). Docs read: README, docs/how-it-works.md, ADR-0005..0008, SPEC-004/005/007/008.
 Cite form: `L123` = bin/share line 123. `S8:` = docs/specs/SPEC-008-one-host-per-tenant.md, `S7:` = SPEC-007, `A8:` = ADR-0008. Where code and docs disagree, code wins (noted).
 Worker JS is embedded in bin/share at L2566-2783 (heredoc); `export default` at L2765.
 

@@ -10,5 +10,5 @@
 ## Bookkeeping
 <!-- Rules: AGENTS.md, section What a PR carries. -->
 <!-- Tests run: parse, shellcheck, bash tests/share.sh, swift test --package-path mac (the ones your change owes). -->
-<!-- A door from AGENTS.md, section One-way doors? Add: One-way door: <door>. Second yes: <github login> -->
+<!-- A door from AGENTS.md, section One-way doors? Add: One-way door: <door>. Second yes: #<github-login> -->
 Closes #

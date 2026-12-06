@@ -35,5 +35,5 @@
 
 ## External dependencies
 
-- Signing: `Developer ID Application: Dwarves Foundation Company Limited (W777S7V8TN)` in the login keychain; notarytool profile `DWARVES_NOTARY`. Both present on the release Mac. Recipe to imitate: `/Users/tieubao/workspace/dwarvesf/spacedown/scripts/release.sh` (build, `codesign --options runtime`, `ditto -c -k --keepParent`, `notarytool submit --wait`, `stapler staple`, `spctl -a -vv`).
+- Signing: `Developer ID Application: Dwarves Foundation Company Limited (<TEAM_ID>)` in the login keychain; notarytool profile `DWARVES_NOTARY`. Both present on the release Mac. Recipe to imitate: `~/workspace/dwarvesf/spacedown/scripts/release.sh` (build, `codesign --options runtime`, `ditto -c -k --keepParent`, `notarytool submit --wait`, `stapler staple`, `spctl -a -vv`).
 - Tap: `dwarvesf/homebrew-tools` (`Formula/share.rb`, `Casks/spacedown.rb` as the cask shape).

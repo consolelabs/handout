@@ -16,15 +16,17 @@ The one entry page for a new teammate. It orders the docs, gives a status snapsh
 | Private links (`--access`) | `bin/handout` | built, released | SPEC-004; ADR-0006 |
 | R2 backend: links that stay up with the machine off | `bin/handout`, the Worker it emits | built, released in v0.8.0 | SPEC-007; ADR-0007; PR 43 |
 | One hostname per tenant: R2 on at the origin, the alias fold, `migrate` | `bin/handout` | built, released in v0.9.0 | SPEC-008; ADR-0008 |
-| Members: add, ls, sync, rm, purge, pause, resume, invite, rotate, renew, adopt, join, leave | `bin/handout` | built on `main`, not in a release | SPEC-009; ADR-0009; PRs 57, 62, 75, 77 |
-| State groundwork: codes, step journal, roles, serve phase, `.health` | `bin/handout` | built on `main`, not in a release | SPEC-010; PRs 54, 55, 56 |
-| Media-aware folder page | `bin/handout` | built on `main`, not in a release | SPEC-011; PR 79 |
-| Handout Bar | `mac/` | built; the members tab, popover, settings window and all-links window are on `main` | SPEC-003, SPEC-006; ADR-0003, ADR-0010; PRs 61, 65, 68, 76 |
-| Release and distribution | `bin/release`, `mac/release.sh` | built; newest tag v0.9.0; formula `handout` and cask `handout-bar` in `consolelabs/homebrew-tap`; new installs run `brew trust consolelabs/tap` first | [release.md](release.md) |
-| The Handout rebrand | docs, CLI, formula, cask | docs and code on the rename branch; the tap is merged and lives in `consolelabs/homebrew-tap` | [release.md](release.md), section Homebrew names and migration |
+| Members: add, ls, sync, rm, purge, pause, resume, invite, rotate, renew, adopt, join, leave | `bin/handout` | built, released in v0.10.0 | SPEC-009; ADR-0009; PRs 57, 62, 75, 77 |
+| State groundwork: codes, step journal, roles, serve phase, `.health` | `bin/handout` | built, released in v0.10.0 | SPEC-010; PRs 54, 55, 56 |
+| Media-aware folder page | `bin/handout` | built, released in v0.10.0 | SPEC-011; PR 79 |
+| Handout Bar | `mac/` | built; the members tab, popover, settings window and all-links window are released in v0.10.0 | SPEC-003, SPEC-006; ADR-0003, ADR-0010; PRs 61, 65, 68, 76 |
+| Landing page | `site/` | built on `main`, not in a release | PR 90; [../verification/landing-page.md](../verification/landing-page.md) |
+| Release and distribution | `bin/release`, `mac/release.sh` | built; newest tag v0.10.0; formula `handout` and cask `handout-bar` in `consolelabs/homebrew-tap`; new installs run `brew trust consolelabs/tap` first | [release.md](release.md) |
+| The Handout rebrand | docs, CLI, formula, cask | released in v0.10.0; the tap is merged and lives in `consolelabs/homebrew-tap` | [release.md](release.md), section Homebrew names and migration |
+| Feature registry, roadmap, user journey | `docs/FEATURES.md`, `docs/product/` | built on `main`, not in a release | [../FEATURES.md](../FEATURES.md), [../product/ROADMAP.md](../product/ROADMAP.md), [../product/USER-JOURNEY.md](../product/USER-JOURNEY.md) |
 | Paid layers, hosted option, accounts | none | not started | [../product/DIRECTION.md](../product/DIRECTION.md) |
 
-`main` is ahead of v0.9.0 (`git log v0.9.0..main --oneline`). The first release after this page ships the members work and the folder page.
+`main` is ahead of v0.10.0 (`git log v0.10.0..main --oneline`). What sits unreleased: the landing page (`site/`), the rehearsal round 1 fixes, and the five findings filed as issues #92 to #96.
 
 ## Why: direction and use cases
 
@@ -80,7 +82,7 @@ The ADR records keep the name `share`: they are dated, and `share` was the name 
 
 ## Where work lives
 
-GitHub Issues are the work queue. The Task form gives the shape: Goal, Done when, Scope. Assigning yourself is the claim. Rules: [`AGENTS.md`](../../AGENTS.md), section "This repo: team rules for agents". Larger work starts as a spec in `docs/specs/` and a decision in `docs/decisions/`.
+GitHub Issues are the work queue. The Task form gives the shape: Goal, Done when, Scope. Assigning yourself is the claim. Rules: [`AGENTS.md`](../../AGENTS.md#work-queue), section "Work queue". Larger work starts as a spec in `docs/specs/` and a decision in `docs/decisions/`.
 
 ## Who can do what
 
@@ -101,22 +103,22 @@ The rules and who says yes to a one-way door: [`AGENTS.md`](../../AGENTS.md#one-
 | Existing `share` Homebrew installs | Settled: the tap migration moves them on `brew update`. An upgrader then runs `brew trust consolelabs/tap` | [release.md](release.md), section Homebrew names and migration |
 | Formula and cask must ship together | The old Share Bar app does not read the `handout:` prefix or the `handout join` invite line | [release.md](release.md), section What works with what |
 | Licence and pricing undecided | MIT lets anyone resell the whole tool; no paid layer can ship before the choice | [../product/DIRECTION.md](../product/DIRECTION.md), Open decisions |
-| Unreleased work on `main` | Members and the folder page are past v0.9.0 | `CHANGELOG.md`; [release.md](release.md) |
+| Unreleased work on `main` | The landing page, rehearsal fixes and the docs set are past v0.10.0 | `CHANGELOG.md`; [release.md](release.md) |
 | Tunnel links die when the machine sleeps | Visitors get Cloudflare 530; the r2 backend is the answer | [../../README.md](../../README.md); [../how-it-works.md](../how-it-works.md) |
 | Members need Workers VPC | A beta Cloudflare product; members stay off until `--members` | [../setup.md](../setup.md) section 4i; ADR-0009 |
 | The bucket token cannot tell members apart | Members are named teammates only, never strangers | [../SYSTEM-DESIGN.md](../SYSTEM-DESIGN.md), risks |
-| One large bash file under a bash 3.2 floor | Easy to break on macOS, hard to review; the how-it-works page names when a rewrite earns its cost | [../how-it-works.md](../how-it-works.md); [`CLAUDE.md`](../../CLAUDE.md) |
+| One large bash file under a bash 3.2 floor | Easy to break on macOS, hard to review; the how-it-works page names when a rewrite earns its cost | [../how-it-works.md](../how-it-works.md); the lessons in [`.claude/memory/MEMORY.md`](../../.claude/memory/MEMORY.md) |
 | The live legs run by hand | CI has no Cloudflare zone or token, so setup, teardown and the Worker's live behavior are proved only before a release | [testing.md](testing.md) |
 | The cask needs a signing Mac | `bin/release` exits 3 with `CASK NOT RELEASED` on any other machine | [release.md](release.md) |
 | The docs are tested | The suite fails when a documented flag or `state` key goes missing, so a rename touches docs and tests together | [testing.md](testing.md) |
 
 ## Known issues
 
-- The README GIFs (`demo/setup.gif`, `demo/use.gif`) still show `share`. The tapes in `demo/` are already `handout`, so a re-record fixes it.
+- Rehearsal round 1 (`docs/product/rehearsal/`) filed five findings now open as issues #92 to #96: `add` prints no expiry, `add <port>` publishes a dead link, `join` names no next step, `hits` counts the owner, and the popover shows no visitor count.
 
 ## Working agreement
 
-- The rules live in one place: the repo section of [`AGENTS.md`](../../AGENTS.md).
+- The rules live in one place: [`AGENTS.md`](../../AGENTS.md). The reasons are in [TEAM-WORKFLOW.md](TEAM-WORKFLOW.md).
 - What the team builds now, next and not now: [../product/DIRECTION.md](../product/DIRECTION.md).
 - Who owns each script, workflow and job: [OWNERS.md](OWNERS.md).
 - Branches, commits, tests and code guidelines: [`CONTRIBUTING.md`](../../CONTRIBUTING.md).
@@ -124,7 +126,7 @@ The rules and who says yes to a one-way door: [`AGENTS.md`](../../AGENTS.md#one-
 ## First week
 
 - Install the tools (Prerequisites in [onboarding.md](onboarding.md)), then run the first hour there. Note every prerequisite you lacked and fix the page.
-- Read [`CLAUDE.md`](../../CLAUDE.md): the bash 3.2 traps and the process-lifecycle traps that already bit once each.
+- Read [`.claude/memory/MEMORY.md`](../../.claude/memory/MEMORY.md): the bash 3.2 traps and the process-lifecycle traps that already bit once each.
 - Read the Lifecycle of a share and the Tenants sections of [../how-it-works.md](../how-it-works.md), then `CONTEXT.md`.
 - Pick one or two small issues that touch the built path, and open one PR per issue with `Closes #<n>`, a demo and a proof file.
 - Do the "brief an agent" and "verify agent output" exercises (What to learn in [onboarding.md](onboarding.md)) on your first issues. Then pick one more skill each week.

@@ -164,7 +164,7 @@
   5. deleted every v:2 machine record
   | route:      share-e2e-51eafb.d.foundation/* removed
   | ready:      R2 is off for https://share-e2e-51eafb.d.foundation/: the tunnel serves it alone. The bucket, its records, and Worker share-share-e2e-51eafb-d-foundation stay
-  6. /Users/tieubao/workspace/dwarvesf/share/.claude/worktrees/one-host-per-tenant/bin/share setup share-e2e-51eafb.d.foundation --no-r2 exited 0
+  6. ~/workspace/dwarvesf/share/.claude/worktrees/one-host-per-tenant/bin/share setup share-e2e-51eafb.d.foundation --no-r2 exited 0
   ok    R1 rollback: the alias serves itself again (its own /healthz answers, no 301)
   ok    R1 rollback: the tenant is a plain tunnel (no route)
 --- R1 the fold again ---
