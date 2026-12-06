@@ -57,6 +57,14 @@ Output:
 1970 checks, PASS
 Verdict: PASS
 
+Command: CHECK_PR_TITLE="chore: adopt the Repokit harness at M2 (public-app)" CHECK_PR_BODY="no-board-row: repo harness adoption, tracked by the Phase 1 integration" bash scripts/check.sh
+Exit: 0
+Output (trimmed to the result lines):
+pr-shape: 0 failed
+Executed 428 tests, with 0 failures (0 unexpected) in 6.882 (6.912) seconds
+check: all clear
+Verdict: PASS
+
 ## Negative control
 
 Three gates, each broken once with `scripts/negctl.sh` or by hand, red, restored, green.
@@ -86,6 +94,7 @@ Verdict: RED, as expected. A Shipped row that cites a missing path fails; with t
 
 ## Not proven
 
+- The maintainer's Apple Team ID is still the `TEAM_ID` default in `bin/release` and `mac/build.sh`. Both are one-way door paths, left alone here, and the leak gate does not match that shape.
 - The `repokit.yml` jobs have not run on GitHub yet. GitHub blocks `pull_request_target` in a public repo until an Actions event policy allows it for that file; `repokit doctor --repo` checks for the policy (CI-09 is checked there too, not by `repokit check`).
 - Branch protection with the `pr-shape`, `owners` and `secret-scan` checks required (MRG-05) is a repo setting, not a file, and is not set by this change.
 - `scripts/pr-merge.sh` was not run: it merges, and nothing here is ready to merge.

@@ -91,9 +91,12 @@ scan_regex "email" \
   '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}' \
   '[A-Za-z0-9._%+-]+@(users\.noreply\.github\.com|([A-Za-z0-9-]+\.)*example\.(com|org|net|invalid|test)|[A-Za-z0-9.-]+\.test|[xXyY]\.(io|IO)|localhost\.localdomain|[0-9]+x\.(png|jpg|jpeg|webp|icns))'
 
-# 3. Apple Team ID shapes (TeamIdentifier, --team-id, DEVELOPMENT_TEAM, signing cert CN)
+# 3. Apple Team ID shapes (TeamIdentifier, --team-id, DEVELOPMENT_TEAM, signing
+# cert CN, and "team `ID`" in prose). A TEAM_ID= default is not matched:
+# bin/release and mac/build.sh ship the maintainer's signing default, and
+# changing it is a one-way door (AGENTS.md, Secrets and access).
 scan_regex "apple-team-id" \
-  '(TeamIdentifier[[:space:]]*[:=]|--team-id([[:space:]]+|=)|DEVELOPMENT_TEAM[[:space:]]*[:=]|(Apple Development|Developer ID [A-Za-z]+):[^)]*\()[[:space:]]*["'\'']?[A-Z0-9]{10}\b'
+  '(TeamIdentifier[[:space:]]*[:=]|--team-id([[:space:]]+|=)|DEVELOPMENT_TEAM[[:space:]]*[:=]|(Apple Development|Developer ID [A-Za-z]+):[^)]*\(|[Tt]eam `)[[:space:]]*["'\'']?[A-Z0-9]{10}\b'
 
 # 5. Hardcoded macOS external volumes outside anchored generic placeholders
 scan_regex "macos-volume" \
