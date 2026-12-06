@@ -11,9 +11,9 @@ Docs are grouped by who reads them. Decisions, specs, proofs and notes are recor
 | [team/](team/) | Teammates and agents | How we work: handover, onboarding, build and test guides, releases, owners |
 | [product/](product/) | Anyone who builds or sells the product | What the product is: who it is for, what stays free, what could be paid |
 | [brand/](brand/) | Anyone who draws the mark | The mark as SVG and PNG, and its contact sheet |
-| [design/](design/) | Anyone who changes Handout Bar | The menu bar app design pages and the multi-member UML sheets |
+| [design/](design/) | Anyone who changes Handout Bar | The menu bar app design pages and prototype, the architecture UML set, and the Rev C multi-member UML sheets |
 | [decisions/](decisions/), [specs/](specs/), [implementation-notes/](implementation-notes/), [verification/](verification/), [retro/](retro/), [research/](research/), [briefs/](briefs/) | Anyone tracing a change | Dated records. They keep the name `share`, the product name when they were written. the agent kit's tools look for these exact folders |
-| [how-it-works.md](how-it-works.md), [setup.md](setup.md), [SYSTEM-DESIGN.md](SYSTEM-DESIGN.md), [QUALITY.md](QUALITY.md), [FEATURES.md](FEATURES.md) | Everyone | The model, the admin guide, the UML design, the measurable qualities and the feature registry, at the top because tests and specs cite them |
+| [how-it-works.md](how-it-works.md), [setup.md](setup.md), [SYSTEM-DESIGN.md](SYSTEM-DESIGN.md), [SECURITY-TRANSPARENCY.md](SECURITY-TRANSPARENCY.md), [QUALITY.md](QUALITY.md), [FEATURES.md](FEATURES.md) | Everyone | The model, the admin guide, the UML design, the security page, the measurable qualities and the feature registry, at the top because tests and specs cite them |
 
 A new doc goes in `team/` if it tells people how to work, and in `product/` if it says what the product is or does. The rule is in [AGENTS.md](../AGENTS.md), section "Docs layout".
 
@@ -54,7 +54,8 @@ A new doc goes in `team/` if it tells people how to work, and in `product/` if i
 | [product/rehearsal/](product/rehearsal/) | Product rehearsal walks: a journey run step by step on a dry account, what was seen, and what was fixed or filed. [walk.sh](product/rehearsal/walk.sh) replays the CLI legs |
 | [setup.md](setup.md) | The admin guide: API token setup (no browser), the login service, profiles, private links, the R2 backend and teammate onboarding, a tenant's R2 and alias fold, members, moving machines, teardown, troubleshooting |
 | [how-it-works.md](how-it-works.md) | Architecture, config keys, the lifecycle of a share, the security model, the R2 data model and Worker, members, the state JSON, testing, releasing |
-| [SYSTEM-DESIGN.md](SYSTEM-DESIGN.md) | The system design of a multi-member tenant: use cases, components, store, flows, lifecycles, risks. Its UML set is [design/multi-member-uml.html](design/multi-member-uml.html) |
+| [SYSTEM-DESIGN.md](SYSTEM-DESIGN.md) | The system design, Rev D, drawn from the v0.10.0 code: use cases, C4 views, data and wire formats, flows, the state machines of the CLI, the Worker and Handout Bar, and the open P0 and P1 gaps. Its UML set is [design/architecture-uml.html](design/architecture-uml.html) |
+| [SECURITY-TRANSPARENCY.md](SECURITY-TRANSPARENCY.md) | What Handout talks to, which tokens it needs, what it keeps on disk, the threat model, and commands to check each claim |
 | [QUALITY.md](QUALITY.md) | One entry per measurable quality the system promises; specs cite the IDs |
 | [../CONTEXT.md](../CONTEXT.md) | The glossary: terms the code, specs and tests use with one meaning |
 
@@ -64,7 +65,10 @@ A new doc goes in `team/` if it tells people how to work, and in `product/` if i
 |---|---|
 | [product/design/guideline.md](product/design/guideline.md) | The look of Handout Bar: color tokens, type, spacing, components, states |
 | [design/](design/) | The menu bar app: an interactions page (states, copy and actions) and the approved design page, an HTML file to open in a browser. Files keep their old names, because scripts in `mac/` read them |
-| [design/multi-member-uml.html](design/multi-member-uml.html) | The UML drawing set of the multi-member tenant (open in a browser) |
+| [design/architecture-uml.html](design/architecture-uml.html) | The Rev D drawing set, L1 to L4 (open in a browser, works offline). One 2x PNG per diagram sits beside it: `design/architecture-uml-NN-<sheet>.png` |
+| [design/multi-member-uml.html](design/multi-member-uml.html) | The Rev C drawing set of the multi-member tenant, kept as reviewed |
+| [design/handout-bar-benchmark.md](design/handout-bar-benchmark.md) | Handout Bar UI benchmark: the target look, an audit of the current UI and four screen contracts. Planned work |
+| [design/handout-bar-prototype.html](design/handout-bar-prototype.html) | The clickable prototype of that target (open in a browser), with six 2x PNGs beside it |
 | [brand/share-mark.svg](brand/share-mark.svg) | The mark: an open ring with one dot leaving through the opening |
 
 ## Decisions and specs
@@ -92,6 +96,8 @@ A new doc goes in `team/` if it tells people how to work, and in `product/` if i
 | [implementation-notes/](implementation-notes/) | Where a build departed from its spec, one file per spec or feature |
 | [retro/](retro/) | Retrospectives |
 | [research/](research/) | Research snapshots that fed the specs |
+| [research/2026-12-07-cli-worker-sm-audit.md](research/2026-12-07-cli-worker-sm-audit.md) | CLI and Worker v6 state machines in the code against Rev C: verb contracts, 25 review answers, 42 ranked defects |
+| [research/2026-12-07-handout-bar-sm-audit.md](research/2026-12-07-handout-bar-sm-audit.md) | Handout Bar components, 13 state machines and ranked findings |
 | [briefs/](briefs/) | Decision briefs and context sheets that came before the specs |
 
 ## Elsewhere in the repo
