@@ -44,7 +44,7 @@ Goal: give the repo the operating layer every other Console Labs repo has, and s
 |---|---|---|---|
 | Phase 1A | Harness | Shipped | Repokit M2 adoption: `kit.toml`, `scripts/check.sh`, PR-shape checks, `scripts/check-features-sync.sh`. Two repo settings follow: the Actions policy for `repokit.yml` and branch protection |
 | Phase 1B | Docs | Shipped | `docs/FEATURES.md`, this roadmap, `docs/product/USER-JOURNEY.md`, stale v0.9.0 status prose refreshed, rehearsal findings filed |
-| System Design Rev D | Design | In progress | The state-machine audit's second pass on `docs/SYSTEM-DESIGN.md` Rev C: re-check the spec-drawn member verbs against the built code |
+| System Design Rev D | Design | Shipped | `docs/SYSTEM-DESIGN.md` Rev D, drawn from the v0.10.0 code after two state-machine audits. Its open P0 and P1 gaps are the v0.11 stabilization targets |
 | Rehearsal round 1 | Stabilization | In progress | `docs/product/rehearsal/` walked 3 journeys on 0.10.0; fixes landed in [#91](https://github.com/consolelabs/handout/pull/91), the 5 remaining findings are filed below |
 
 ## Upcoming - Rehearsal Round 1 Findings (all `ready`)

@@ -38,6 +38,7 @@ Every outbound endpoint in the codebase, with the code that makes the call. `rg
 | `https://<your-hostname>/...` | `bin/handout`, your deployed Worker | Probes of your own origin: `/healthz`, share URLs, migrate nonce files | `bin/handout:1548`, `:1986`, `:3301` |
 | `https://<your-team>.cloudflareaccess.com/cdn-cgi/access/certs` | your deployed Worker (inline JS) | Fetches your Access team's public signing keys to verify login JWTs at the gate | `bin/handout:3570` (Worker source emitted by setup) |
 | `https://1.1.1.1/dns-query`, `https://cloudflare-dns.com/dns-query` | `bin/handout` | DNS-over-HTTPS fallback when system DNS is slow or filtered; used for probes and API calls | `bin/handout:2135` (`doh()`), probe sites `:1548`, `:3301` |
+| Cloudflare's tunnel edge | `cloudflared` (spawned by `handout serve`) | The outbound tunnel connection that carries your links. `cloudflared` picks the edge addresses; `bin/handout` sets none | `bin/handout:1780`, `:1794` |
 | `*.trycloudflare.com` | `cloudflared` (spawned by `handout setup --quick`) | Unnamed quick tunnels; the URL is read out of `cloudflared.log` | `bin/handout:1783`, `:1780` |
 | `https://dash.cloudflare.com/...` | `bin/handout` | Token-creation pages it prints or opens in YOUR browser for you to mint a token by hand | `bin/handout:2557`, `:2566`, `:2579`, `:2825` |
 | `http://127.0.0.1:<port>` and `:<metrics_port>` | `bin/handout`, `cloudflared`, `caddy` | Local-only: Caddy serves the files, cloudflared metrics `/ready` probe, live `add <port>` proxy target | `bin/handout:1684`, `:1756`, `:1780`, `:898` |
@@ -56,7 +57,7 @@ Three distinct tokens, by design (least privilege per role):
 |---|---|---|---|
 | Admin token (`CLOUDFLARE_API_TOKEN` or `admin_token_cmd`) | `setup`, `migrate`, member verbs, deploys | Workers scripts edit + settings read, Tunnel edit, DNS edit, Zone read, R2 edit, Access apps edit, connectivity directory read | Environment, or the `admin_token_cmd` you configure; held in the shell variable only, never exported, never stored (`bin/handout:2591-2600`) |
 | Minter token (`SHARE_MINTER_TOKEN` or `minter_token_cmd`) | Member verbs that mint/revoke per-member publisher tokens | API Tokens Read + API Tokens Write | Environment or `minter_token_cmd` only, same in-shell-only rule (`bin/handout:2602-2608`) |
-| Publisher/API token | `add`/`rm`/prune Access app management on your profile | Narrow: the Access app scope the setup minted it for | Keychain item `share-api[.<profile>]:<host>` or `~/.config/share[/profiles/<p>]/api-token` mode 600 (`bin/handout:2463-2553`) |
+| Publisher/API token | `add`, `ls`, `rm`, `refresh` and `prune` on cloud links; Access apps for `--access` links | Cloud links: Workers R2 Storage Bucket Item Write on the share bucket only, plus Zone Read. `--access` links: the Access scopes in `docs/setup.md`, section 4g | Keychain item `share-api[.<profile>]:<host>` or `~/.config/share[/profiles/<p>]/api-token` mode 600 (`bin/handout:2463-2553`) |
 
 Additionally: the cloudflared tunnel token lives in Keychain item
 `share-tunnel[.<profile>]:<host>` or `~/.config/share[...]/tunnel-token` mode 600, or
@@ -65,9 +66,8 @@ cert is `cert.pem` mode 600 (`bin/handout:2157`).
 
 ### Rules the code enforces
 
-- `member ls` resolves the admin token from the **environment only**; a listing never
-  runs your `api_token_cmd` or touches the Keychain, so `op read` is never invoked
-  just to list (`bin/handout:1123-1129`).
+- `ls` takes a token from the **environment only**; a listing never runs your
+  `api_token_cmd` or touches the Keychain, so `op read` is never invoked just to list (`bin/handout:1123-1129`).
 - A member machine's hourly `prune --loop` runs with `env -u CLOUDFLARE_API_TOKEN`
   and uses only its own Keychain publisher key (`bin/handout:1761-1762`,
   `:1146-1152`) -- a member never holds the tenant admin token.
@@ -107,7 +107,7 @@ cert is `cert.pem` mode 600 (`bin/handout:2157`).
   `: "redeem h, never the code (DEC-22)"), verifies the MAC before decrypting
   (`invite_open` `:6963-6967`), and validates the decrypted bundle's every field
   against strict regexes before writing any config (`:8196-8206`).
-- Codes expire (TTL 1/7/30 days, `invite_ttl_bad` code at `bin/handout:102`), are
+- Codes expire (7 days by default, 30 at most, `invite_ttl_bad` code at `bin/handout:102`), are
   single-use (`invite_unknown_or_used` on replay, `:110`), and a tampered envelope
   dies at the MAC check (`invite_tampered`, `:113`).
 
@@ -115,24 +115,27 @@ cert is `cert.pem` mode 600 (`bin/handout:2157`).
 
 | Path | Contents | Sensitivity |
 |---|---|---|
-| `~/share` (or `~/share/profiles/<name>`) | `pub/<id>/` your published files; `index` (share registry); `access-pending`; `ops/*.json` journals; `serve.log`, `caddy.log`, `cloudflared.log`; `quick.url`, `metrics_port`, `.serve-exit`, `state`; `migrated/` | Your files and logs. Anyone logged in as you can read them. Logs can contain URLs and hostnames |
-| `~/.config/share` (or `.../profiles/<name>`) | `config` (key=value settings), `api-token`, `tunnel-token`, `cert.pem` (all mode 600) | Tokens: readable by any process running as your user, but not other users |
-| `~/Library/LaunchAgents/com.consolelabs.handout*.plist` | launchd service definition | Low |
+| `~/share` (or `~/share/profiles/<name>`) | `pub/<id>/` your published files; `index.tsv` (share registry); `access-pending`; `ops/*.json` journals; `serve.log`, `caddy.log`, `cloudflared.log`; `quick.url`, `metrics_port`, `.serve-exit`, `state`; `migrated/` | Your files and logs. Anyone logged in as you can read them. Logs can contain URLs and hostnames |
+| `~/.config/share` (or `.../profiles/<name>`) | `config` (key=value settings, never a token value; mode 644); `api-token`, `tunnel-token`, `cert.pem` (mode 600) | Tokens: readable by any process running as your user, but not other users |
+| `~/Library/LaunchAgents/foundation.d.share*.plist` | launchd service definition | Low |
 | macOS Keychain | Items `share-tunnel[.<profile>]:<host>`, `share-api[.<profile>]:<host>` under account `share` | Keychain access controls apply; `security` CLI reads them |
 | Handout Bar `NSUserDefaults` | Preferences only: current profile, scope, recent count, key-source metadata | Low; no secrets |
 
 What leaves the machine: your files (to your tunnel origin or your R2 bucket), share
 metadata to your own Worker/bucket, hit counts to your own Analytics Engine dataset
 (`bin/handout:4816`, `:5324` -- `analytics_engine` binding `HITS`, in YOUR account),
-and Cloudflare API calls. What never leaves: your tokens, invite codes in cleartext
-(only the hash is POSTed), file contents anywhere but your own Cloudflare resources.
+and Cloudflare API calls. Tokens go to Cloudflare only: in the authorization of an API
+call and, for a member, inside the sealed invite in your own bucket. What never leaves:
+invite codes in cleartext (only the hash is POSTed), and file contents anywhere but
+your own Cloudflare resources.
 
 ## Threat model
 
 **Protected against:**
 
-- *Link guessing*: share ids are random (`rand_id`, `bin/handout:330`), so links are
-  unguessable bearer URLs by default.
+- *Casual link guessing*: share ids are random (`rand_id`, `bin/handout:330`). An id is
+  6 hex characters (24 bits), and `handout` sets no request rate limit, so a patient
+  scanner can find ids. Put `--access` on anything that must stay private.
 - *Replayed/stolen invite codes*: single-use redeem (conditional put + delete), TTL,
   MAC-then-decrypt order.
 - *Forged member records*: `u/` records that fail validation are never used
@@ -169,8 +172,9 @@ and Cloudflare API calls. What never leaves: your tokens, invite codes in cleart
    the endpoints in the table above; no third-party host.
 2. **Grep for telemetry.** `rg -ni 'telemetry|analytics|sentry|segment|amplitude|
    mixpanel|phone.?home|crashlytics' bin/handout mac/Sources`. Pass: the only hits
-   are `analytics_engine` -- your own Cloudflare Analytics Engine dataset for link
-   hit counts, configured by your own setup (`bin/handout:4816`, `:5324`).
+   in `bin/handout` name your own Cloudflare Analytics Engine dataset for link hit
+   counts, configured by your own setup (`bin/handout:4816`, `:5324`); the hits in
+   `mac/Sources` are segmented controls.
 3. **Check for update checks.** `rg -ni 'update.?check|auto.?update|latest.?version|
    github.com/.*(release|download)' bin/handout mac/Sources`. Pass: no version-
    polling code; `cloudflared` runs with `--no-autoupdate` (`bin/handout:1780`).
@@ -187,7 +191,7 @@ and Cloudflare API calls. What never leaves: your tokens, invite codes in cleart
    world-readable.
 7. **Read the member token isolation.** `sed -n '1761,1762p' bin/handout` shows the
    member prune loop running `env -u CLOUDFLARE_API_TOKEN`; `sed -n '1123,1129p'`
-   shows `member ls` resolving from env only. Pass: confirmed by reading.
+   shows `ls` resolving from env only. Pass: confirmed by reading.
 8. **Read the invite crypto.** `sed -n '6956,6967p' bin/handout` (seal/open) and
    `sed -n '3718,3790p'` (single-use redeem). Pass: the code itself is the
    passphrase and only its hash is stored as the R2 key.
