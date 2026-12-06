@@ -32,7 +32,7 @@ handout ls                                      # every link with size, source, 
 handout rm 62cb50                               # unpublish; the copy goes to the Trash
 ```
 
-What she gets: the link lives on her domain, the file is a snapshot (deleting the source does not break it), and the link expires on its own (30 days by default, `--ttl` or `config ttl` to change). `handout add ./deck-folder` publishes a folder as a generated index page; `handout add 3000` proxies a running dev server instead of copying bytes; `--access email:client@their-co.com` puts a Cloudflare Access login gate on the link.
+What she gets: the link lives on her domain, the file is a snapshot (deleting the source does not break it), and the link expires on its own (30 days by default, `--ttl` or `config ttl` to change). `handout add ./deck-folder` publishes a folder as a generated index page; `handout add 3000` proxies a running dev server instead of copying bytes; `--access email:client@example.com` puts a Cloudflare Access login gate on the link.
 
 No domain? `handout setup --quick` serves at a random `trycloudflare.com` URL that changes every start.
 

@@ -34,7 +34,7 @@ profiles, quick tunnels                                                         
 | v0.9.0 (One host per tenant) | 2026-10-06 | `setup --r2` on the origin: one hostname per tenant, per-link `--cloud` or `--local` storage, the alias fold, `migrate` moves an origin over ssh (SPEC-008, ADR-0008, PR [#45](https://github.com/consolelabs/handout/pull/45)) |
 | v0.10.0 (Members + rename) | 2026-11-21 | Multi-member tenants (SPEC-009, ADR-0009): `member add/ls/sync/rm/purge/pause/resume/invite/rotate/renew/adopt`, `join`, `leave`, sealed invites, member tokens, tenant lease, reconcile; state groundwork (SPEC-010): codes, step journal, roles, serve phase; media-aware folder index (SPEC-011); Worker v6; `share` renamed to Handout; Handout Bar popover, settings window, members tab, all-links window |
 
-Feature-level status for every row above lives in [`docs/FEATURES.md`](../FEATURES.md). `bash scripts/check-features-sync.sh` (arriving with the Repokit harness) keeps that table honest.
+Feature-level status for every row above lives in [`docs/FEATURES.md`](../FEATURES.md). `bash scripts/check-features-sync.sh` keeps that table honest.
 
 ## Current Focus - Phase 1 (docs and harness hygiene)
 
@@ -42,8 +42,8 @@ Goal: give the repo the operating layer every other Console Labs repo has, and s
 
 | Item | Track | Status | Summary |
 |---|---|---|---|
-| Phase 1A | Harness | In progress | Repokit M2 adoption: `kit.toml`, `scripts/check.sh`, PR-shape checks, `scripts/check-features-sync.sh`, work queue forms |
-| Phase 1B | Docs | In progress | `docs/FEATURES.md`, this roadmap, `docs/product/USER-JOURNEY.md`, stale v0.9.0 status prose refreshed, rehearsal findings filed |
+| Phase 1A | Harness | Shipped | Repokit M2 adoption: `kit.toml`, `scripts/check.sh`, PR-shape checks, `scripts/check-features-sync.sh`. Two repo settings follow: the Actions policy for `repokit.yml` and branch protection |
+| Phase 1B | Docs | Shipped | `docs/FEATURES.md`, this roadmap, `docs/product/USER-JOURNEY.md`, stale v0.9.0 status prose refreshed, rehearsal findings filed |
 | System Design Rev D | Design | In progress | The state-machine audit's second pass on `docs/SYSTEM-DESIGN.md` Rev C: re-check the spec-drawn member verbs against the built code |
 | Rehearsal round 1 | Stabilization | In progress | `docs/product/rehearsal/` walked 3 journeys on 0.10.0; fixes landed in [#91](https://github.com/consolelabs/handout/pull/91), the 5 remaining findings are filed below |
 

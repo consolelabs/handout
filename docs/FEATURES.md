@@ -8,7 +8,7 @@ One table, one row per feature: what Handout can do, where the code lives, what 
 - Status is one of `Planned`, `In Progress`, `Shipped`, `Deprecated`. `Shipped` means merged to `main` with tests.
 - Put each path in backticks. For a `Shipped` row, every backticked path in **Code entrypoints** and every backticked path in **Tests / Verification proof** must exist.
 - Names kept from the `share` era on purpose (the product was called `share` until v0.10.0): `~/share`, `~/.config/share`, `SHARE_*` env vars, `share-tunnel*`, `share-api*` and `foundation.d.share*` service labels, `share.json` in the bucket, `X-Share-*` headers, `share-invite-id:` secrets. They are current reality, not stale docs; [team/development.md](team/development.md) lists them.
-- Run `bash scripts/check-features-sync.sh` before pushing (it arrives with the Repokit harness). It fails on a broken table or a missing path on a `Shipped` row.
+- Run `bash scripts/check-features-sync.sh` before pushing; `scripts/check.sh` and the CI lint job run it too. It fails on a broken table or a missing path on a `Shipped` row.
 
 ## Registry
 

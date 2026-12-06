@@ -29,10 +29,11 @@ A new doc goes in `team/` if it tells people how to work, and in `product/` if i
 | Doc | What it covers |
 |---|---|
 | [../CONTRIBUTING.md](../CONTRIBUTING.md) | Branches, commits, test tiers before a PR, and the code guidelines: bash, state, secrets, tests, Swift, comments |
-| [../AGENTS.md](../AGENTS.md) | The repo section "This repo: team rules for agents": commands, work queue, what a PR carries, proof, one-way doors, merge, docs layout |
+| [../AGENTS.md](../AGENTS.md) | The rules, one home for people and agents: commands, work queue, branches, proof, what a PR carries, merge, one-way doors, CI, docs layout |
+| [team/TEAM-WORKFLOW.md](team/TEAM-WORKFLOW.md) | Why each rule in `AGENTS.md` exists, by rule ID |
 | [team/OWNERS.md](team/OWNERS.md) | Who owns each script, workflow and job: the rule, and one table row per file |
-
-`team/TEAM-WORKFLOW.md` (the workflow rules behind the agent-rules section) and `scripts/check-features-sync.sh` (the FEATURES.md sync check) arrive with the Phase 1A harness; the integration step verifies both links once it lands.
+| [team/digest.md](team/digest.md) | The daily digest: what `scripts/team-digest.sh` prints and when it runs |
+| [../.claude/memory/MEMORY.md](../.claude/memory/MEMORY.md) | Lessons past work paid for: the bash 3.2 and process-lifecycle traps |
 
 ## Team: build, test and ship
 
@@ -47,7 +48,7 @@ A new doc goes in `team/` if it tells people how to work, and in `product/` if i
 | Doc | What it covers |
 |---|---|
 | [product/DIRECTION.md](product/DIRECTION.md) | Positioning, the free core, candidate paid layers, now, next and not now, and the open decisions for the owner |
-| [FEATURES.md](FEATURES.md) | The feature registry: one row per capability with its code entrypoints, test proofs and user doc |
+| [FEATURES.md](FEATURES.md) | The feature registry: one row per capability with its code entrypoints, test proofs and user doc. [`scripts/check-features-sync.sh`](../scripts/check-features-sync.sh) checks it |
 | [product/ROADMAP.md](product/ROADMAP.md) | Engineering milestones: shipped releases through v0.10.0, the current phase, upcoming waves and the open product decisions |
 | [product/USER-JOURNEY.md](product/USER-JOURNEY.md) | End-to-end journeys: solo creator, team owner, invited member and Handout Bar daily use |
 | [product/rehearsal/](product/rehearsal/) | Product rehearsal walks: a journey run step by step on a dry account, what was seen, and what was fixed or filed. [walk.sh](product/rehearsal/walk.sh) replays the CLI legs |
@@ -61,6 +62,7 @@ A new doc goes in `team/` if it tells people how to work, and in `product/` if i
 
 | Doc | What it covers |
 |---|---|
+| [product/design/guideline.md](product/design/guideline.md) | The look of Handout Bar: color tokens, type, spacing, components, states |
 | [design/](design/) | The menu bar app: an interactions page (states, copy and actions) and the approved design page, an HTML file to open in a browser. Files keep their old names, because scripts in `mac/` read them |
 | [design/multi-member-uml.html](design/multi-member-uml.html) | The UML drawing set of the multi-member tenant (open in a browser) |
 | [brand/share-mark.svg](brand/share-mark.svg) | The mark: an open ring with one dot leaving through the opening |
@@ -86,7 +88,7 @@ A new doc goes in `team/` if it tells people how to work, and in `product/` if i
 
 | Doc | What it covers |
 |---|---|
-| [verification/](verification/) | One proof file per change: a green run with `Command:`, `Exit:` and a `Verdict:`, and a negative control. [verification/README.md](verification/README.md) is the marker that turns the proof gate on |
+| [verification/](verification/) | One proof file per change: a green run with `Command:`, `Exit:` and a `Verdict:`, and a negative control. [verification/README.md](verification/README.md) says how to write one, and is the marker that turns the proof gate on |
 | [implementation-notes/](implementation-notes/) | Where a build departed from its spec, one file per spec or feature |
 | [retro/](retro/) | Retrospectives |
 | [research/](research/) | Research snapshots that fed the specs |
@@ -102,4 +104,7 @@ A new doc goes in `team/` if it tells people how to work, and in `product/` if i
 | [../.github/ISSUE_TEMPLATE/task.yml](../.github/ISSUE_TEMPLATE/task.yml) | The Task issue form: Goal, Done when, Scope, Notes |
 | [../.github/ISSUE_TEMPLATE/bug.yml](../.github/ISSUE_TEMPLATE/bug.yml) | The Bug issue form |
 | [../.github/workflows/ci.yml](../.github/workflows/ci.yml) | CI: lint, the suite in shards, the Swift job |
+| [../.github/workflows/repokit.yml](../.github/workflows/repokit.yml) | The PR checks: PR shape, owners, secret scan |
+| [../kit.toml](../kit.toml) | The one config file: Repokit `[repo]` and agent kit `[dev]` settings |
+| [../scripts/check.sh](../scripts/check.sh) | The one local check before a push |
 | [../WORKFLOW.md](../WORKFLOW.md) | A pointer to the agent kit's lanes and gates |
