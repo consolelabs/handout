@@ -94,24 +94,35 @@ swift_tests() {
 
 # Parallel shards: the three CI shards of tests/ci/shards.txt at once, one process
 # each on its own SHARE_TEST_PORT_BASE so the servers they start never collide. Each
-# shard logs to its own file; a failing shard shows the tail of its log. Exit 1 when
-# any shard fails. bash 3.2 safe: no wait -n, no associative arrays.
+# shard logs to its own file and stamps its own elapsed seconds; a failing shard shows
+# its FAIL lines plus the tail of its log. Exit 1 when any shard fails.
+# bash 3.2 safe: no wait -n, no associative arrays.
 shard_names=(chain members-a members-b)
 shard_bases=(46100 46200 46300)
+run_one_shard() { # run_one_shard <name> <port-base> <log> <timefile>
+    local t0=$SECONDS rc
+    SHARE_TEST_PORT_BASE="$2" bash tests/ci/run-shard.sh "$1" >"$3" 2>&1
+    rc=$?
+    echo $((SECONDS - t0)) >"$4"
+    return "$rc"
+}
 run_shards() {
-    local dir i rc=0 failed=0 t0=$SECONDS
-    local pids=() starts=()
+    local dir i rc=0 failed=0 t0=$SECONDS elapsed shard_rc
+    local pids=()
     dir="$(mktemp -d)" || return 1
     for i in "${!shard_names[@]}"; do
-        starts[i]=$SECONDS
-        SHARE_TEST_PORT_BASE="${shard_bases[i]}" bash tests/ci/run-shard.sh "${shard_names[i]}" >"$dir/${shard_names[i]}.log" 2>&1 &
+        run_one_shard "${shard_names[i]}" "${shard_bases[i]}" "$dir/${shard_names[i]}.log" "$dir/${shard_names[i]}.time" &
         pids[i]=$!
     done
     for i in "${!shard_names[@]}"; do
-        if wait "${pids[i]}"; then
-            echo "  ok    shard ${shard_names[i]} (port base ${shard_bases[i]}, $((SECONDS - starts[i]))s)"
+        if wait "${pids[i]}"; then shard_rc=0; else shard_rc=1; fi
+        elapsed="-"
+        [ -f "$dir/${shard_names[i]}.time" ] && read -r elapsed <"$dir/${shard_names[i]}.time"
+        if [ "$shard_rc" -eq 0 ]; then
+            echo "  ok    shard ${shard_names[i]} (port base ${shard_bases[i]}, ${elapsed}s)"
         else
-            echo "  FAIL  shard ${shard_names[i]} (port base ${shard_bases[i]}, $((SECONDS - starts[i]))s): last 40 log lines"
+            echo "  FAIL  shard ${shard_names[i]} (port base ${shard_bases[i]}, ${elapsed}s)"
+            grep -n "  FAIL" "$dir/${shard_names[i]}.log"
             tail -n 40 "$dir/${shard_names[i]}.log"
             failed=$((failed + 1))
             rc=1
