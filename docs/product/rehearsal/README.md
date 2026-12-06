@@ -26,12 +26,12 @@ The app screens run through the app's test hooks in a VM (`mac/Tests/fixtures/po
 
 ## Filed, not fixed
 
-Each is a ready command. Run it to open the issue.
+Each finding became a GitHub issue labeled `ready`, in the Task form (Goal, Done when, Scope, Notes):
 
-```bash
-gh issue create -R consolelabs/handout --title "Handout Bar popover has no way to see a link's visitors" --body $'Goal\nA person can check how many times a link was opened from the Handout Bar popover, as they could from the classic menu.\n\nDone when\nThe row menu or Quick Look shows the result of `handout hits <id>` for an own machine link, and a swift row covers it.\n\nScope\nmac/ only. The classic menu (`LegacyMenu`) is the only caller of `ProfileArgs.hits` today and is due to go after one release; member `hits` stays out (SPEC-009 DEC-5).\n\nNotes\nFound in product rehearsal round 1, walk 3 (docs/product/rehearsal/03-bar-daily-use.md).'
-gh issue create -R consolelabs/handout --title "handout add does not print when the link expires" --body $'Goal\n`handout add` prints the expiry date beside the link, so the person handing it to a client knows when it dies without running `ls`.\n\nDone when\n`bash tests/share.sh` has a row that `add` output carries `expires <date>` (or `never`) on stderr or a second line, and the link stays the first line of stdout.\n\nScope\nbin/handout cmd_add and cmd_add_r2 output; README and skill text that show add output.\n\nNotes\nThe default is 30 days. Found in product rehearsal round 1, walk 1 (docs/product/rehearsal/01-agent-report.md). Keep the first stdout line a bare link: the Handout Bar and agents read it.'
-gh issue create -R consolelabs/handout --title "handout add <port> publishes a link to a port nothing listens on" --body $'Goal\nAdding a live share for a port with no listener warns before publishing, instead of handing out a dead link.\n\nDone when\nA suite row shows `handout add <free port>` prints a warning naming the port while nothing listens, still publishes (a dev server may start later), and a row shows no warning when a listener exists.\n\nScope\nbin/handout cmd_add, live branch only.\n\nNotes\nFound in product rehearsal round 1, walk 1, step 13.'
-gh issue create -R consolelabs/handout --title "handout join ends on the internal member id and names no next step" --body $'Goal\nThe last line of `handout join` names the member and the tenant host and says what to run next.\n\nDone when\nA suite row shows join output carrying the member name, the host, and `handout add <file>`; docs/setup.md 4i shows the same output.\n\nScope\nbin/handout cmd_join output; docs/setup.md 4i; the members sections of tests/members.sh that grep `joined as`.\n\nNotes\nToday: `joined as m-ana-<8 hex>`. Found in product rehearsal round 1, walk 2, step 7.'
-gh issue create -R consolelabs/handout --title "handout hits counts the owner's own requests" --body $'Goal\nThe owner can tell client opens from their own previews in `handout hits`.\n\nDone when\n`hits` leaves out requests from the machine itself, or takes `--others`, and a suite row covers it.\n\nScope\nbin/handout cmd_hits, tunnel profiles only; the R2 backend counts in Analytics Engine and is out of scope.\n\nNotes\nFound in product rehearsal round 1, walk 1, step 7: three client opens and one self check read as 4 hits, 3 visitors.'
-```
+| Issue | Finding | From walk |
+|---|---|---|
+| [#92](https://github.com/consolelabs/handout/issues/92) | Handout Bar popover has no way to see a link's visitors | 3 |
+| [#93](https://github.com/consolelabs/handout/issues/93) | `handout add` does not print when the link expires | 1 |
+| [#94](https://github.com/consolelabs/handout/issues/94) | `handout add <port>` publishes a link to a port nothing listens on | 1 |
+| [#95](https://github.com/consolelabs/handout/issues/95) | `handout join` ends on the internal member id and names no next step | 2 |
+| [#96](https://github.com/consolelabs/handout/issues/96) | `handout hits` counts the owner's own requests | 1 |

@@ -13,7 +13,7 @@ Docs are grouped by who reads them. Decisions, specs, proofs and notes are recor
 | [brand/](brand/) | Anyone who draws the mark | The mark as SVG and PNG, and its contact sheet |
 | [design/](design/) | Anyone who changes Handout Bar | The menu bar app design pages and the multi-member UML sheets |
 | [decisions/](decisions/), [specs/](specs/), [implementation-notes/](implementation-notes/), [verification/](verification/), [retro/](retro/), [research/](research/), [briefs/](briefs/) | Anyone tracing a change | Dated records. They keep the name `share`, the product name when they were written. the agent kit's tools look for these exact folders |
-| [how-it-works.md](how-it-works.md), [setup.md](setup.md), [SYSTEM-DESIGN.md](SYSTEM-DESIGN.md), [QUALITY.md](QUALITY.md) | Everyone | The model, the admin guide, the UML design and the measurable qualities, at the top because tests and specs cite them |
+| [how-it-works.md](how-it-works.md), [setup.md](setup.md), [SYSTEM-DESIGN.md](SYSTEM-DESIGN.md), [QUALITY.md](QUALITY.md), [FEATURES.md](FEATURES.md) | Everyone | The model, the admin guide, the UML design, the measurable qualities and the feature registry, at the top because tests and specs cite them |
 
 A new doc goes in `team/` if it tells people how to work, and in `product/` if it says what the product is or does. The rule is in [AGENTS.md](../AGENTS.md), section "Docs layout".
 
@@ -32,6 +32,8 @@ A new doc goes in `team/` if it tells people how to work, and in `product/` if i
 | [../AGENTS.md](../AGENTS.md) | The repo section "This repo: team rules for agents": commands, work queue, what a PR carries, proof, one-way doors, merge, docs layout |
 | [team/OWNERS.md](team/OWNERS.md) | Who owns each script, workflow and job: the rule, and one table row per file |
 
+`team/TEAM-WORKFLOW.md` (the workflow rules behind the agent-rules section) and `scripts/check-features-sync.sh` (the FEATURES.md sync check) arrive with the Phase 1A harness; the integration step verifies both links once it lands.
+
 ## Team: build, test and ship
 
 | Doc | What it covers |
@@ -45,6 +47,9 @@ A new doc goes in `team/` if it tells people how to work, and in `product/` if i
 | Doc | What it covers |
 |---|---|
 | [product/DIRECTION.md](product/DIRECTION.md) | Positioning, the free core, candidate paid layers, now, next and not now, and the open decisions for the owner |
+| [FEATURES.md](FEATURES.md) | The feature registry: one row per capability with its code entrypoints, test proofs and user doc |
+| [product/ROADMAP.md](product/ROADMAP.md) | Engineering milestones: shipped releases through v0.10.0, the current phase, upcoming waves and the open product decisions |
+| [product/USER-JOURNEY.md](product/USER-JOURNEY.md) | End-to-end journeys: solo creator, team owner, invited member and Handout Bar daily use |
 | [product/rehearsal/](product/rehearsal/) | Product rehearsal walks: a journey run step by step on a dry account, what was seen, and what was fixed or filed. [walk.sh](product/rehearsal/walk.sh) replays the CLI legs |
 | [setup.md](setup.md) | The admin guide: API token setup (no browser), the login service, profiles, private links, the R2 backend and teammate onboarding, a tenant's R2 and alias fold, members, moving machines, teardown, troubleshooting |
 | [how-it-works.md](how-it-works.md) | Architecture, config keys, the lifecycle of a share, the security model, the R2 data model and Worker, members, the state JSON, testing, releasing |

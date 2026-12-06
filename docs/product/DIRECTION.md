@@ -48,8 +48,8 @@ Each row starts from something that exists or is specced, so a layer is a produc
 
 | Layer | Grounded in | What a paid version adds | Open |
 |---|---|---|---|
-| Links that stay up | The R2 backend: a private bucket and a Worker serve snapshots while every machine is off (ADR-0007, `docs/setup.md` 4f) | We run the bucket, the Worker and the domain wiring, so a user does not need a Cloudflare account to get links that stay up | Hosted or self-hosted; price: undecided |
-| Team on one hostname | Tenants and members: one hostname, one shared list, members' links served from their own machines, with R2 for links that stay up (ADR-0007, ADR-0008, ADR-0009) | Seats, invites and member lifecycle managed for a team, with one bill | Per seat is the candidate; price: undecided |
+| Links that stay up | The R2 backend: a private bucket and a Worker serve snapshots while every machine is off, shipped in v0.8.0 (ADR-0007, `docs/setup.md` 4f) | We run the bucket, the Worker and the domain wiring, so a user does not need a Cloudflare account to get links that stay up | Hosted or self-hosted; price: undecided |
+| Team on one hostname | Tenants and members, shipped in v0.10.0: one hostname, one shared list, members' links served from their own machines, with R2 for links that stay up (ADR-0007, ADR-0008, ADR-0009) | Seats, invites and member lifecycle managed for a team, with one bill | Per seat is the candidate; price: undecided |
 | Private links at scale | Per-link Cloudflare Access login by email, domain or group (ADR-0006) | Rule groups and access lists managed in Handout, an audit of who opened what | Needs Zero Trust on the user's account today; price: undecided |
 | Visitor analytics | `handout hits` counts requests and unique IPs; the Worker already writes one Analytics Engine point per answer under 400 (`docs/how-it-works.md`) | A view over time per link and per folder, exports, a weekly digest | Retention and privacy terms; price: undecided |
 | Handout Bar | The menu bar app: state, share list, drop to publish, a members tab (ADR-0003, ADR-0009) | A one-time purchase for the Mac app | One-time purchase is the candidate; price: undecided |
@@ -62,9 +62,9 @@ Proposed by this page. The owner confirms.
 
 ### Now
 
-- Finish the rebrand: the CLI, the docs and the `share` alias for existing installs are on the rename branch. The Homebrew formula and cask are merged in the tap, and a release ships them together (`docs/team/release.md`).
-- Cut the first release since v0.9.0. The members verbs, the state groundwork and the media folder page are on `main` and in no release.
-- Answer the open decisions below that block a public launch: licence, and the domain and trademark check for the name.
+- The rebrand shipped in v0.10.0: the formula `handout` and cask `handout-bar` are in the tap, and existing `share` installs move over on `brew update` (`docs/team/release.md`). The members verbs, the state groundwork and the media folder page are released.
+- Cut the next release. The landing page (`site/`), the rehearsal round 1 fixes and the new docs set (`docs/FEATURES.md`, `docs/product/ROADMAP.md`, `docs/product/USER-JOURNEY.md`) are on `main` and in no release; the five filed round 1 findings are issues #92 to #96.
+- Answer the open decisions below that block a public launch: licence, hosted or self-hosted, and the domain and trademark check for the name.
 
 ### Next
 
