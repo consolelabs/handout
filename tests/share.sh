@@ -327,7 +327,7 @@ hl_cf() { # hl_cf [VAR=value...] -- <verb...>: handout with the stand-in as its 
   ( hl_env=("${e[@]}"); hl "$@" )
 }
 hl_expire() { awk -F'\t' -v OFS='\t' -v h="host=$1" '$6 ~ h {$5 = 1} {print}' "$HL/root/index.tsv" >"$HL/i" && mv "$HL/i" "$HL/root/index.tsv"; }
-hl_wait() { tr '\n' ' ' <"$HL/root/host-pending" 2>/dev/null; }
+hl_wait() { cat "$HL/root/host-pending" 2>/dev/null | tr '\n' ' '; }
 { echo '-----BEGIN ARGO TUNNEL TOKEN-----'; printf '{"zoneID":"z1","accountID":"a1","apiToken":"%s"}' stand-in | base64; echo '-----END ARGO TUNNEL TOKEN-----'; } >"$HL/config/cert.pem"
 hl_dry add "$HL/one.txt" --host old.example.test >/dev/null 2>&1; hl_old="$(hl_id old.example.test)"
 check "the link serves before its expiry" "200" "$(hl_get old.example.test /one.txt 200)"
@@ -831,12 +831,13 @@ awk -F'\t' -v OFS='\t' -v id="$die_id" '$1 == id {$5 = 1} {print}' "$SHARE_ROOT/
 # both shells: bash 5.3 and 3.2 differ on EXIT traps in pipeline subshells
 for b in bash /bin/bash; do
   out=$(SHARE_HOST_DRY=1 "$b" "$SH" prune 2>&1 1>/dev/null)
-  check "prune dies on the expired host row ($b)" "1" "$(grep -c 'tunnel ingress was edited outside handout' <<<"$out")"
+  check "prune names the edited ingress for the expired host row, or for its waiting name ($b)" "1" "$(grep -c 'tunnel ingress was edited outside handout' <<<"$out")"
   check "a die inside prune's pipeline leaves no lock ($b)" "0" "$(lock_count)"
 done
+check "the expired row is gone and its name waits" "0|die.example.test" "$(grep -c 'die.example.test' "$SHARE_ROOT/index.tsv")|$(cat "$SHARE_ROOT/host-pending" 2>/dev/null)"
 rm -f "$SHARE_ROOT/host-fixture.json"
-SHARE_HOST_DRY=1 bash "$SH" rm "$die_id" >/dev/null 2>&1
-check "the died share removes once ingress is sane" "0" "$(grep -c 'die.example.test' "$SHARE_ROOT/index.tsv")"
+SHARE_HOST_DRY=1 bash "$SH" prune >/dev/null 2>&1
+check "the waiting name is cleared once ingress is sane" "0" "$([[ -e $SHARE_ROOT/host-pending ]] && echo 1 || echo 0)"
 
 mkdir "$SHARE_ROOT/.lock-host"
 out=$(SHARE_HOST_DRY=1 SHARE_HOST_LOCK_TIMEOUT=1 bash "$SH" add "$WORK/dist" --host locked.example.test 2>&1 1>/dev/null); rc=$?
@@ -4274,8 +4275,10 @@ GW="$WORK/gw"; mkdir -p "$GW/cfbin" "$GW/sec" "$GW/trashed"
 gw_this="${h%%.*}"
 GW_BASE=84ebd9a   # the commit the groundwork landed on: CD-01 and CF-02 run its own bin/share beside this one
 GW_OLD="$GW/share-base"
+if sec_match "state groundwork: G1"; then   # only the groundwork group reads it, so any other filtered run also works in a shallow clone
 git -C "$(cd "$(dirname "$SH")/.." && pwd)" show "$GW_BASE:bin/share" >"$GW_OLD" 2>/dev/null; chmod +x "$GW_OLD"
 check "groundwork: git show fetched the base commit's bin/share (the HEAD captures)" "1" "$([[ -s $GW_OLD ]] && ! grep -q die_code "$GW_OLD" && echo 1 || echo 0)"
+fi
 gw_wait_step() { # gw_wait_step <root> <verb> <n>: the pid of a run held at step n by SHARE_OP_PAUSE (20 s cap)
   local f _ pid
   for _ in $(seq 1 100); do

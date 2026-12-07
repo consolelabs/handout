@@ -231,6 +231,7 @@ pub="$root/pub"            # served tree; nothing else is reachable from the tun
 index="$root/index.tsv"    # id, name, source, added date, expiry epoch (0 = never)
 r2own="$root/r2-own"       # r2: <id>\t<prefix>\t<source> for shares this install added; refresh trusts only this file
 pidfile="$root/serve.pid"
+host_pending="$root/host-pending"   # one fqdn a line: a --host name whose row is gone and whose DNS record or tunnel rule may not be
 pending="$root/access-pending"   # every Access app not, or no longer, backed by a finished row: id, app or -:<nonce>, owner pid, owner start, created
 host_name="${SHARE_HOSTNAME:-$(cfg hostname || true)}"
 backend="${SHARE_BACKEND:-$(cfg backend || true)}"   # "r2" serves from Cloudflare; empty or anything else is the tunnel backend
@@ -417,7 +418,7 @@ release_locks() { # the EXIT trap: every held lock, a stage still outside pub, a
   local n f; for n in $held_locks; do lock_release "$n"; done
   [[ -n $stage_out && -d $stage_out ]] && rm -rf "$stage_out"
   stage_out=""
-  if [[ -n $held_fqdn ]]; then f="$held_fqdn"; held_fqdn=""; host_rm "$f" || true; fi
+  if [[ -n $held_fqdn ]]; then f="$held_fqdn"; held_fqdn=""; host_drop "$f"; fi
   if [[ -n $held_access_id ]]; then echo "handout: nothing was published; the Access app of $held_access_id waits in access-pending, the next $me add --access or $me prune with a token removes it" >&2; held_access_id=""; fi
   [[ -n ${r2_snap_file:-} ]] && rm -f "$r2_snap_file"
   [[ -n ${import_spool:-} ]] && rm -f "$import_spool"
@@ -914,6 +915,9 @@ cmd_add() {
   fi
   if [[ -n $host_fqdn ]]; then
     host_check "$host_fqdn"
+    mk_root; lock_take "add-host-$host_fqdn" 1   # held until the row is in: two adds of one name never both pass the next line
+    local holder; holder="$(host_holder "$host_fqdn")"
+    [[ -z $holder ]] || die "$host_fqdn already belongs to link $holder; pick another name, or free it first: $me rm $holder; nothing was published"
     opts="${opts:+$opts }host=$host_fqdn"
   fi
   if [[ $r2on == 1 ]]; then r2_token_check; fi   # R2 on: a local link needs its pointer, so no token means nothing is written
@@ -950,7 +954,7 @@ cmd_add() {
   op_step 5
   if [[ -n $access ]] && ! access_gate "$id" "$access_aud" "$host_fqdn"; then
     local left=""
-    [[ -n $host_fqdn ]] && { held_fqdn=""; host_rm "$host_fqdn"; }
+    [[ -n $host_fqdn ]] && { held_fqdn=""; lock_release "add-host-$host_fqdn"; host_drop "$host_fqdn"; }
     if access_delete "$access_app" "$id"; then lock_take index; pending_drop "$id" "$access_app"; lock_release index; held_access_id=""
     else left="; the app stays in access-pending for the next '$me prune' with the token"; fi
     op_done   # the add undid what it made: nothing is left for a prune to finish
@@ -964,11 +968,15 @@ cmd_add() {
     [[ $kind == snapshot ]] && stage_publish "$id"
   fi
   printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$name" "$src" "$(date +%F)" "$exp" "$opts" >>"$index"
-  write_caddyfile
+  if ! write_caddyfile check; then   # the row goes back out; the copy is unlisted, and the next prune rolls it back
+    index_drop "$id"; lock_release index
+    die "Caddy refuses the new config (see above); nothing was published and the other links keep serving; a bad row in $index is the likely cause"
+  fi
   caddy_reload || true   # the row stays: the next reload or serve restart renders it
   [[ -n $access ]] && pending_drop "$id" "$access_app"
   held_fqdn="" held_access_id=""
   lock_release index   # before cmd_start: serve's startup render takes the lock itself
+  [[ -z $host_fqdn ]] || lock_release "add-host-$host_fqdn"
   [[ $r2on == 0 ]] || lock_release "add-$id"
   op_done   # the row is in: nothing for a prune to finish
   share_url "$id" "$name" "$opts"
@@ -1059,10 +1067,14 @@ cmd_refresh() {
   echo "refreshed $1 from $src"
 }
 
+index_drop() { # index_drop <id>: its row out of the index; the caller holds the index lock
+  local tmp; tmp="$(mktemp "$root/.index.XXXXXX")"
+  awk -F'\t' -v id="$1" '$1 != id' "$index" >"$tmp" && mv -f "$tmp" "$index"
+}
 cmd_rm() { # cmd_rm <id> [prune]: prune passes through with no credential, so expiry is never blocked (DEC-016)
   [[ $backend != r2 ]] || { cmd_rm_r2 "$@"; return; }
   if [[ $r2on == 1 && -z "$(row "${1:-}")" ]]; then cmd_rm_r2 "$@"; return; fi   # an origin with R2 on: an id with no local row is a cloud link
-  local r opts fqdn="" app="" tmp reloaded=1
+  local r opts fqdn="" app="" reloaded=1
   r="$(row "${1:-}")"; [[ -n $r ]] || die "no share with id '${1:-}'"
   opts="$(awk -F'\t' '{print $6}' <<<"$r")"
   fqdn="$(opt_val host "$opts" || true)"
@@ -1079,16 +1091,19 @@ cmd_rm() { # cmd_rm <id> [prune]: prune passes through with no credential, so ex
     fi
     lock_take index; pending_has_id "$1" || pending_add "$1" "$app" "" "${api_token:+$$}"; lock_release index
   fi
-  [[ -n $fqdn ]] && host_rm "$fqdn"
+  [[ -z $fqdn || -z "$(host_holder "$fqdn" "$1")" ]] || fqdn=""   # an older handout let two rows take one name: the other row keeps its DNS record and rule
+  # rm stops here when Cloudflare refuses. prune unpublishes first: an expired link never stays up because a DNS record could not be deleted
+  [[ -z $fqdn || ${2:-} == prune ]] || host_rm "$fqdn"
   lock_take index
+  [[ -z $fqdn || ${2:-} != prune ]] || host_pending_add "$fqdn"   # before the row goes, so a kill from here on forgets nothing
   # the copy goes first: a killed rm leaves a row with nothing served, never content with no row
   [[ -d $pub/$1 ]] && to_trash "$pub/$1"
-  tmp="$(mktemp "$root/.index.XXXXXX")"
-  awk -F'\t' -v id="$1" '$1 != id' "$index" >"$tmp" && mv -f "$tmp" "$index"
+  index_drop "$1"
   write_caddyfile
   caddy_reload || reloaded=0
   lock_release index
   echo "unpublished $1"
+  [[ -z $fqdn || ${2:-} != prune ]] || host_drop "$fqdn"
   if [[ ${2:-} == prune ]]; then r2_pointer_drop "$1" "${prune_mode:-soft}"; else r2_pointer_drop "$1" soft; fi
   [[ -n $app ]] || return 0
   if [[ $reloaded == 0 ]] && has_opt live "$opts"; then   # the running Caddy still proxies /<id>/*: the app is the only gate left
@@ -1131,6 +1146,7 @@ cmd_prune() { # cmd_prune [quiet|listing|--loop]: unpublish every share past its
   if [[ -n $api_token && -s $pending && -n $host_name ]]; then
     access_account soft && access_sweep
   fi
+  [[ -n ${1:-} ]] || host_sweep
   [[ -n ${1:-} ]] || add_sweep   # the prune verb and serve's hourly loop: a dead add is finished or rolled back
   [[ -s $index ]] || { [[ -n ${1:-} ]] || access_ls_check; return 0; }   # no rows: the check clears an older gone-gate list
   local now ids id
@@ -1575,10 +1591,12 @@ cmd_migrate() {
 
 # --- serving ---
 
-write_caddyfile() { # rendered from index.tsv; no-store: Cloudflare must not cache past rm or stop
+write_caddyfile() { # write_caddyfile [check]: rendered from index.tsv; no-store: Cloudflare must not cache past rm or stop
+  # check (add): returns 1 and keeps the file on disk when Caddy refuses the new one. rm, prune and a revoke never check:
+  # for them an old file would bring a dropped link back at the next start
   # only listed rows are served: an unexpired, unrevoked snapshot row gets a handle on /<id> and /<id>/*; every other path answers 404.
   # A revoked row renders nothing; live and --host rows keep today's rule (served until prune drops them)
-  local id name src date exp opts fqdn sroot tmp main_site="http://:$port" now
+  local id name src date exp opts fqdn sroot tmp main_site="http://:$port" now err seen=" "
   now="$(date +%s)"
   # named mode: the main site answers its own hostname (and loopback, for local probes) and nothing else;
   # a --host fqdn routed here before its own block exists, or any foreign Host, gets the 404 catch-all
@@ -1638,6 +1656,8 @@ EOF
         has_opt revoked "$opts" && continue
         fqdn="$(opt_val host "$opts" || true)"
         [[ -n $fqdn ]] || continue
+        [[ $seen != *" $fqdn "* ]] || continue   # one block per address, or Caddy refuses the whole file; the first row keeps the name
+        seen="$seen$fqdn "
         cat <<EOF
 http://$fqdn:$port {
 	bind 127.0.0.1
@@ -1664,6 +1684,10 @@ EOF
     fi
     [[ $main_site == "http://:$port" ]] || printf 'http://:%s {\n\tbind 127.0.0.1\n\theader X-Share-Served "caddy"\n\trespond 404\n}\n' "$port"
   } >"$tmp"
+  if [[ ${1:-} == check ]] && command -v caddy >/dev/null && ! err="$(caddy validate --config "$tmp" --adapter caddyfile 2>&1)"; then
+    rm -f "$tmp"; tail -1 <<<"$err" >&2
+    return 1
+  fi
   mv -f "$tmp" "$root/Caddyfile"
 }
 
@@ -2301,9 +2325,11 @@ write_config() { # write_config <tunnel_id> <tunnel_name>: the tunnel keys; toke
 
 # --- own hostnames: one CNAME + one ingress rule per --host share ---
 #
-# Create order is ingress, DNS, then the index row; delete order is DNS,
-# ingress, then the row. SHARE_HOST_DRY=1 skips every Cloudflare call and
-# records the intended calls, one per line, in $root/host-calls.log.
+# Create order is ingress, DNS, then the index row; rm deletes DNS, ingress,
+# then the row. prune drops the row first, and a name whose DNS record or rule
+# could not go waits in $host_pending for a later prune. SHARE_HOST_DRY=1
+# skips every Cloudflare call and records the intended calls, one per line,
+# in $root/host-calls.log.
 
 host_zone() { # the zone every --host name lives under; learned once, kept in config
   [[ -n $zone_name ]] && return 0
@@ -2314,6 +2340,39 @@ host_zone() { # the zone every --host name lives under; learned once, kept in co
     [[ -n $zone_name ]] || die "cannot find the DNS zone of $host_name; is the domain on Cloudflare?"
     mkdir -p "$config_dir"; grep -q '^zone=' "$config" 2>/dev/null || echo "zone=$zone_name" >>"$config"
   fi
+}
+
+host_holder() { # host_holder <fqdn> [<id>]: the id of the first row with that host=, the given id left out; nothing when the name is free
+  rows | awk -F'\t' -v h="host=$1" -v not="${2:-}" '$1 != not && !f && index(" " $6 " ", " " h " ") {print $1; f = 1}'
+}
+host_pending_add() { # under the index lock, like host_pending_del
+  grep -qxF -- "$1" "$host_pending" 2>/dev/null || echo "$1" >>"$host_pending"
+}
+host_pending_del() {
+  [[ -f $host_pending ]] || return 0
+  local tmp; tmp="$(mktemp "$root/.pending.XXXXXX")"
+  grep -vxF -- "$1" "$host_pending" >"$tmp" || true
+  if [[ -s $tmp ]]; then mv -f "$tmp" "$host_pending"; else rm -f "$tmp" "$host_pending"; fi
+}
+hold_nothing() { held_locks="" held_fqdn="" held_access_id="" stage_out="" r2_snap_file="" import_spool="" r2_held_prefix="" lease_held=0; }   # for a subshell: what release_locks reads
+host_drop() { # host_drop <fqdn>: the CNAME and rule of a name no row holds any more; never dies: what Cloudflare refuses waits in $host_pending. The caller holds no lock
+  # a subshell, because host_rm dies; it starts with nothing held, or its own EXIT trap would release and undo what this process still holds
+  if ( hold_nothing
+       lock_take index; host_pending_add "$1"; lock_release index
+       lock_take "add-host-$1"   # an add of the same name finishes first; its row then owns the record and the rule
+       if [[ -z "$(host_holder "$1")" ]]; then host_rm "$1" || exit 1; fi
+       lock_take index; host_pending_del "$1"; lock_release index
+       lock_release "add-host-$1" ); then return 0; fi
+  echo "handout: $1 is unpublished, but its DNS record and tunnel rule stay for now; clear them with CLOUDFLARE_API_TOKEN (DNS Edit) set: $me prune" >&2
+}
+host_sweep() { # the prune verb: every waiting name again. serve's hourly loop tries only with CLOUDFLARE_API_TOKEN: a login cert cannot delete DNS records
+  [[ -s $host_pending ]] || return 0
+  [[ ${SHARE_API_TOKEN_OFF:-} != 1 || -n ${CLOUDFLARE_API_TOKEN:-} ]] || return 0
+  local f names; names="$(cat "$host_pending")"
+  for f in $names; do
+    hostname_ok "$f" && [[ $f != "$host_name" ]] || continue   # a hand-edited line is never acted on
+    host_drop "$f"
+  done
 }
 
 host_check() { # host_check <fqdn>: credential and name are settled before any write
@@ -2394,7 +2453,7 @@ host_add() { # host_add <fqdn>: collision guard, ingress rule, then the CNAME
   cfg_json="$(ingress_get)"
   ingress_check "$cfg_json"
   new="$(jq -c --arg h "$fqdn" --arg s "http://127.0.0.1:$port" \
-    '.config.ingress |= (.[:-1] + [{hostname:$h, service:$s, originRequest:{httpHostHeader:$h}}] + [.[-1]])' <<<"$cfg_json")"
+    '.config.ingress |= ((.[:-1] | map(select(.hostname != $h))) + [{hostname:$h, service:$s, originRequest:{httpHostHeader:$h}}] + [.[-1]])' <<<"$cfg_json")"
   ingress_put "$new" "+1"
   if [[ ${SHARE_HOST_DRY:-0} == 1 ]]; then
     echo "POST CNAME" >>"$root/host-calls.log"
@@ -2412,7 +2471,7 @@ host_add() { # host_add <fqdn>: collision guard, ingress rule, then the CNAME
   host_unlock
 }
 
-host_rm() { # host_rm <fqdn>: delete the CNAME, then the ingress rule; missing counts as done
+host_rm() { # host_rm <fqdn>: delete the CNAME, then the ingress rule; missing counts as done; 1 with no credential
   local fqdn="$1" cfg_json rec="" rid="" out
   [[ $fqdn != "$host_name" ]] || die "$fqdn is the main hostname; host_rm never touches it"
   host_lock
@@ -2421,11 +2480,11 @@ host_rm() { # host_rm <fqdn>: delete the CNAME, then the ingress rule; missing c
   else
     if [[ -z ${CLOUDFLARE_API_TOKEN:-} && ! -f $cert ]]; then
       echo "handout: no Cloudflare credential; DNS and ingress for $fqdn stay behind" >&2
-      host_unlock; return 0
+      host_unlock; return 1
     fi
     host_zone
     host_auth
-    rec="$(cf GET "/zones/$zone_id/dns_records?name=$fqdn")"
+    rec="$(cf GET "/zones/$zone_id/dns_records?name=$fqdn")" || exit 1   # spelled out: under prune's || true set -e is off, and no answer is not "no record"
     # only a record pointing at this tunnel is ours to delete, as host_add checks before it creates one
     rid="$(jq -r --arg t "$tun_id.cfargotunnel.com" 'first(.result[] | select(.content == $t) | .id) // empty' <<<"$rec")"
     if [[ -z $rid ]] && jq -e '.result | length > 0' <<<"$rec" >/dev/null; then
@@ -6345,6 +6404,7 @@ cmd_teardown() {
         [[ -n $hfqdn ]] && host_rm "$hfqdn" && echo "dns:     deleted $hfqdn"
       done < <(rows)
     fi
+    host_sweep
   elif [[ -f $cert ]]; then
     op_step 4
     cf_token="$(cert_field apiToken)"; account="$(cf_token_account)"
@@ -7808,8 +7868,20 @@ cmd_member_renew() { # the token's expires_on moved in place (PUT, same id, same
 }
 
 # --- leave and the member's own status (TASK-2e): removal is shown only from a record read as removed; a 401 is a key problem (DEC-79) ---
+leave_root() { # this profile's own entries of the root, as one Trash item named like the root. profiles/ stays: the default root holds every other
+  # profile's root there. ops/ stays: the journal closes last. With no trash command trash/ stays: to_trash moves the item into it
+  [[ -d $root ]] || return 0
+  local e b item
+  b="$(mktemp -d "$root/.left.XXXXXX")"; item="$b/$(basename "$root")"; mkdir "$item"
+  for e in "$root"/* "$root"/.[!.]* "$root"/..?*; do
+    [[ -e $e || -L $e ]] || continue
+    case ${e##*/} in "${b##*/}"|profiles|ops) continue ;; trash) command -v trash >/dev/null || continue ;; esac
+    mv "$e" "$item/"
+  done
+  to_trash "$item"; rmdir "$b"
+}
 op_steps_leave() { printf '%s\n' "1 service" "2 links" "3 record" "4 local"; }
-cmd_leave() { # cmd_leave [--local]: the service stopped, own pointers deleted, the record left, then the keys, the config and the profile root with every row's bytes
+cmd_leave() { # cmd_leave [--local]: the service stopped, own pointers deleted, the record left, then the keys, the profile's own files with every row's bytes, and the config
   local lonly=0 a id mid st rc
   for a in "$@"; do case $a in --local) lonly=1 ;; *) die "usage: handout [--profile <name>] leave [--local]" ;; esac; done
   [[ $role == member ]] || die "handout leave runs on a member machine; this profile is ${role}; nothing was changed"
@@ -7851,12 +7923,13 @@ cmd_leave() { # cmd_leave [--local]: the service stopped, own pointers deleted, 
       *) die "reading u/$mid.json answered HTTP $cf_code; rerun: $me leave, or $me leave --local" ;;
     esac
   fi
-  # step 4: the keys, the config and the profile root (rows, pub/, logs) to the Trash
+  # step 4: the keys, then the profile's own files (rows, pub/, logs) and the config to the Trash
   op_step 4
   token_forget; api_token_forget
-  op_done
-  [[ ! -d $root ]] || to_trash "$root"
+  leave_root
   [[ ! -f $config ]] || to_trash "$config"
+  op_done   # after every move that can fail: until then a rerun finds step 4 and needs no key
+  rm -rf "$root/ops"; rmdir "$root" 2>/dev/null || true   # the root stays when profiles/ or trash/ is in it
   rm -f "$health"; [[ -z $profile ]] || rmdir "$config_dir" 2>/dev/null || true
   if [[ $lonly == 1 ]]; then echo "left:       $host_name ($mid) here, with no bucket call; this profile's links, keys and config are gone; the admin finishes with handout member rm $(sed 's/^m-//; s/-[0-9a-f]\{8\}$//' <<<"$mid")"
   else echo "left:       $host_name ($mid); this machine's links, keys and config are gone; its cloud links stay until they expire"; fi
