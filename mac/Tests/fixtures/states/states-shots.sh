@@ -55,8 +55,7 @@ shoot() { # shoot <scene> <light|dark>
   SHARE_BIN="$FIX/bin/share" SHARE_FAKE_DIR="$RUN" SHARE_FAKE_DELAY=0 \
     "$APP/Contents/MacOS/HandoutBar" "${args[@]}" >"$RUN/app-$scene-$mode.log" 2>&1 &
   APP_PID=$!
-  local i
-  for i in $(seq 1 80); do kill -0 "$APP_PID" 2>/dev/null || break; sleep 0.5; done
+  for _ in $(seq 1 80); do kill -0 "$APP_PID" 2>/dev/null || break; sleep 0.5; done
   kill "$APP_PID" 2>/dev/null || true
   wait "$APP_PID" 2>/dev/null || true
   APP_PID=""

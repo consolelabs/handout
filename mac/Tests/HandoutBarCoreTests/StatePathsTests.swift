@@ -39,7 +39,7 @@ final class StatePathsTests: XCTestCase {
     }
 
     func testAnAbsoluteRootOutsideHomeIsUsedAsIs() {
-        XCTAssertEqual(ProfileRoot.resolve(profile: "default", stateRoot: "/Volumes/data/links", home: "/Users/h"), "/Volumes/data/links")
+        XCTAssertEqual(ProfileRoot.resolve(profile: "default", stateRoot: "/srv/data/links", home: "/Users/h"), "/srv/data/links")
     }
 
     func testWithoutPathsTheShareEraLayoutHolds() {
