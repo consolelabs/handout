@@ -1485,12 +1485,16 @@ check "LG-01: status keeps serving" "1" "$(lg_env status 2>/dev/null | grep -c '
 check "LG-01: state, ls and status wrote nothing under either tree" "$lg_before" "$(lg_files)"
 check "LG-01: the old label resolves for status/stop" "foundation.d.share" "$(pn "$LH" | cut -d'|' -f4)"
 lg_env stop >/dev/null 2>&1
+check "LG-01: stop reaped the serve" "0" "$([[ -f $LH/share/serve.pid ]] && echo 1 || echo 0)"
 
 echo "--- LG-02: a new profile on the share-era install gets old paths and the old label ---"
 lg_env --profile team setup --quick --no-service >/dev/null 2>&1
 check "LG-02: team config under .config/share/profiles" "1" "$([[ -f $LH/.config/share/profiles/team/config ]] && echo 1 || echo 0)"
 check "LG-02: team root under share/profiles" "1" "$([[ -d $LH/share/profiles/team ]] && echo 1 || echo 0)"
 check "LG-02: team's label is the old era" "foundation.d.share.team" "$(pn "$LH" --profile team ls 2>/dev/null | cut -d'|' -f4)"
+# setup --quick starts a serve even with --no-service; nothing below stops team, so reap it here or it leaks into === process leaks ===
+lg_env --profile team stop >/dev/null 2>&1
+check "LG-02: the auto-started team serve is reaped" "0" "$([[ -f $LH/share/profiles/team/serve.pid ]] && echo 1 || echo 0)"
 
 echo "--- LG-03: a token store under share names writes share-* and drops handout-* ---"
 printf 'hostname=leg.example.test\ntunnel_id=tid-leg\ntunnel_name=share-leg-example-test\nhosts=%s\nport=%s\n' "${h%%.*}" $((base + 345)) >"$LH/.config/share/config"
@@ -1542,6 +1546,7 @@ check "MX-12: the hourly prune still ran under names_mixed and removed the expir
 check "MX-12: the live link still answers while its sibling pruned" "200" "$(wait_code 200 "http://127.0.0.1:$mx_port/a12001/one.md")"
 check "MX-12: ls under mixed also refuses" "1" "$(mx_env ls >/dev/null 2>&1; echo $?)"
 check "MX-12: a pinned-paths emergency stop bypasses the refusal" "0" "$(env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE HOME="$MXH" HANDOUT_CONFIG_DIR="$MXH/.config/share" HANDOUT_ROOT="$MXH/share" SHARE_TUNNEL=1 PATH="$QPATH" bash "$SH" stop >/dev/null 2>&1; echo $?)"
+check "MX-12: the pinned stop reaped the serve" "0" "$([[ -f $MXH/share/serve.pid ]] && echo 1 || echo 0)"
 check "MX-12: profiles --json emits the one error row, exit 0" "0 1" "$(mx_env profiles --json >/dev/null 2>&1; echo $?) $(mx_env profiles --json 2>/dev/null | jq '[.profiles[] | select(.error | test("two installs"))] | length' 2>/dev/null)"
 
 echo "--- KC: dual-era Keychain under a file-backed stub ---"

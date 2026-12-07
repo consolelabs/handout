@@ -6,7 +6,7 @@ Spec: docs/specs/SPEC-012-handout-state-rename.md, Wave R1a (Section 5)
 Issue: consolelabs/handout#72 (Refs, stays open until the live cutover)
 Notes: docs/implementation-notes/spec012-r1a-names-resolve.md
 
-Every check below ran on this machine in the branch worktree, every `HOME` a throwaway `mktemp -d` dir: nothing touched a real `~/share`, `~/.config/share`, LaunchAgent, or Keychain item. The new suite sections are `=== names: SPEC-012 R1a ... ===` in `tests/share.sh` (90 checks across TS, EN, FR, LG, MX, KC, HR-02).
+Every check below ran on this machine in the branch worktree, every `HOME` a throwaway `mktemp -d` dir: nothing touched a real `~/share`, `~/.config/share`, LaunchAgent, or Keychain item. The new suite sections are `=== names: SPEC-012 R1a ... ===` in `tests/share.sh` (93 checks across TS, EN, FR, LG, MX, KC, HR-02).
 
 ## Recorded run
 
@@ -19,14 +19,14 @@ Verdict: PASS (bash 3.2 parse, no shellcheck finding on either file)
 ```
 Command: SHARE_TEST_ONLY='names:' bash tests/share.sh
 Exit:    0
-Excerpt: 90 checks, PASS (filtered by SHARE_TEST_ONLY: 4 sections ran, the rest skipped)
+Excerpt: 93 checks, PASS (filtered by SHARE_TEST_ONLY: 4 sections ran, the rest skipped)
 Verdict: PASS (all SPEC-012 R1a checks under brew bash)
 ```
 
 ```
 Command: SHARE_TEST_ONLY='names:' /bin/bash tests/share.sh
 Exit:    0
-Excerpt: 90 checks, PASS (filtered by SHARE_TEST_ONLY: 4 sections ran, the rest skipped)
+Excerpt: 93 checks, PASS (filtered by SHARE_TEST_ONLY: 4 sections ran, the rest skipped)
 Verdict: PASS (all SPEC-012 R1a checks under macOS bash 3.2)
 ```
 
@@ -123,7 +123,7 @@ Verdict: RED, as expected
 Broke: sed -i "" "s/SHARE_PATH_UNKNOWN/SHARE_PATH_UNKN0WN/" bin/handout (changed: bin/handout). Restored with git checkout; the tree is clean and the test is green again (exit 0).
 ```
 
-The five controls cover the five invariants the wave lives on: the SHARE_ to HANDOUT_ env mapping, the fresh-install era default, the names_mixed refusal, the share-era Keychain fallback read, and the byte-identical embedded Worker. A sixth red/green pair is inside the suite itself: MX-12's "the hourly prune still ran under names_mixed and removed the expired link" went RED against the pre-fix binary (the expired row and its pub dir survived, `1 1`) and GREEN once cmd_serve exported the resolved config_dir/root to its children.
+The five controls cover the five invariants the wave lives on: the SHARE_ to HANDOUT_ env mapping, the fresh-install era default, the names_mixed refusal, the share-era Keychain fallback read, and the byte-identical embedded Worker. A sixth red/green pair is inside the suite itself: MX-12's "the hourly prune still ran under names_mixed and removed the expired link" went RED against the pre-fix binary (the expired row and its pub dir survived, `1 1`) and GREEN once cmd_serve exported the resolved config_dir/root to its children. A seventh is the CI process-leaks run itself: LG-02's `setup --quick --no-service` auto-starts a serve for the team profile that nothing stopped, which leaked serve, its prune loop and its Caddy into `=== process leaks ===` on the Linux shard (RED: `no suite serve still running` got 2, `no stray suite processes` got 1); the section now runs `stop` on the team profile and each names: serve check asserts the pidfile is gone (GREEN locally and in CI).
 
 ## Not attempted
 
