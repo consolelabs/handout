@@ -143,11 +143,24 @@ public enum LegacyMenu {
     }
 }
 
-/// Where a link's bytes live on this Mac: `pub/<id>` under the profile's root
-/// (`$HOME/share`, or `$HOME/share/profiles/<name>`), the layout of `bin/share`.
+/// A profile's root folder on this Mac. `state.paths.root` says where it is (`~/handout/...` after
+/// the rename, `~/share/...` before it, or a custom folder); without it, or with a value that is
+/// not an absolute or `~/` path, the share-era layout holds: `$HOME/share`, or
+/// `$HOME/share/profiles/<name>`.
+public enum ProfileRoot {
+    public static func resolve(profile: String, stateRoot: String?, home: String = NSHomeDirectory()) -> String {
+        if let root = stateRoot {
+            if root == "~" { return home }
+            if root.hasPrefix("~/") { return home + root.dropFirst() }
+            if root.hasPrefix("/") { return root }
+        }
+        return profile == "default" ? "\(home)/share" : "\(home)/share/profiles/\(profile)"
+    }
+}
+
+/// Where a link's bytes live on this Mac: `pub/<id>` under the profile's root.
 public enum FinderPath {
-    public static func pub(profile: String, id: String, home: String = NSHomeDirectory()) -> String {
-        let root = profile == "default" ? "\(home)/share" : "\(home)/share/profiles/\(profile)"
-        return "\(root)/pub/\(id)"
+    public static func pub(profile: String, id: String, home: String = NSHomeDirectory(), root: String? = nil) -> String {
+        "\(ProfileRoot.resolve(profile: profile, stateRoot: root, home: home))/pub/\(id)"
     }
 }

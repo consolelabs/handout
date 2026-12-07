@@ -140,7 +140,7 @@ final class PopoverController: NSObject, NSPopoverDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
             if let menuRow { self.store.openMenu(menuRow) }
             if let quickLookRow {
-                let home = ProcessInfo.processInfo.environment["SHARE_SHOTS_HOME"] ?? NSHomeDirectory()
+                let home = EnvNames.value("HANDOUT_SHOTS_HOME", fallback: "SHARE_SHOTS_HOME") ?? NSHomeDirectory()
                 guard let row = self.store.row(quickLookRow) ?? self.store.allRowsForShots().first(where: { $0.id == quickLookRow }) else { done(); return }
                 hosting.rootView = AnyView(QuickLookView(model: QuickLookModel(row: row, home: home), onClose: {}, onOpen: {}, onCopy: {}, thumbnail: true))
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2.5, execute: capture)
@@ -168,7 +168,7 @@ final class PopoverController: NSObject, NSPopoverDelegate {
             // The real path: a drop on the popover runs `add` through the queue with SHARE_PROGRESS=1 and the fake
             // CLI's journal lines move the placeholder row. The capture lands while step 2 is the latest line.
             store.send(.dragEnter)
-            store.publish(paths: [ProcessInfo.processInfo.environment["SHARE_SHOTS_DROP_FILE"] ?? "/tmp/Q4-plan.pdf"], dropped: true)
+            store.publish(paths: [EnvNames.value("HANDOUT_SHOTS_DROP_FILE", fallback: "SHARE_SHOTS_DROP_FILE") ?? "/tmp/Q4-plan.pdf"], dropped: true)
         case "dragout":
             if let first { store.send(.dragOutBegan(id: first)) }
         case "hotkey":

@@ -44,14 +44,15 @@ func makeSnapshot(
     ops: [OpInfo]? = nil,
     token: TokenInfo? = nil,
     compat: CompatInfo? = nil,
-    member: MemberInfo? = nil
+    member: MemberInfo? = nil,
+    paths: StatePaths? = nil
 ) -> Snapshot {
     Snapshot(
         schema: schema, state: state, ready: ready, mode: mode, host: host, hosts: hosts,
         servesHere: servesHere, service: service, shares: shares, skipped: skipped,
         accessPending: accessPending, backend: backend, r2: r2,
         storageDefault: storageDefault, cloudError: cloudError, cloudMore: cloudMore,
-        role: role, tier: tier, serve: serve, ops: ops, token: token, compat: compat, member: member
+        role: role, tier: tier, serve: serve, ops: ops, token: token, compat: compat, member: member, paths: paths
     )
 }
 

@@ -91,6 +91,8 @@ public struct RowModel: Sendable, Equatable, Identifiable {
     public let isAdmin: Bool
     /// Trailing relative age (`today`, `1d`, `8d`, `3w`, `5mo`, `2y`); nil when the CLI gave no `added` day.
     public var age: String? = nil
+    /// `state.paths.root` of the row's profile, raw; nil on a CLI that predates it.
+    public var root: String? = nil
 
     public var dimmed: Bool { !state.answers }
     public var canCopy: Bool { state.canCopy }
@@ -284,7 +286,8 @@ public struct PopoverViewModel: Sendable, Equatable {
             isMemberLink: share.origin != nil,
             servesHere: state?.servesHere ?? false,
             isAdmin: role.isOrigin,
-            age: RowAge.text(added: share.added, now: now)
+            age: RowAge.text(added: share.added, now: now),
+            root: state?.paths?.root
         )
     }
 

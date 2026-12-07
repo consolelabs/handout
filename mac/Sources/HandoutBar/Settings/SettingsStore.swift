@@ -465,7 +465,7 @@ final class SettingsStore: ObservableObject {
 
     func showServeLog() {
         guard let target = configTarget else { return }
-        let root = target.name == "default" ? "\(NSHomeDirectory())/share" : "\(NSHomeDirectory())/share/profiles/\(target.name)"
+        let root = ProfileRoot.resolve(profile: target.name, stateRoot: target.state?.paths?.root)
         let candidates = ["\(root)/serve.log", "\(root)/logs/serve.log", "\(root)/.serve.log"]
         if let found = candidates.first(where: { FileManager.default.fileExists(atPath: $0) }) {
             NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: found)])
@@ -822,7 +822,7 @@ enum OnePasswordError: Error {
 enum OnePasswordClient {
     static func locate() -> String? {
         #if DEBUG
-        if let override = ProcessInfo.processInfo.environment["SHAREBAR_OP_BIN"], !override.isEmpty { return override }
+        if let override = EnvNames.value("HANDOUTBAR_OP_BIN", fallback: "SHAREBAR_OP_BIN"), !override.isEmpty { return override }
         #endif
         return ["/opt/homebrew/bin/op", "/usr/local/bin/op", "/usr/bin/op"].first { FileManager.default.isExecutableFile(atPath: $0) }
     }

@@ -53,7 +53,7 @@ public struct QuickLookModel: Sendable, Equatable {
         // The row title is display text: it names a file only when it is one plain path component.
         guard !row.title.isEmpty, !row.title.contains("/"), row.title != ".", row.title != "..",
               row.id.allSatisfy({ $0.isLetter || $0.isNumber }) else { return .glyph(row.glyph) }
-        let path = FinderPath.pub(profile: row.profile, id: row.id, home: home) + "/" + row.title
+        let path = FinderPath.pub(profile: row.profile, id: row.id, home: home, root: row.root) + "/" + row.title
         guard exists(path) else { return .glyph(row.glyph) }
         return isDirectory(path) ? .folder(path: path) : .file(path: path)
     }

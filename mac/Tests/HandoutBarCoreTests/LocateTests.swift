@@ -58,4 +58,18 @@ final class LocateTests: XCTestCase {
         let url = CLI.locate(env: ["SHARE_BIN": ""], fileExists: { _ in false })
         XCTAssertNil(url)
     }
+
+    func testHANDOUT_BINWinsOverSHARE_BIN() {
+        let url = CLI.locate(env: ["HANDOUT_BIN": "/tmp/h/handout", "SHARE_BIN": "/tmp/s/share"], fileExists: { _ in false })
+        XCTAssertEqual(url?.path, "/tmp/h/handout")
+    }
+
+    func testAnEmptyHANDOUT_BINWinsSoSHARE_BINIsNotConsulted() {
+        // A set HANDOUT_X wins even when empty (the CLI's rule 1): the empty value reads as no
+        // override, and the stale SHARE_BIN must not take over.
+        let url = CLI.locate(env: ["HANDOUT_BIN": "", "SHARE_BIN": "/tmp/s/share"], fileExists: { _ in false })
+        XCTAssertNil(url)
+        let probed = CLI.locate(env: ["HANDOUT_BIN": "", "SHARE_BIN": "/tmp/s/share"], fileExists: { $0 == "/opt/homebrew/bin/handout" })
+        XCTAssertEqual(probed?.path, "/opt/homebrew/bin/handout")
+    }
 }

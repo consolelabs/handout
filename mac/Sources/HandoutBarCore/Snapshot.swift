@@ -196,6 +196,34 @@ public struct TokenInfo: Decodable, Sendable, Equatable {
     }
 }
 
+/// `state.paths`: where this profile lives on the Mac that runs the CLI. `root` and `configDir`
+/// are written with a leading `~` when they sit under the home folder. Absent from a CLI that
+/// predates it; a value without a string `root` reads as absent.
+public struct StatePaths: Decodable, Sendable, Equatable {
+    /// `handout`, `share` or `custom`.
+    public let names: String?
+    public let root: String
+    public let configDir: String?
+
+    enum CodingKeys: String, CodingKey {
+        case names, root
+        case configDir = "config_dir"
+    }
+
+    public init(names: String?, root: String, configDir: String?) {
+        self.names = names
+        self.root = root
+        self.configDir = configDir
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        root = try c.decode(String.self, forKey: .root)
+        names = c.lenient(String.self, forKey: .names)
+        configDir = c.lenient(String.self, forKey: .configDir)
+    }
+}
+
 /// `state.compat` (G10): this share against the Worker at the hostname.
 public struct CompatInfo: Decodable, Sendable, Equatable {
     public let cli: String?
@@ -324,10 +352,12 @@ public struct Snapshot: Decodable, Sendable, Equatable {
     public let token: TokenInfo?
     public let compat: CompatInfo?
     public let member: MemberInfo?
+    /// Where this profile's folders live; nil on a CLI that predates `state.paths`.
+    public let paths: StatePaths?
 
     enum CodingKeys: String, CodingKey {
         case schema, state, ready, mode, host, hosts, service, shares, skipped, backend, r2
-        case role, tier, serve, ops, token, compat, member
+        case role, tier, serve, ops, token, compat, member, paths
         case servesHere = "serves_here"
         case accessPending = "access_pending"
         case storageDefault = "storage_default"
@@ -360,6 +390,7 @@ public struct Snapshot: Decodable, Sendable, Equatable {
         token = c.lenient(TokenInfo.self, forKey: .token)
         compat = c.lenient(CompatInfo.self, forKey: .compat)
         member = c.lenient(MemberInfo.self, forKey: .member)
+        paths = c.lenient(StatePaths.self, forKey: .paths)
     }
 
     public init(
@@ -385,7 +416,8 @@ public struct Snapshot: Decodable, Sendable, Equatable {
         ops: [OpInfo]? = nil,
         token: TokenInfo? = nil,
         compat: CompatInfo? = nil,
-        member: MemberInfo? = nil
+        member: MemberInfo? = nil,
+        paths: StatePaths? = nil
     ) {
         self.schema = schema
         self.state = state
@@ -410,6 +442,7 @@ public struct Snapshot: Decodable, Sendable, Equatable {
         self.token = token
         self.compat = compat
         self.member = member
+        self.paths = paths
     }
 }
 

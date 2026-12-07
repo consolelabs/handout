@@ -1,4 +1,5 @@
 import AppKit
+import HandoutBarCore
 
 /// Runs the app with no Dock icon (`LSUIElement` already covers this; `.accessory` is set
 /// explicitly too, matching the setup window's need to flip to `.regular` and back per the
@@ -44,7 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // build, or any process could set the env var before launching the notarized app
         // and trigger an unattended `add`.
         #if DEBUG
-        if let raw = ProcessInfo.processInfo.environment["SHAREBAR_DEBUG_ADD_PATHS"], !raw.isEmpty {
+        if let raw = EnvNames.value("HANDOUTBAR_DEBUG_ADD_PATHS", fallback: "SHAREBAR_DEBUG_ADD_PATHS"), !raw.isEmpty {
             statusItemController?.debugAddPaths(raw.split(separator: ":").map(String.init))
         }
         #endif

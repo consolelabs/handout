@@ -271,7 +271,7 @@ final class PopoverStore: ObservableObject {
         case .openInBrowser:
             if let url = URL(string: row.url) { NSWorkspace.shared.open(url) }
         case .showInFinder:
-            let path = FinderPath.pub(profile: row.profile, id: row.id)
+            let path = FinderPath.pub(profile: row.profile, id: row.id, root: row.root)
             if FileManager.default.fileExists(atPath: path) {
                 NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
             } else {

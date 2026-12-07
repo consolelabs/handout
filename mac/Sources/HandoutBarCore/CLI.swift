@@ -9,7 +9,7 @@ private let logger = Logger(subsystem: HandoutBarIdentity.bundleID, category: "c
 /// Locates, spawns, and runs the `handout` CLI (or its `share` alias). This is the only place that knows how to find
 /// or talk to the binary; everything else in the app goes through it.
 public enum CLI {
-    /// Fixed probe locations, checked in order after `SHARE_BIN`: every `handout` path first,
+    /// Fixed probe locations, checked in order after the `HANDOUT_BIN` / `SHARE_BIN` override: every `handout` path first,
     /// then the same paths as `share`, the alias a CLI from before the rename installs alone.
     /// `$HOME` is expanded here, not left for the shell.
     private static func probeCandidates(home: String) -> [String] {
@@ -21,10 +21,11 @@ public enum CLI {
     /// `HANDOUT_ROOT` and `HANDOUT_CONFIG_DIR` in `bin/handout`): if set, it wins outright, no
     /// existence check. The fixed probe paths are guesses, so each is gated by `fileExists`.
     public static func locate(env: [String: String], fileExists: (String) -> Bool) -> URL? {
-        for key in ["HANDOUT_BIN", "SHARE_BIN"] {
-            if let bin = env[key], !bin.isEmpty {
-                return URL(fileURLWithPath: bin)
-            }
+        // A set HANDOUT_BIN wins even when empty (the CLI's rule for every name): an empty
+        // value is no override, and a stale SHARE_BIN must not take over.
+        let override = env["HANDOUT_BIN"] ?? env["SHARE_BIN"]
+        if let bin = override, !bin.isEmpty {
+            return URL(fileURLWithPath: bin)
         }
         let home = env["HOME"] ?? NSHomeDirectory()
         for candidate in probeCandidates(home: home) where fileExists(candidate) {
@@ -76,6 +77,22 @@ public enum CLI {
         env["HANDOUT_CLIPBOARD"] = "0"
         env["SHARE_CLIPBOARD"] = "0"
         return env
+    }
+
+    /// The variables the app sets for the CLI that exist under both names. Each is sent as
+    /// `HANDOUT_X` and `SHARE_X`, so a new app works with an older CLI, and a set-but-empty
+    /// `HANDOUT_X` inherited from the app's own environment cannot shadow the value.
+    private static let twinSuffixes = ["ERROR_JSON", "PROGRESS", "CLIPBOARD", "MINTER_TOKEN"]
+
+    static func bothNames(_ vars: [String: String]) -> [String: String] {
+        var out = vars
+        for suffix in twinSuffixes {
+            if let value = vars["HANDOUT_\(suffix)"] ?? vars["SHARE_\(suffix)"] {
+                out["HANDOUT_\(suffix)"] = value
+                out["SHARE_\(suffix)"] = value
+            }
+        }
+        return out
     }
 
     private static func locateForRun() -> URL? {
@@ -140,7 +157,7 @@ public enum CLI {
         let env = childEnvironment(
             cliDirectory: url.deletingLastPathComponent().path,
             inherited: ProcessInfo.processInfo.environment
-        ).merging(extra) { _, new in new }
+        ).merging(bothNames(extra)) { _, new in new }
         let start = Date()
         let verb = verbForLog(args)
         let argvForLog = ([url.path] + args).joined(separator: " ")

@@ -40,7 +40,7 @@ enum ShotsHooks {
             try? await Task.sleep(nanoseconds: 450_000_000)
         }
         try? await Task.sleep(nanoseconds: 600_000_000)
-        if let dir = ProcessInfo.processInfo.environment["SHARE_FAKE_DIR"] {
+        if let dir = EnvNames.value("HANDOUT_FAKE_DIR", fallback: "SHARE_FAKE_DIR") {
             let number = captureAllLinks ? AllLinksWindowController.shared.windowNumber : controller.windowNumber
             let info = "\(number)\n"
             try? info.write(toFile: dir + "/shots-ready", atomically: true, encoding: .utf8)
