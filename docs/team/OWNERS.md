@@ -117,7 +117,7 @@ The workflows run on GitHub-hosted runners: the repo is public, and a fork PR mu
 | Path | What it does | Owner |
 |---|---|---|
 | `.github/workflows/ci.yml` | CI on each pull request and each push to `main`. Jobs: `changes` (every run), `lint` (every run), `test` and `test-macos` (a PR that can affect the CLI), `test-full` (a push to `main`), `mac` (a diff that touches `mac/`) | @tieubao |
-| `.github/workflows/repokit.yml` | The Repokit checks on every PR, under `pull_request_target` with no PR code on the runner. Jobs: `pr-shape`, `owners`, `secret-scan` (CI-01, CI-05, BLD-06) | @tieubao |
+| `.github/workflows/repokit.yml` | The Repokit checks on every PR, under `pull_request_target` with no PR code on the runner. One job, `pr-shape`: PR shape, owners, secret scan and tenant-leak gate (CI-01, CI-05, BLD-06) | @tieubao |
 | `.github/workflows/release.yml` | A pushed `v*` tag publishes the GitHub release with generated notes | @tieubao |
 
 | Name | Where it runs | Trigger | Owner |
