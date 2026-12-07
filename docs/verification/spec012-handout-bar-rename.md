@@ -65,6 +65,15 @@ check: all clear
 Verdict: PASS (the bash 3.2 parse and both shellcheck stages printed no finding)
 ```
 
+```
+Command: HANDOUT_TEST_PORT_BASE=44100 HANDOUT_TEST_ONLY='^profiles$' bash tests/share.sh
+Exit: 0
+Output (before the one-line path change the same section printed "1/607 FAILED": sed could not open mac/Sources/ShareBarCore/CLI.swift):
+  ok    the env -u list and the Swift strip list name the same overrides
+607 checks, PASS (filtered: 26 sections ran, the rest skipped)
+Verdict: PASS (the strip-list check reads the renamed CLI.swift)
+```
+
 MB-04 (Quick Look, Show in Finder, show log, with and without `state.paths`) is covered by `StatePathsTests`: decode with the key, without it, with five malformed shapes, a non-home absolute root, a named profile, and Quick Look reading the file under the state root and not under the share-era folder. The show-log site runs the same `ProfileRoot.resolve` the tests cover; its only app-side code is the call. Drag out carries the link URL, not a file path (`DragPayload`), so it reads no folder and has no row to prove.
 
 ## Failing first

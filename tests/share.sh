@@ -1259,7 +1259,7 @@ check "profiles --json: the good profiles still carry state" "3" "$(jq '[.profil
 rmdir "$PHOME/.config/handout/profiles/Bad" "$PHOME/.config/handout/profiles/default" "$PHOME/.config/handout/profiles/a\"b"
 
 echo "--- the child-env strip lists agree between bash and Swift ---"
-MAC_CLI="$(cd "$(dirname "$0")/.." && pwd)/mac/Sources/ShareBarCore/CLI.swift"
+MAC_CLI="$(cd "$(dirname "$0")/.." && pwd)/mac/Sources/HandoutBarCore/CLI.swift"
 bash_list="$(sed -n '/^profiles_child_env()/,/^}/p' "$SH" | grep -o '\-u [A-Z_]*' | awk '{print $2}' | sort -u | tr '\n' ' ' | sed 's/ $//')"
 swift_list="$(sed -n '/static let strippedEnvironmentKeys/,/^ *\]$/p' "$MAC_CLI" | grep -oE '"(SHARE|HANDOUT)_[A-Z_]*"' | tr -d '"' | grep -v '_PROFILE$' | sort -u | tr '\n' ' ' | sed 's/ $//')"
 check "the env -u list and the Swift strip list name the same overrides" "$bash_list" "$swift_list"

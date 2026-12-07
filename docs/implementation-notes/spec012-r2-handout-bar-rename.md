@@ -18,7 +18,8 @@ Delta from `docs/specs/SPEC-012-handout-state-rename.md`. What the spec already 
 - `.github/scripts/ci-changes-test.sh`: two case lines named the old paths and failed once `ci.yml:45` changed. Updated to the new paths. The spec lists this file with `ci.yml`.
 - `mac/Tests/fixtures/{popover,states}/*.sh`: three `for i in` loops tripped shellcheck once the files changed (`pr-shape` runs shellcheck on every changed script). The loop variable became `_`.
 - The StatePaths test uses `/srv/data/links` for the non-home absolute root, because the leak gate flags `/Volumes/`.
-- **Left for the other waves:** `tests/share.sh:1262` still reads `mac/Sources/ShareBarCore/CLI.swift`, and the live docs still name `ShareBar` (README, `docs/SYSTEM-DESIGN.md`, `docs/team/development.md`, `docs/team/onboarding.md`, `docs/product/design/guideline.md`). See the PR body.
+- `tests/share.sh:1262` named the old `CLI.swift` path (the strip-list check). One path string changed, with the coordinator's approval, because R1b owns the rest of `tests/`.
+- **Left for the other waves:** the live docs still name `ShareBar` (README, `docs/SYSTEM-DESIGN.md`, `docs/team/development.md`, `docs/team/onboarding.md`, `docs/product/design/guideline.md`). See the PR body.
 
 ## Open questions
 
