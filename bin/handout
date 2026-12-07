@@ -30,6 +30,7 @@
 #   handout teardown [--yes]    delete the tunnel, DNS record, service, and stored token
 #   handout import ...          used by migrate over ssh
 #   handout migrate --to <ssh-target>   move this tenant's origin to another machine (snapshots only, R2 off)
+#   handout migrate --names [--dry-run] [--rollback|--cleanup] [--yes]   rename the share-era folders, labels and Keychain items
 #   handout setup <hostname> --r2 --bucket <name> [--storage-default local|cloud] [--alias <old-host>]   on the origin: R2 on, per-link storage
 #   handout setup <hostname> --no-r2   on the origin: R2 off again (refuses while an alias is set)
 #   handout setup <hostname> --r2 --bucket <name> --members|--no-members [--yes]   on the origin: members on (T2) or off again
@@ -208,7 +209,6 @@ names_resolve() {
     esac
     return 0
   fi
-  [[ ! -f $xdg/.handout-names/plan.json ]] || die_code names_migrating "a name migration is unfinished; run 'handout migrate --names' to finish it" "handout migrate --names"
   if [[ $cset == 0 ]]; then
     names_has_install "$ncb" config && nc=1
     if [[ ! $ocb -ef $ncb ]]; then names_has_install "$ocb" config && oc=1; fi
@@ -296,7 +296,14 @@ done
 export HANDOUT_PROFILE="$profile" SHARE_PROFILE="$profile"   # start's nohup serve and the hourly prune run as bash "$0"; both names so either era's children resolve
 me="handout${profile:+ --profile $profile}"   # how a message names this profile's own command
 names_resolve
-if [[ $names == mixed ]]; then
+if [[ -f ${XDG_CONFIG_HOME:-$HOME/.config}/.handout-names/plan.json && ( -z ${HANDOUT_CONFIG_DIR:-} || -z ${HANDOUT_ROOT:-} ) ]]; then   # paths not both pinned: the rename owns the install until it finishes
+  case ${1:-} in
+    version|-h|--help|help|profiles) ;;
+    migrate) [[ ${2:-} == --names || ${2:-} == --names=* ]] || die_code names_migrating "a name migration is unfinished; run 'handout migrate --names' to finish it" "handout migrate --names" ;;
+    serve) ;;   # cmd_serve guards itself (MG-10): it dies only when a path it needs is mid-move
+    *) die_code names_migrating "a name migration is unfinished; run 'handout migrate --names' to finish it" "handout migrate --names" ;;
+  esac
+elif [[ $names == mixed ]]; then
   if [[ ${1:-} == profiles && ${2:-} == --json ]]; then   # one error row, so the app still reads the payload
     jq -nc --arg e "$names_mixed_msg" '{schema:1,profiles:[{name:"default",error:$e}]}'
     exit 0
@@ -554,8 +561,9 @@ need_host() { [[ -n $host_name || $mode == quick ]] || die "no setup yet: run '$
 # Locks are symlinks $root/.lock-<name> -> holder pid, so a dead holder's lock can be broken.
 # Inside a subshell $$ is the parent's pid (bash 3.2 has no BASHPID); that lock is recovered once the parent exits.
 held_locks=""   # names this process holds; the EXIT trap releases them
+lock_dir=""   # migrate --names parks its locks under .handout-names, not the moving root (SPEC-012 R1b)
 lock_take() { # lock_take <name> [timeout-secs]
-  local l="$root/.lock-$1" s="$root/.lock-$1.stale.$$" i=0 max=$(( ${2:-60} * 5 )) pid
+  local l="${lock_dir:-$root}/.lock-$1" s="${lock_dir:-$root}/.lock-$1.stale.$$" i=0 max=$(( ${2:-60} * 5 )) pid
   # a real directory is a pre-symlink lock: ln would link inside it, so it counts as held
   while [[ -d $l && ! -L $l ]] || ! ln -sn "$$" "$l" 2>/dev/null; do
     pid="$(readlink "$l" 2>/dev/null || true)"
@@ -572,7 +580,7 @@ lock_take() { # lock_take <name> [timeout-secs]
   trap release_locks EXIT   # re-armed on every take: subshells do not inherit EXIT traps
 }
 lock_release() { # lock_release <name>: only a link that still names this pid is removed
-  [[ "$(readlink "$root/.lock-$1" 2>/dev/null)" == "$$" ]] && rm -f "$root/.lock-$1"
+  [[ "$(readlink "${lock_dir:-$root}/.lock-$1" 2>/dev/null)" == "$$" ]] && rm -f "${lock_dir:-$root}/.lock-$1"
   held_locks="${held_locks// $1/}"
 }
 held_fqdn=""   # a --host name whose ingress rule and CNAME exist but whose row does not yet; the trap removes them
@@ -1776,6 +1784,543 @@ cmd_migrate() {
   echo "retire:     $host_name no longer serves from this machine; moved rows in index.migrated, trees in migrated/"
 }
 
+# --- handout migrate --names: the share-era folders, service labels and Keychain items to the handout era (SPEC-012 R1b) ---
+op_steps_migrate_names() { printf '%s\n' "1 plan" "2 keys" "3 stop" "4 config" "5 links" "6 service" "7 verify" "8 finish"; }
+
+mn_xdg="" mn_dir="" mn_plan="" mn_done="" mn_cleaned=""
+mn_ocb="" mn_ncb="" mn_orb="" mn_nrb="" mn_doc="" mn_notes="" mn_fail_code=names_verify_failed
+
+mn_detect() { # share | handout | mixed | migrating | custom: the folder table with no location pins; the plan marker wins
+  unset HANDOUT_CONFIG_DIR HANDOUT_ROOT
+  profile="" names="" names_mixed_msg="" names_mixed_next="" config_base="" root_base="" config_dir="" root=""
+  [[ -f $mn_plan ]] && { echo migrating; return; }
+  names_resolve; echo "$names"
+}
+
+mn_cfg() { [[ -f $1/config ]] && awk -v k="$2" 'index($0, k "=") == 1 {print substr($0, length(k) + 2); exit}' "$1/config"; }
+
+mn_live() { # mn_live <root dir>: a serve pid alive under it
+  local f="$1/serve.pid" pid cmd
+  [[ -f $f ]] || return 1
+  pid="$(cat "$f" 2>/dev/null || true)"
+  [[ $pid =~ ^[0-9]+$ ]] || return 1
+  kill -0 "$pid" 2>/dev/null || return 1
+  cmd="$(ps -o command= -p "$pid" 2>/dev/null || true)"
+  [[ $cmd == *serve* ]]
+}
+
+mn_profiles() { # the install's profile names, default first, from the old-era config and link folders
+  local d n
+  [[ -f $mn_ocb/config || -f $mn_orb/index.tsv || -f $mn_orb/serve.pid || -d $mn_orb/pub ]] && echo default
+  for d in "$mn_ocb/profiles"/*/ "$mn_orb/profiles"/*/; do
+    [[ -d $d ]] || continue
+    n="${d%/}"; n="${n##*/}"
+    [[ $n == .trash-* ]] && continue
+    echo "$n"
+  done | sort -u
+}
+
+mn_pcd() { [[ $1 == default ]] && echo "$2" || echo "$2/profiles/$1"; }   # mn_pcd <profile> <base>: the profile's dir under that base
+mn_sfx() { [[ $1 == default ]] && echo "" || echo ".$1"; }               # the item/label suffix of a profile
+
+mn_prof_json() { # mn_prof_json <name>: one profile's plan facts as a JSON object
+  local p=$1 sfx cdir rdir host="" mode="" port="" serving=0 ready=0 svc=0 label="" links="" items="" f k pid
+  sfx="$(mn_sfx "$p")"; cdir="$(mn_pcd "$p" "$mn_ocb")"; rdir="$(mn_pcd "$p" "$mn_orb")"
+  host="$(mn_cfg "$cdir" hostname || true)"; mode="$(mn_cfg "$cdir" mode || true)"; port="$(mn_cfg "$cdir" port || true)"; port="${port:-8787}"
+  mn_live "$rdir" && serving=1
+  if [[ $serving == 1 ]]; then
+    if [[ ${HANDOUT_TUNNEL:-1} == 0 ]]; then ready=1
+    elif [[ $mode == quick ]]; then [[ -s $rdir/quick.url ]] && ready=1
+    else curl -sf -m 2 -o /dev/null "http://127.0.0.1:$((port + 1))/ready" 2>/dev/null && ready=1; fi
+  fi
+  label="foundation.d.share$sfx"
+  [[ -f $HOME/Library/LaunchAgents/$label.plist || -f $mn_xdg/systemd/user/$label.service ]] && svc=1
+  [[ -f $rdir/index.tsv ]] && links="$(awk -F'\t' 'NF >= 5 && $1 != "" {print $1}' "$rdir/index.tsv" 2>/dev/null)"
+  for k in tunnel api; do
+    [[ -n $host ]] || continue
+    command -v security >/dev/null 2>&1 || continue
+    security find-generic-password -a share -s "share-$k$sfx:$host" >/dev/null 2>&1 || continue
+    items="${items:+$items }share-$k$sfx:$host"
+  done
+  jq -nc --arg name "$p" --arg host "$host" --arg mode "$mode" --arg port "$port" --arg label "$label" \
+    --argjson serving "$serving" --argjson ready "$ready" --argjson svc "$svc" --arg links "$links" --arg items "$items" \
+    '{name:$name, host:$host, mode:$mode, port:($port | tonumber), label:$label,
+      state:(if $serving == 1 then "serving" else "stopped" end),
+      serving:($serving == 1), ready:($ready == 1), svc:($svc == 1),
+      via:(if $serving != 1 then "none" elif $svc == 1 then "service" else "bg" end),
+      links:($links | split("\n") | map(select(. != ""))),
+      items:($items | split(" ") | map(select(. != "") | {old:., new:("handout" + .[5:])}))}'
+}
+
+mn_collect() { # the plan JSON: the era paths plus every profile's facts, in name order
+  local p
+  { for p in $(mn_profiles); do mn_prof_json "$p"; done } | jq -s \
+    --arg ocb "$mn_ocb" --arg ncb "$mn_ncb" --arg orb "$mn_orb" --arg nrb "$mn_nrb" --argjson at "$(date +%s)" \
+    '{v:1, at:$at, paths:{ocb:$ocb, ncb:$ncb, orb:$orb, nrb:$nrb}, profiles:.}'
+}
+
+mn_profs() { jq -r '.profiles[] | .name + "\t" + .state + "\t" + (.via // "none") + "\t" + (.port | tostring) + "\t" + (.mode // "") + "\t" + ((.ready // false) | tostring)' <<<"$mn_doc"; }
+mn_items() { jq -r '.profiles[].items[] | .old + "\t" + .new' <<<"$mn_doc"; }
+
+mn_plan_print() { # mn_plan_print: the plan text, the same for a dry run and a real one
+  local nlinks nprofs nkeys nm st first=1
+  nlinks="$(jq '[.profiles[].links[]] | length' <<<"$mn_doc")"
+  nprofs="$(jq '.profiles | length' <<<"$mn_doc")"
+  nkeys="$(jq '[.profiles[].items[]] | length' <<<"$mn_doc")"
+  printf 'config   %s -> %s\n' "$(tilde_path "$mn_ocb")" "$(tilde_path "$mn_ncb")"
+  printf 'links    %s -> %s (%s links, %s profiles)\n' "$(tilde_path "$mn_orb")" "$(tilde_path "$mn_nrb")" "$nlinks" "$nprofs"
+  printf 'keys     %s Keychain items copied, old ones kept\n' "$nkeys"
+  while IFS=$'\t' read -r nm st rest; do
+    [[ $first == 1 ]] && { printf 'service  '; first=0; } || printf '         '
+    if [[ $st == serving ]]; then printf '%-8s %s   %s\n' "$nm" "$st" "restarts, down for a few seconds"
+    else printf '%-8s %s   %s\n' "$nm" "$st" "stays stopped"; fi
+  done < <(mn_profs)
+  [[ -z $mn_notes ]] || printf '%s\n' "$mn_notes"
+  return 0
+}
+
+mn_sum() { if command -v shasum >/dev/null 2>&1; then shasum | cut -d' ' -f1; elif command -v sha1sum >/dev/null 2>&1; then sha1sum | cut -d' ' -f1; else cksum; fi; }
+
+mn_child() { # mn_child <profile> <config dir> <root> <service label> <verb>: one profile's verb, paths and label pinned so it passes names_migrating
+  local p=$1 cd=$2 rd=$3 lb=$4; shift 4
+  profiles_child_env HANDOUT_CONFIG_DIR="$cd" HANDOUT_ROOT="$rd" HANDOUT_SERVICE_LABEL="$lb" HANDOUT_PROFILE="$p" SHARE_PROFILE="$p" bash "$0" "$@"
+}
+
+mn_preflight() { # mn_preflight <dry>: every refusal of spec section 3 before the first write, and the listed notes
+  local dry=$1 v f d n pid serving_any="" seen="" p sfx cdir rdir x
+  # the new bases: an existing one must be an empty dir, and neither may hold a checkout
+  for d in "$mn_ncb" "$mn_nrb"; do
+    [[ ! -e $d && ! -L $d ]] && continue
+    [[ -d $d && ! -L $d && -z "$(ls -A "$d" 2>/dev/null)" ]] && continue
+    die_code names_target_taken "$d already exists and is not empty; the rename would nest or overwrite" "mv $d aside, then rerun"
+  done
+  [[ ! -e $mn_ncb/.git && ! -e $mn_nrb/.git ]] || die_code names_target_taken "a new base holds a checkout (.git); links must not live inside it" "mv the checkout aside, then rerun"
+  for v in HANDOUT_ROOT HANDOUT_CONFIG_DIR HANDOUT_PORT HANDOUT_HOSTNAME HANDOUT_HOSTS HANDOUT_SERVICE_LABEL; do
+    [[ -z ${!v:-} ]] || seen="$seen $v"
+  done
+  [[ -z $seen ]] || die_code names_env_override "location override(s) set:$seen; the rename and the override would disagree" "unset them, then rerun"
+  for p in $(mn_profiles); do
+    cdir="$(mn_pcd "$p" "$mn_ocb")"; rdir="$(mn_pcd "$p" "$mn_orb")"
+    [[ $(mn_cfg "$cdir" mode || true) == quick ]] || continue
+    mn_live "$rdir" || continue
+    local qstop="handout stop"; [[ $p == default ]] || qstop="handout --profile $p stop"
+    die_code names_quick_live "$p is a quick profile and serving; a restart renames its URL and kills its links" "$qstop, then rerun"
+  done
+  for f in "$mn_orb"/ops/*.json "$mn_orb"/profiles/*/ops/*.json "$mn_nrb"/ops/*.json "$mn_nrb"/profiles/*/ops/*.json; do
+    [[ -e $f ]] || continue
+    if op_read "$f" && owner_live "$op_r_pid" "$op_r_start"; then
+      die_code op_running "$op_r_verb is still running (pid $op_r_pid, step $op_r_step of $op_r_of); the rename waits for it" "$op_r_rerun"
+    fi
+  done
+  for f in "$mn_orb"/.lock-* "$mn_orb"/profiles/*/.lock-* "$mn_nrb"/.lock-* "$mn_nrb"/profiles/*/.lock-*; do
+    [[ -e $f || -L $f ]] || continue
+    pid="$(readlink "$f" 2>/dev/null || true)"
+    if [[ $pid =~ ^[0-9]+$ ]]; then kill -0 "$pid" 2>/dev/null || continue
+    else [[ -d $f && ! -L $f ]] || continue; fi
+    die_code op_running "a handout lock is held at $f; the rename waits for it" "handout state"
+  done
+  local dirs self_real
+  IFS=: read -ra dirs <<<"${HANDOUT_PROBE_DIRS:-/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:/opt/local/bin}"
+  self_real="$(realpath "$0" 2>/dev/null || echo "$0")"
+  for d in "${dirs[@]}"; do
+    for n in handout share; do
+      f="$d/$n"
+      [[ -f $f && -x $f ]] || continue
+      [[ $(realpath "$f" 2>/dev/null || echo "$f") == "$self_real" ]] && continue
+      grep -qs names_resolve "$f" 2>/dev/null || die_code names_old_cli "$f is a pre-rename CLI; it would write the old paths back" "upgrade $f, or mv it aside, then rerun"
+    done
+  done
+  if [[ $dry != 1 ]]; then
+    [[ $(migrate_keychain_check </dev/null) == 1 ]] || die_code names_keychain "the login Keychain does not answer a write-and-read-back probe; unlock it first" "unlock the Keychain, then rerun"
+  fi
+  for p in $(mn_profiles); do
+    mn_live "$(mn_pcd "$p" "$mn_orb")" && serving_any=1
+  done
+  if [[ -n $serving_any ]]; then
+    command -v caddy >/dev/null 2>&1 || die "missing: caddy (a profile is serving; brew install caddy), then rerun"
+    if [[ ${HANDOUT_TUNNEL:-1} != 0 ]]; then
+      command -v cloudflared >/dev/null 2>&1 || die "missing: cloudflared (a profile is serving on a tunnel), then rerun"
+    fi
+  fi
+  for p in $(mn_profiles); do
+    x="$(mn_pcd "$p" "$mn_nrb")/admin.sock"
+    [[ ${#x} -le 103 ]] || die "the admin socket path $x is over the 103-byte macOS limit; shorten the profile name '$p' or move the home path, then rerun"
+  done
+  for d in "$mn_ocb" "$mn_orb"; do
+    if mount | awk -v p="$d" '$2 == "on" && $3 == p {f=1} END {exit !f}'; then
+      die "$d is a mount point; a rename cannot move it"
+    fi
+  done
+  # listed, never refused: loose files, *_cmd keys that name the old paths, unowned share-era service files
+  mn_notes=""
+  for f in "$mn_orb"/* "$mn_orb"/.[!.]*; do
+    [[ -e $f || -L $f ]] || continue
+    case ${f##*/} in
+      index.tsv|index.migrated|pub|migrated|r2-own|access-pending|host-pending|ops|trash|.serve-exit|Caddyfile|.Caddyfile.*|serve.pid|*.log|admin.sock|quick.url|.lock-*|.op-release-*|profiles|md-style.html|.journal) continue ;;
+    esac
+    mn_notes="$mn_notes"$'\n'"  note: $(tilde_path "$f") rides along inside the renamed folder"
+  done
+  for p in $(mn_profiles); do
+    cdir="$(mn_pcd "$p" "$mn_ocb")"
+    for v in token_cmd api_token_cmd admin_token_cmd minter_token_cmd; do
+      x="$(mn_cfg "$cdir" "$v" || true)"
+      [[ -n $x && ( $x == *"$mn_ocb"* || $x == *"$mn_orb"* ) ]] && mn_notes="$mn_notes"$'\n'"  note: $v in $(tilde_path "$cdir")/config names an old path; update it yourself"
+    done
+  done
+  for f in "$HOME/Library/LaunchAgents"/foundation.d.share*.plist "$mn_xdg/systemd/user"/foundation.d.share*.service; do
+    [[ -e $f ]] || continue
+    case ${f##*/} in foundation.d.share.bar*) continue ;; esac
+    local own=0
+    for p in $(mn_profiles); do
+      [[ ${f##*/} == "foundation.d.share$(mn_sfx "$p")."* ]] && own=1
+    done
+    [[ $own == 1 ]] || mn_notes="$mn_notes"$'\n'"  note: $(tilde_path "$f") is not a profile of this install; left alone"
+  done
+}
+
+mn_step_1() { # the plan file, the marker every other verb reads
+  [[ -f $mn_plan ]] && return 0
+  mkdir -p "$mn_dir" || return 1
+  chmod 700 "$mn_dir" 2>/dev/null || true
+  # shellcheck disable=SC2015 # the cleanup arm is wanted on either failure
+  printf '%s\n' "$mn_doc" >"$mn_dir/.plan.tmp" && mv "$mn_dir/.plan.tmp" "$mn_plan" || { rm -f "$mn_dir/.plan.tmp"; return 1; }
+}
+
+mn_step_2() { # the Keychain items, copied under the handout label; the old ones stay until --cleanup
+  local old new ov nv osum nsum
+  while IFS=$'\t' read -r old new; do
+    [[ -n $old ]] || continue
+    security find-generic-password -a share -s "$old" >/dev/null 2>&1 || continue
+    ov="$(security find-generic-password -a share -s "$old" -w 2>/dev/null)" || { mn_fail_code=names_keychain; return 1; }
+    osum="$(printf '%s' "$ov" | mn_sum)"
+    if nv="$(security find-generic-password -a handout -s "$new" -w 2>/dev/null)"; then
+      nsum="$(printf '%s' "$nv" | mn_sum)"
+      [[ $osum == "$nsum" ]] && continue
+    fi
+    printf 'add-generic-password -U -a handout -s "%s" -w "%s"\n' "$new" "$ov" | security -i >/dev/null 2>&1 || { mn_fail_code=names_keychain; return 1; }
+    nv="$(security find-generic-password -a handout -s "$new" -w 2>/dev/null)" || { mn_fail_code=names_keychain; return 1; }
+    nsum="$(printf '%s' "$nv" | mn_sum)"
+    [[ $osum == "$nsum" ]] || { mn_fail_code=names_verify_failed; return 1; }
+  done < <(mn_items)
+  return 0
+}
+
+mn_step_3() { # every profile that was serving stops: service via launchctl/systemd, a background one via its pid
+  local p st port mode ready cdir rdir i try lb realr
+  while IFS=$'\t' read -r p st _ port mode ready; do
+    [[ $st == serving ]] || continue
+    cdir="$(mn_pcd "$p" "$mn_ocb")"; rdir="$(mn_pcd "$p" "$mn_orb")"; lb="foundation.d.share$(mn_sfx "$p")"
+    for try in 1 2 3; do
+      mn_live "$rdir" || break
+      mn_child "$p" "$cdir" "$rdir" "$lb" stop >/dev/null 2>&1 || true
+      for i in $(seq 1 50); do mn_live "$rdir" || break; sleep 0.2; done
+    done
+    mn_live "$rdir" && return 1
+    for i in $(seq 1 50); do listening "$port" || break; sleep 0.2; done
+    if listening "$port"; then   # a serve killed out from under its EXIT trap leaves a caddy on the port; reap only this root's
+      realr="$(cd "$rdir" 2>/dev/null && pwd -P || echo "$rdir")"
+      pkill -f "caddy run --config ${realr%/}/Caddyfile" 2>/dev/null || true
+      rm -f "$rdir/serve.pid"
+      for i in $(seq 1 50); do listening "$port" || break; sleep 0.2; done
+    fi
+    listening "$port" && return 1
+  done < <(mn_profs)
+  return 0
+}
+
+mn_step_4() { # the config base: rename, then the compat link (4a pauses between, MG-04)
+  [[ -L $mn_ocb && $mn_ocb -ef $mn_ncb ]] && return 0
+  if [[ -e $mn_ocb || -L $mn_ocb ]]; then
+    [[ -d $mn_ncb && ! -L $mn_ncb && -z "$(ls -A "$mn_ncb" 2>/dev/null)" ]] && rmdir "$mn_ncb"
+    [[ ! -e $mn_ncb && ! -L $mn_ncb ]] || return 1
+    mv "$mn_ocb" "$mn_ncb" || return 1
+  fi
+  [[ -d $mn_ncb ]] || return 0   # a root-only install has no config to link
+  op_hold 4a
+  ln -s "$mn_ncb" "$mn_ocb" || return 1
+}
+
+mn_step_5() { # the links root the same way (5a pauses between), then the rendered Caddyfiles
+  [[ -L $mn_orb && $mn_orb -ef $mn_nrb ]] && return 0
+  if [[ -e $mn_orb || -L $mn_orb ]]; then
+    [[ -d $mn_nrb && ! -L $mn_nrb && -z "$(ls -A "$mn_nrb" 2>/dev/null)" ]] && rmdir "$mn_nrb"
+    [[ ! -e $mn_nrb && ! -L $mn_nrb ]] || return 1
+    mv "$mn_orb" "$mn_nrb" || return 1
+  fi
+  [[ -d $mn_nrb ]] || return 0   # a config-only install has no link root to link
+  op_hold 5a
+  ln -s "$mn_nrb" "$mn_orb" || return 1
+  local f tmp
+  for f in "$mn_nrb/Caddyfile" "$mn_nrb"/profiles/*/Caddyfile; do
+    [[ -f $f ]] || continue
+    grep -q "$mn_orb" "$f" 2>/dev/null || continue
+    tmp="$(mktemp "${f}.XXXXXX")" || return 1
+    # shellcheck disable=SC2015 # the cleanup arm is wanted on either failure
+    sed "s|$mn_orb|$mn_nrb|g" "$f" >"$tmp" && mv -f "$tmp" "$f" || { rm -f "$tmp"; return 1; }
+  done
+  return 0
+}
+
+mn_svc_new_plist() { # mn_svc_new_plist <new label> <old file>: the new plist keeps the old text, with its label and the era bases swapped
+  local nl=$1 src=$2 tmp
+  local dst="$HOME/Library/LaunchAgents/$nl.plist"
+  tmp="$(mktemp "$HOME/Library/LaunchAgents/.$nl.XXXXXX")" || return 1
+  # shellcheck disable=SC2015 # the cleanup arm is wanted on either failure
+  sed -e "s|<key>Label</key><string>[^<]*</string>|<key>Label</key><string>$nl</string>|" \
+      -e "s|$mn_ocb|$mn_ncb|g" -e "s|$mn_orb|$mn_nrb|g" \
+      "$src" >"$tmp" && mv -f "$tmp" "$dst" || { rm -f "$tmp"; return 1; }
+}
+
+mn_step_6() { # the service files: park the old label, write the new one, and start every profile that was serving
+  local p st port mode ready sfx olabel nlabel oldf newf cdir rdir ounit nunit src tmp f
+  while IFS=$'\t' read -r p st _ port mode ready; do
+    sfx="$(mn_sfx "$p")"; olabel="foundation.d.share$sfx"; nlabel="so.console.handout$sfx"
+    cdir="$(mn_pcd "$p" "$mn_ncb")"; rdir="$(mn_pcd "$p" "$mn_nrb")"
+    oldf="$HOME/Library/LaunchAgents/$olabel.plist"; newf="$HOME/Library/LaunchAgents/$nlabel.plist"
+    if [[ -f $oldf || -f $oldf.parked || -f $mn_dir/services/$olabel.plist || -f $newf ]]; then
+      [[ ! -f $oldf ]] || mv "$oldf" "$oldf.parked" || return 1
+      if [[ ! -f $newf ]]; then
+        src=""; for f in "$oldf.parked" "$mn_dir/services/$olabel.plist" "$oldf"; do [[ -f $f ]] && { src=$f; break; }; done
+        [[ -z $src ]] || mn_svc_new_plist "$nlabel" "$src" || return 1
+      fi
+    fi
+    ounit="$mn_xdg/systemd/user/$olabel.service"; nunit="$mn_xdg/systemd/user/$nlabel.service"
+    if [[ -f $ounit || -f $nunit ]]; then
+      if [[ -f $ounit ]]; then
+        systemctl --user disable --now "$olabel.service" >/dev/null 2>&1 || true
+      fi
+      if [[ ! -f $nunit && -f $ounit ]]; then
+        tmp="$(mktemp "$mn_xdg/systemd/user/.$nlabel.XXXXXX")" || return 1
+        # shellcheck disable=SC2015 # the cleanup arm is wanted on either failure
+        sed -e "s|$mn_ocb|$mn_ncb|g" -e "s|$mn_orb|$mn_nrb|g" "$ounit" >"$tmp" && mv -f "$tmp" "$nunit" || { rm -f "$tmp"; return 1; }
+        systemctl --user daemon-reload >/dev/null 2>&1 || true
+      fi
+      if [[ $st == serving ]]; then
+        systemctl --user enable --now "$nlabel.service" >/dev/null 2>&1 || return 1
+      fi
+    fi
+    if [[ $st == serving && ! -f $nunit ]]; then
+      mn_child "$p" "$cdir" "$rdir" "$nlabel" start >/dev/null 2>&1 || return 1
+    fi
+  done < <(mn_profs)
+  return 0
+}
+
+mn_step_7() { # the verify pass: every profile that was serving answers on its port and still lists the plan's links
+  local p st port mode ready cdir rdir i ok pidf id
+  while IFS=$'\t' read -r p st _ port mode ready; do
+    [[ $st == serving ]] || continue
+    cdir="$(mn_pcd "$p" "$mn_ncb")"; rdir="$(mn_pcd "$p" "$mn_nrb")"; pidf="$rdir/serve.pid"
+    ok=0
+    for i in $(seq 1 40); do
+      [[ -f $pidf ]] && kill -0 "$(cat "$pidf" 2>/dev/null)" 2>/dev/null \
+        && listening "$port" && curl -sf -o /dev/null "http://127.0.0.1:$port/healthz" 2>/dev/null && { ok=1; break; }
+      sleep 0.5
+    done
+    [[ $ok == 1 ]] || return 1
+    if [[ $ready == true ]]; then
+      ok=0
+      for i in $(seq 1 20); do
+        if [[ $mode == quick ]]; then [[ -s $rdir/quick.url ]] && { ok=1; break; }
+        elif [[ ${HANDOUT_TUNNEL:-1} == 0 ]]; then ok=1; break
+        else curl -sf -m 2 -o /dev/null "http://127.0.0.1:$((port + 1))/ready" 2>/dev/null && { ok=1; break; }
+        fi
+        sleep 0.5
+      done
+      [[ $ok == 1 ]] || return 1
+    fi
+    for id in $(jq -r --arg p "$p" '.profiles[] | select(.name == $p) | .links[]' <<<"$mn_doc"); do
+      awk -F'\t' -v id="$id" '$1 == id {f=1} END {exit !f}' "$rdir/index.tsv" 2>/dev/null || return 1
+    done
+  done < <(mn_profs)
+  return 0
+}
+
+mn_step_8() { # the parked service files move under .handout-names/services; the plan becomes the done record
+  local p st olabel pf
+  [[ -f $mn_done ]] && return 0
+  mkdir -p "$mn_dir/services" || return 1
+  while IFS=$'\t' read -r p st _; do
+    olabel="foundation.d.share$(mn_sfx "$p")"
+    pf="$HOME/Library/LaunchAgents/$olabel.plist.parked"
+    [[ ! -f $pf ]] || mv "$pf" "$mn_dir/services/$olabel.plist" || return 1
+  done < <(mn_profs)
+  mv "$mn_plan" "$mn_done" || return 1
+}
+
+mn_undo() { # the rollback, in reverse order and idempotent; it may run after any kill point or over the done record
+  trap ':' INT TERM 2>/dev/null || true   # a signal during undo does not re-enter it; the undo finishes
+  local doc="$mn_plan"; [[ -f $doc ]] || doc="$mn_done"; [[ -f $doc ]] || return 0
+  mn_doc="$(cat "$doc")"
+  local p st port mode ready sfx olabel nlabel cdir rdir i f lb old new nv lbcdrd
+  # stop whatever serves under either base
+  while IFS=$'\t' read -r p st _ port mode ready; do
+    [[ $st == serving ]] || continue
+    sfx="$(mn_sfx "$p")"; nlabel="so.console.handout$sfx"; olabel="foundation.d.share$sfx"
+    for lbcdrd in "$mn_ncb:$mn_nrb:$nlabel" "$mn_ocb:$mn_orb:$olabel"; do
+      IFS=: read -r cdir rdir lb <<<"$lbcdrd"
+      cdir="$(mn_pcd "$p" "$cdir")"; rdir="$(mn_pcd "$p" "$rdir")"
+      mn_live "$rdir" || continue
+      mn_child "$p" "$cdir" "$rdir" "$lb" stop >/dev/null 2>&1 || true
+      for i in $(seq 1 50); do mn_live "$rdir" || break; sleep 0.2; done
+    done
+  done < <(mn_profs)
+  # the service files: unload the new label, restore the old file
+  while IFS=$'\t' read -r p st _ port mode ready; do
+    sfx="$(mn_sfx "$p")"; olabel="foundation.d.share$sfx"; nlabel="so.console.handout$sfx"
+    svc_unload "$nlabel" 2>/dev/null || true
+    rm -f "$HOME/Library/LaunchAgents/$nlabel.plist" 2>/dev/null || true
+    f=""
+    [[ -f $HOME/Library/LaunchAgents/$olabel.plist.parked ]] && f="$HOME/Library/LaunchAgents/$olabel.plist.parked"
+    [[ -z $f && -f $mn_dir/services/$olabel.plist ]] && f="$mn_dir/services/$olabel.plist"
+    if [[ -n $f && ! -e $HOME/Library/LaunchAgents/$olabel.plist ]]; then mv "$f" "$HOME/Library/LaunchAgents/$olabel.plist" 2>/dev/null || true; fi
+    nunit="$mn_xdg/systemd/user/$nlabel.service"; ounit="$mn_xdg/systemd/user/$olabel.service"
+    if [[ -f $nunit || -f $ounit ]]; then
+      systemctl --user disable --now "$nlabel.service" >/dev/null 2>&1 || true
+      rm -f "$nunit"
+      [[ $st == serving ]] && systemctl --user enable --now "$olabel.service" >/dev/null 2>&1 || true
+      systemctl --user daemon-reload >/dev/null 2>&1 || true
+    fi
+  done < <(mn_profs)
+  # the compat links go, then the bases come back
+  [[ -L $mn_ocb ]] && rm -f "$mn_ocb"
+  [[ ! -e $mn_ocb && ! -L $mn_ocb && -e $mn_ncb ]] && mv "$mn_ncb" "$mn_ocb"
+  [[ -L $mn_orb ]] && rm -f "$mn_orb"
+  [[ ! -e $mn_orb && ! -L $mn_orb && -e $mn_nrb ]] && mv "$mn_nrb" "$mn_orb"
+  true
+  # the Keychain items: the new value (a later rotation included) goes back to the old name
+  while IFS=$'\t' read -r old new; do
+    [[ -n $old ]] || continue
+    nv="$(security find-generic-password -a handout -s "$new" -w 2>/dev/null)" || nv=""
+    if [[ -n $nv ]]; then
+      printf 'add-generic-password -U -a share -s "%s" -w "%s"\n' "$old" "$nv" | security -i >/dev/null 2>&1 || true
+      security delete-generic-password -a handout -s "$new" >/dev/null 2>&1 || true
+    fi
+  done < <(mn_items)
+  # a serve killed out from under its trap may have left a caddy on the port; reap before restarting
+  while IFS=$'\t' read -r p st _ port mode ready; do
+    [[ $st == serving ]] || continue
+    listening "$port" || continue
+    for cdir in "$(mn_pcd "$p" "$mn_orb")" "$(mn_pcd "$p" "$mn_nrb")"; do
+      pkill -f "caddy run --config ${cdir%/}/Caddyfile" 2>/dev/null || true
+    done
+    for i in $(seq 1 50); do listening "$port" || break; sleep 0.2; done
+  done < <(mn_profs)
+  # restart what was serving, under the old paths and labels
+  while IFS=$'\t' read -r p st _ port mode ready; do
+    [[ $st == serving ]] || continue
+    sfx="$(mn_sfx "$p")"; olabel="foundation.d.share$sfx"
+    cdir="$(mn_pcd "$p" "$mn_ocb")"; rdir="$(mn_pcd "$p" "$mn_orb")"
+    mn_child "$p" "$cdir" "$rdir" "$olabel" start >/dev/null 2>&1 || true
+  done < <(mn_profs)
+  rm -f "$mn_plan" "$mn_done"
+  rm -rf "$mn_dir/ops" "$mn_dir/services" 2>/dev/null || true
+  rmdir "$mn_dir" 2>/dev/null || true
+  return 0
+}
+
+mn_rollback() { # mn_rollback <yes>: handout migrate --names --rollback
+  local yes=$1
+  if [[ -f $mn_cleaned ]]; then
+    die_code names_no_rollback "the migration is cleaned up: the compat links and old Keychain items it would restore are gone" "the old names cannot come back; set up again with handout setup"
+  fi
+  [[ -f $mn_plan || -f $mn_done ]] || { echo "nothing to roll back to"; return 0; }
+  if [[ $yes != 1 ]]; then
+    [[ -t 0 ]] || die "rerun 'handout migrate --names --rollback --yes' to confirm"
+    local a; read -rp "Put the share-era names back (folders, service labels, Keychain items)? [y/N] " a
+    [[ $a == y* || $a == Y* ]] || die "aborted; nothing was changed"
+  fi
+  op_dir_override="$mn_dir/ops" lock_dir="$mn_dir"
+  op_begin migrate-names migrate --names --rollback --yes
+  mn_undo
+  rmdir "$mn_dir" 2>/dev/null || true
+  echo "rolled back to the share names"
+}
+
+mn_cleanup() { # mn_cleanup <yes>: removes the compat links, the old Keychain items and the parked service files; ends rollback
+  local yes=$1 old new
+  [[ ! -f $mn_plan ]] || die_code names_migrating "the name migration is unfinished; finish it or roll it back first" "handout migrate --names"
+  [[ -f $mn_done ]] || { echo "nothing to clean up"; return 0; }
+  if [[ $yes != 1 ]]; then
+    [[ -t 0 ]] || die "rerun 'handout migrate --names --cleanup --yes' to confirm"
+    local a; read -rp "Remove the compat links, the old Keychain items and the parked service files? Rollback stops working after this. [y/N] " a
+    [[ $a == y* || $a == Y* ]] || die "aborted; nothing was changed"
+  fi
+  mn_doc="$(cat "$mn_done")"
+  [[ ! -L $mn_ocb || $(readlink "$mn_ocb" 2>/dev/null) != "$mn_ncb" ]] || rm -f "$mn_ocb"
+  [[ ! -L $mn_orb || $(readlink "$mn_orb" 2>/dev/null) != "$mn_nrb" ]] || rm -f "$mn_orb"
+  while IFS=$'\t' read -r old new; do
+    [[ -n $old ]] || continue
+    security find-generic-password -a handout -s "$new" >/dev/null 2>&1 || continue   # the copy gone: keep the old item
+    security delete-generic-password -a share -s "$old" >/dev/null 2>&1 || true
+  done < <(mn_items)
+  rm -rf "$mn_dir/services" 2>/dev/null || true
+  mv "$mn_done" "$mn_cleaned" || die "could not write $mn_cleaned"
+  echo "cleaned up: compat links, old Keychain items and parked service files removed"
+}
+
+mn_run() { # mn_run <dry> <yes>: the dry run prints the plan only; the run asks, then walks the steps under the lock
+  local dry=$1 yes=$2 det s a
+  det="$(mn_detect)"
+  case $det in
+    migrating) mn_doc="$(cat "$mn_plan")" ;;
+    share) ;;
+    mixed) die_code names_mixed "$names_mixed_msg" "$names_mixed_next" ;;
+    *) echo "already on handout names; nothing to do"; return 0 ;;
+  esac
+  if [[ $det == share ]]; then
+    mn_preflight "$dry"
+    mn_doc="$(mn_collect)" || die "could not collect the migration plan"
+  fi
+  mn_plan_print
+  if [[ $dry == 1 ]]; then
+    echo "nothing was changed; run: handout migrate --names"
+    return 0
+  fi
+  if [[ $yes != 1 ]]; then
+    [[ -t 0 ]] || die "rerun 'handout migrate --names --yes' to confirm"
+    read -rp "Rename the share-era folders, service labels and Keychain items to the handout era? [y/N] " a
+    [[ $a == y* || $a == Y* ]] || die "aborted; nothing was changed"
+  fi
+  op_dir_override="$mn_dir/ops" lock_dir="$mn_dir"
+  op_begin migrate-names migrate --names --yes
+  trap 'mn_trap=1' INT TERM
+  mn_trap=""
+  mn_fail_code=names_verify_failed
+  for s in 1 2 3 4 5 6 7 8; do
+    op_step "$s"
+    [[ -z $mn_trap ]] || { mn_undo; die_code "$mn_fail_code" "migrate --names was interrupted at step $s and rolled back to the old names" "handout migrate --names"; }
+    "mn_step_$s" || { mn_undo; die_code "$mn_fail_code" "migrate --names failed at step $s and rolled back to the old names" "handout migrate --names"; }
+    [[ -z $mn_trap ]] || { mn_undo; die_code "$mn_fail_code" "migrate --names was interrupted at step $s and rolled back to the old names" "handout migrate --names"; }
+  done
+  trap - INT TERM
+  op_done
+  echo "migrated to handout names"
+}
+
+cmd_migrate_names() { # handout migrate --names [--dry-run] [--yes] [--rollback|--cleanup]
+  local a dry=0 rb=0 clean=0 yes=0
+  for a in "$@"; do
+    case $a in
+      --names|--names=*) ;;
+      --dry-run) dry=1 ;;
+      --rollback) rb=1 ;;
+      --cleanup) clean=1 ;;
+      --yes) yes=1 ;;
+      *) die "usage: handout migrate --names [--dry-run] [--yes] [--rollback|--cleanup]" ;;
+    esac
+  done
+  [[ $((rb + clean)) -le 1 ]] || die "usage: handout migrate --names [--dry-run] [--yes] [--rollback|--cleanup]"
+  [[ $dry != 1 || $((rb + clean)) == 0 ]] || die "usage: handout migrate --names [--dry-run] [--yes] [--rollback|--cleanup]"
+  [[ -z $profile ]] || die "handout migrate --names covers the whole install; it takes no --profile"
+  mn_xdg="${XDG_CONFIG_HOME:-$HOME/.config}"; mn_dir="$mn_xdg/.handout-names"
+  mn_plan="$mn_dir/plan.json"; mn_done="$mn_dir/done.json"; mn_cleaned="$mn_dir/cleaned.json"
+  mn_ocb="$mn_xdg/share"; mn_ncb="$mn_xdg/handout"; mn_orb="$HOME/share"; mn_nrb="$HOME/handout"
+  if [[ $rb == 1 ]]; then mn_rollback "$yes"
+  elif [[ $clean == 1 ]]; then mn_cleanup "$yes"
+  else mn_run "$dry" "$yes"; fi
+}
+
 # --- serving ---
 
 write_caddyfile() { # write_caddyfile [check]: rendered from index.tsv; no-store: Cloudflare must not cache past rm or stop
@@ -1938,6 +2483,10 @@ serve_state() { # serve_state [healthz seconds]
 }
 
 cmd_serve() {
+  # MG-10 (SPEC-012): mid-rename a parked service file can fire serve with a path already moved; exit instead of creating it back
+  if [[ -f ${XDG_CONFIG_HOME:-$HOME/.config}/.handout-names/plan.json && ( ! -e $config_dir || ! -e $root ) ]]; then
+    die_code names_migrating "a name migration is between a rename and its compat link; serve retries when it lands" "handout migrate --names"
+  fi
   # serve's own dies record their code in $root/.serve-exit, so a crash loop under launchd keeps its reason (DEC-7, DEC-26);
   # a shell variable, never exported: caddy, cloudflared and the hourly prune never write it
   HANDOUT_EXIT_FILE="$root/.serve-exit"
@@ -2249,14 +2798,19 @@ cmd_stop() {
   r2_no_local
   running || { echo "not serving"; return 0; }
   local pid; pid="$(cat "$pidfile")"
-  if [[ -f $svc_plist ]]; then svc_unload
-  elif [[ -f $svc_unit ]]; then systemctl --user stop "$svc_label.service"
+  local alt_l managed=0; alt_l="$(svc_label_alt)"   # an old-era file's job goes down too; two loaded services restart each other
+  if [[ -f $svc_plist ]]; then svc_unload; managed=1
+  elif [[ -f $svc_unit ]]; then systemctl --user stop "$svc_label.service"; managed=1
+  # a bare kill first would TERM the serve and the unload below would TERM it again mid-trap, leaving a caddy orphan
+  elif [[ -n $alt_l && -f $HOME/Library/LaunchAgents/$alt_l.plist ]]; then svc_unload "$alt_l"; alt_l=""; managed=1
+  elif [[ -n $alt_l && -f ${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$alt_l.service ]]; then systemctl --user stop "$alt_l.service" >/dev/null 2>&1 || true; alt_l=""; managed=1
   else kill "$pid"; fi
-  local alt_l; alt_l="$(svc_label_alt)"   # an old-era file's job goes down too; two loaded services restart each other
   if [[ -n $alt_l ]]; then
-    if [[ -f $HOME/Library/LaunchAgents/$alt_l.plist ]]; then svc_unload "$alt_l"
-    elif [[ -f ${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$alt_l.service ]]; then systemctl --user stop "$alt_l.service" >/dev/null 2>&1 || true; fi
+    if [[ -f $HOME/Library/LaunchAgents/$alt_l.plist ]]; then svc_unload "$alt_l"; managed=1
+    elif [[ -f ${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$alt_l.service ]]; then systemctl --user stop "$alt_l.service" >/dev/null 2>&1 || true; managed=1; fi
   fi
+  # a serve still alive after the unload was never the loaded job; it dies here, exactly once
+  [[ $managed == 1 ]] && kill -0 "$pid" 2>/dev/null && kill "$pid" 2>/dev/null || true
   while kill -0 "$pid" 2>/dev/null; do sleep 0.2; done
   serve_exit_write stopped   # after the serve pid is gone, so serve's own post-wait record never lands on top of it
   rm -f "$root/quick.url"
@@ -3329,6 +3883,7 @@ health_worker_put() { # health_worker_put: the Worker pair the last healthz answ
 # file at the step it reached; the next run of the verb reports it and runs from step 1 again, each step
 # skipping what is already in place. The file never holds a token, a secret, or a single-use code.
 op_verb="" op_file="" op_of=0 op_n=0 op_name="" op_started=0 op_conc=0 op_rerun_json='[]' op_rerun="" op_rollback_json="" op_rollback=""
+op_dir_override=""   # a verb whose journal must outlive its root (migrate --names) journals under this dir instead of $root/ops
 op_prev_step="" op_prev_name="" op_prev_rerun=""   # op_prev_name: the step name a resuming verb reads (SPEC-009's join)
 op_steps_setup_tunnel() { printf '%s\n' "1 auth" "2 tunnel" "3 route" "4 dns" "5 token" "6 config" "7 service" "8 live"; }
 op_steps_setup_r2() { printf '%s\n' "1 alias" "2 worker" "3 bucket" "4 alias-domain" "5 routes" "6 snapshot" "7 alias-apps" "8 deploy" \
@@ -3363,7 +3918,7 @@ op_read() { # op_read <file>: op_r_* from one v1 journal file; 1 for a file that
 }
 op_write() { # the journal file at the current step, tmp + mv; a failed write (disk full) is ignored: the journal never blocks its verb
   [[ -n $op_file ]] || return 0
-  local tmp="$root/ops/.$op_verb.$$.json.tmp"
+  local tmp="${op_dir_override:-$root/ops}/.$op_verb.$$.json.tmp"
   if jq -nc --arg verb "$op_verb" --argjson step "$op_n" --argjson of "$op_of" --arg name "$op_name" --argjson pid "$$" \
       --arg start "$(own_start)" --argjson started "$op_started" --argjson rerun_argv "$op_rerun_json" --arg rerun "$op_rerun" \
       --argjson id "${op_id_json:-null}" --arg rb "$op_rollback" --argjson rb_argv "${op_rollback_json:-null}" \
@@ -3391,11 +3946,15 @@ op_begin() { # op_begin <verb> [--concurrent] <rerun args...> [-- <rollback args
   if [[ ${#rb[@]} -gt 0 ]]; then
     op_rollback_json="$(op_argv_json ${pfx[@]+"${pfx[@]}"} "${rb[@]}")"; op_rollback="$(op_display ${pfx[@]+"${pfx[@]}"} "${rb[@]}")"
   fi
-  mk_root; mkdir -p "$root/ops" 2>/dev/null && chmod 700 "$root/ops" 2>/dev/null
-  op_file="$root/ops/$verb.$$.json"
+  if [[ -n $op_dir_override ]]; then   # a verb whose journal must outlive its root (migrate --names) parks it elsewhere
+    mkdir -p "$op_dir_override" 2>/dev/null && chmod 700 "$op_dir_override" 2>/dev/null
+  else
+    mk_root; mkdir -p "$root/ops" 2>/dev/null && chmod 700 "$root/ops" 2>/dev/null
+  fi
+  op_file="${op_dir_override:-$root/ops}/$verb.$$.json"
   if [[ $op_conc == 0 ]]; then   # one owner at a time: a live run of this verb refuses; a dead one is reported and removed
     lock_take ops
-    for f in "$root/ops/$verb".*.json; do
+    for f in "${op_dir_override:-$root/ops}/$verb".*.json; do
       [[ -e $f && $f != "$op_file" ]] || continue
       if op_read "$f"; then
         if owner_live "$op_r_pid" "$op_r_start"; then
@@ -3419,12 +3978,14 @@ op_step() { # op_step <n>: the step this run reached; HANDOUT_PROGRESS=1 prints 
   if [[ ${HANDOUT_PROGRESS:-} == 1 ]]; then   # unprefixed, so a reader of the last "handout: " line never takes it for the error
     jq -nc --arg v "$op_verb" --argjson n "$op_n" --argjson of "$op_of" --arg name "$op_name" '{progress: {verb: $v, step: $n, of: $of, name: $name}}' >&2 2>/dev/null || true
   fi
-  if [[ ${HANDOUT_OP_PAUSE:-} == "$op_verb:$1" ]]; then   # held at this step until the release file appears, 60 s at most
-    local rel="$root/.op-release-$op_verb-$1" w=0
-    while [[ ! -e $rel && $w -lt 300 ]]; do sleep 0.2; w=$((w + 1)); done
-    rm -f "$rel"
-  fi
+  op_hold "$1"
   return 0
+}
+op_hold() { # op_hold <tag>: HANDOUT_OP_PAUSE=<verb>:<tag> holds at this point until the release file appears, 60 s at most (test seam); a step inside a verb may hold at more than one point
+  [[ ${HANDOUT_OP_PAUSE:-} == "$op_verb:$1" ]] || return 0
+  local rel="${op_dir_override:-$root}/.op-release-$op_verb-$1" w=0
+  while [[ ! -e $rel && $w -lt 300 ]]; do sleep 0.2; w=$((w + 1)); done
+  rm -f "$rel"
 }
 op_done() { # op_done: this run's file goes; a success also removes every dead journal of the profile, except dead adds, which only prune consumes (DEC-33)
   [[ -n $op_file ]] || return 0
@@ -3432,7 +3993,7 @@ op_done() { # op_done: this run's file goes; a success also removes every dead j
   [[ $op_conc == 0 ]] || return 0   # a concurrent verb (add) runs no sweep of its own
   local f
   lock_take ops
-  for f in "$root/ops/"*.json; do
+  for f in "${op_dir_override:-$root/ops}/"*.json; do
     [[ -e $f ]] || continue
     case ${f##*/} in add.*) continue ;; esac
     op_read "$f" || continue   # a file this handout cannot read (a newer CLI's?) goes only with the next run of its own verb
@@ -8999,7 +9560,7 @@ case "${1:-status}" in
   service) cmd_service "${2:-}" ;;
   add) shift; cmd_add "$@" ;;
   import) shift; cmd_import "$@" ;;
-  migrate) shift; cmd_migrate "$@" ;;
+  migrate) shift; case ${1:-} in --names|--names=*) cmd_migrate_names "$@" ;; *) cmd_migrate "$@" ;; esac ;;
   migrate-probe) cmd_migrate_probe ;;
   migrate-index) cmd_migrate_index ;;
   migrate-tunnel-id) cmd_migrate_tunnel_id ;;

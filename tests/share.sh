@@ -1613,6 +1613,400 @@ out=$(env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DI
 check "state.paths on an r2 profile names the share era" "share|~/share/profiles/r2x|~/.config/share/profiles/r2x" "$(jq -r '.paths.names + "|" + .paths.root + "|" + .paths.config_dir' <<<"$out")"
 fi
 
+# --- SPEC-012 R1b: handout migrate --names. Every case runs under a throwaway HOME with stateful stubs
+# (launchctl keeps the loaded labels and really starts the serve a plist describes, security keeps items,
+# uname says Darwin), so nothing reaches the real login session, LaunchAgents or Keychain.
+section_always "names: SPEC-012 R1b migrate fixtures"
+MGSTUB="$WORK/mgstub"; mkdir -p "$MGSTUB"
+MGHOST="${h%%.*}"
+cat >"$MGSTUB/launchctl" <<'EOF'
+#!/bin/bash
+S="${MG_STATE:?}"; mkdir -p "$S/loaded"
+echo "launchctl $1 ${2##*/}" >>"$S/calls.log"
+pl() { sed -n "s#.*<key>$2</key><string>\([^<]*\)</string>.*#\1#p" "$1" | head -1; }
+case $1 in
+  print)
+    case $2 in gui/*/*) [[ -f $S/loaded/${2##*/} ]] ;; *) [[ ! -e $S/no-session ]] ;; esac
+    exit $? ;;
+  bootstrap)
+    f=$3; [[ -f $f ]] || exit 5
+    l="$(pl "$f" Label)"
+    [[ -f $S/loaded/$l ]] && exit 5
+    cd_="$(pl "$f" HANDOUT_CONFIG_DIR)"; rt="$(pl "$f" HANDOUT_ROOT)"; pr="$(pl "$f" HANDOUT_PROFILE)"; pth="$(pl "$f" PATH)"
+    self="$(sed -n 's#.*<array><string>\([^<]*\)</string>.*#\1#p' "$f" | head -1)"
+    nohup env HANDOUT_CONFIG_DIR="$cd_" HANDOUT_ROOT="$rt" HANDOUT_PROFILE="$pr" PATH="$pth" MG_STATE="$S" HANDOUT_TUNNEL=0 HANDOUT_LIVE_CHECK=0 HANDOUT_CLIPBOARD=0 "${MG_BASH:-bash}" "$self" serve </dev/null >>"$S/serve-$l.log" 2>&1 &
+    echo $! >"$S/loaded/$l"
+    exit 0 ;;
+  bootout)
+    l=${2##*/}; [[ -f $S/loaded/$l ]] || exit 3
+    pid="$(cat "$S/loaded/$l")"; kill "$pid" 2>/dev/null
+    for _ in $(seq 1 60); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
+    rm -f "$S/loaded/$l"; exit 0 ;;
+  list) for f in "$S"/loaded/*; do [[ -f $f ]] && echo "$(cat "$f") 0 ${f##*/}"; done; exit 0 ;;
+  *) exit 0 ;;
+esac
+EOF
+cat >"$MGSTUB/security" <<'EOF'
+#!/bin/bash
+S="${MG_STATE:?}"; mkdir -p "$S/kc"
+one() { # one <verb> <args...>: the verb and its -s service are logged, never a value
+  local verb=$1 acct="" svc="" val="" show=0; shift
+  while [[ $# -gt 0 ]]; do
+    case $1 in
+      -a) acct=$2; shift 2 ;; -s) svc=$2; shift 2 ;;
+      -w) if [[ $verb == add-generic-password ]]; then val=$2; shift 2; else show=1; shift; fi ;;
+      *) shift ;;
+    esac
+  done
+  echo "$verb $svc" >>"$S/calls.log"
+  [[ ! -e $S/locked ]] || return 36
+  local f="$S/kc/$acct@@$svc"
+  case $verb in
+    add-generic-password) printf '%s' "$val" >"$f" ;;
+    find-generic-password) [[ -f $f ]] || return 44; if [[ $show == 1 ]]; then cat "$f"; echo; fi ;;
+    delete-generic-password) [[ -f $f ]] || return 44; rm -f "$f" ;;
+  esac
+  return 0
+}
+if [[ $1 == -i ]]; then
+  echo "-i" >>"$S/calls.log"
+  while IFS= read -r line; do eval "set -- $line"; one "$@" || exit $?; done
+  exit 0
+fi
+one "$@"
+EOF
+cat >"$MGSTUB/caddy" <<'EOF'
+#!/bin/bash
+if [[ -e ${MG_STATE:-/nonexistent}/caddy-fail && "$*" == *"/handout/"* ]]; then echo "caddy: refused by the test stub" >&2; exit 1; fi
+d="$(cd "$(dirname "$0")" && pwd)"
+real="$(PATH="$(printf ':%s:' "$PATH" | sed "s#:$d:#:#g; s#^:##; s#:\$##")" command -v caddy)"
+exec "$real" "$@"
+EOF
+real_uname="$(command -v uname)"
+# shellcheck disable=SC2016 # literal code for the stub, not this shell's expansion
+printf '#!/bin/bash\n[[ ${1:-} == -s ]] && { echo Darwin; exit 0; }\nexec %s "$@"\n' "$real_uname" >"$MGSTUB/uname"
+chmod +x "$MGSTUB/launchctl" "$MGSTUB/security" "$MGSTUB/caddy" "$MGSTUB/uname"
+MGU=(-u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_HOSTS -u HANDOUT_HOSTS
+     -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u SHARE_TUNNEL -u HANDOUT_TUNNEL -u SHARE_CLIPBOARD -u SHARE_CF_RETRY_SLEEP -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE)
+mg() { # mg <home> [VAR=value...] <args...>: the CLI under a throwaway HOME, local-only tunnel, stateful stubs; the suite's own bash runs it
+  local hm=$1; shift; local e=()
+  while [[ ${1:-} == *=* ]]; do e+=("$1"); shift; done
+  env "${MGU[@]}" HOME="$hm" MG_STATE="$hm.state" MG_BASH="$BASH" HANDOUT_TUNNEL=0 HANDOUT_LIVE_CHECK=0 HANDOUT_CLIPBOARD=0 \
+    HANDOUT_PROBE_DIRS="$hm/.local/bin" HANDOUT_CF_RETRY_SLEEP=0 PATH="$MGSTUB:$PATH" ${e[@]+"${e[@]}"} "$BASH" "$SH" "$@"
+}
+mg_code() { # mg_code <home> [VAR=value...] <args...>: the refusal code of the run (HANDOUT_ERROR_JSON), "none" when it printed none
+  local hm=$1; shift
+  { mg "$hm" HANDOUT_ERROR_JSON=1 "$@" 2>&1 || true; } | grep -o '"code":"[a-z_]*"' | tail -1 | cut -d'"' -f4 | grep . || echo none
+}
+mg_down() { # mg_down <home>: every serve the stubs or the CLI started under it is stopped and reaped
+  local hm=$1 f pid i
+  for f in "$hm.state"/loaded/*; do
+    [[ -f $f ]] || continue
+    pid="$(cat "$f")"; kill "$pid" 2>/dev/null
+    for i in $(seq 1 60); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
+  done
+  for f in "$hm"/share/serve.pid "$hm"/share/profiles/*/serve.pid "$hm"/handout/serve.pid "$hm"/handout/profiles/*/serve.pid; do
+    [[ -f $f ]] || continue
+    pid="$(cat "$f")"; kill "$pid" 2>/dev/null
+    for i in $(seq 1 60); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
+  done
+  rm -rf "$hm.state/loaded"
+}
+mg_wipe() { mg_down "$1"; rm -rf "$1" "$1.state" "$1.out"; }
+mg_tree() { # mg_tree <home>: "cksum mode path" for every file, "L path target" for every link; logs, pids, sockets and rendered Caddyfiles left out
+  (cd "$1" && find . \( -name '*.log' -o -name serve.pid -o -name admin.sock -o -name Caddyfile -o -name '.Caddyfile.*' -o -name .serve-exit -o -name quick.url \) -prune -o \
+    -path './.config/caddy' -prune -o -path './Library/Application Support' -prune -o \( -type f -o -type l \) -print | LC_ALL=C sort |
+    while IFS= read -r f; do if [[ -L $f ]]; then echo "L $f $(readlink "$f")"; else echo "$(cksum <"$f" | cut -d' ' -f1) $(perm "$f") $f"; fi; done)
+}
+mg_loaded() { find "$1.state/loaded" -type f 2>/dev/null | sed 's#.*/##' | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//'; }
+mg_get() { curl -s "http://127.0.0.1:$1/$2/f.txt"; }
+mg_calls() { wc -l <"$1.state/calls.log" 2>/dev/null | tr -d ' ' || echo 0; }
+mg_seed() { # mg_seed <home> <profile:port:mode>...: a share-era install; mode svc = login service and serving, bg = serving without a service, off = stopped
+  local hm=$1; shift; local spec p port mode cdir rdir id n=0 host
+  mg_wipe "$hm"
+  mkdir -p "$hm/.config/share" "$hm/share" "$hm/Library/LaunchAgents" "$hm/.local/bin" "$hm.state"
+  for spec in "$@"; do
+    IFS=: read -r p port mode <<<"$spec"
+    if [[ $p == default ]]; then cdir="$hm/.config/share"; rdir="$hm/share"; else cdir="$hm/.config/share/profiles/$p"; rdir="$hm/share/profiles/$p"; fi
+    host="mg-$p.example.test"; id="a0000$n"; n=$((n + 1))
+    mkdir -p "$cdir" "$rdir/pub/$id"
+    if [[ $mode == quick ]]; then printf 'mode=quick\nhosts=%s\nport=%s\n' "$MGHOST" "$port" >"$cdir/config"
+    else printf 'hostname=%s\ntunnel_id=tid-%s\ntunnel_name=share-mg-%s\nhosts=%s\nport=%s\n' "$host" "$p" "$p" "$MGHOST" "$port" >"$cdir/config"; fi
+    printf '%s\tf.txt\t/src/f.txt\t2026-01-01\t0\t\n' "$id" >"$rdir/index.tsv"
+    printf 'bytes of %s\n' "$p" >"$rdir/pub/$id/f.txt"
+  done
+  # tokens: one tunnel item and one api item per named profile, value text kept out of every argv log by the stub
+  for spec in "$@"; do
+    IFS=: read -r p port mode <<<"$spec"
+    [[ $mode != quick ]] || continue
+    host="mg-$p.example.test"; local sfx=""; [[ $p == default ]] || sfx=".$p"
+    MG_STATE="$hm.state" "$MGSTUB/security" add-generic-password -U -a share -s "share-tunnel$sfx:$host" -w "tokval-$p-tunnel" >/dev/null 2>&1
+    MG_STATE="$hm.state" "$MGSTUB/security" add-generic-password -U -a share -s "share-api$sfx:$host" -w "tokval-$p-api" >/dev/null 2>&1
+  done
+  for spec in "$@"; do
+    IFS=: read -r p port mode <<<"$spec"
+    case $mode in
+      svc) if [[ $p == default ]]; then mg "$hm" service install >/dev/null 2>&1; else mg "$hm" --profile "$p" service install >/dev/null 2>&1; fi ;;
+      bg|quick) if [[ $p == default ]]; then mg "$hm" start >/dev/null 2>&1; else mg "$hm" --profile "$p" start >/dev/null 2>&1; fi ;;
+    esac
+  done
+  : >>"$hm.state/calls.log"
+}
+MG_P0=$((base + 1500)); MG_P1=$((base + 1502)); MG_P2=$((base + 1504)); MG_P3=$((base + 1506))
+mg_ok() { # mg_ok <home> <label-prefix> <port-id pairs...>: every link answers 200 with its own bytes
+  local hm=$1 lab=$2; shift 2; local pr port id
+  for pr in "$@"; do
+    port=${pr%%:*}; id=${pr##*:}
+    check "$lab: link $id answers 200" "200" "$(wait_code 200 "http://127.0.0.1:$port/$id/f.txt")"
+  done
+  : "$hm"
+}
+
+if section "names: SPEC-012 R1b migrate --names (MG-01, MG-02, MG-03, MG-07, MG-09, MG-10, MG-11)"; then
+MGH="$WORK/m1"
+echo "--- MG-01: --dry-run changes nothing, prints the plan, makes no writing call ---"
+mg_seed "$MGH" "default:$MG_P0:svc" "work:$MG_P1:svc" "team:$MG_P2:off"
+mg_ok "$MGH" "MG-01 fixture" "$MG_P0:a00000" "$MG_P1:a00001"
+mg_t0="$(mg_tree "$MGH")"; mg_c0="$(mg_calls "$MGH")"
+out=$(mg "$MGH" migrate --names --dry-run 2>&1); rc=$?
+check "MG-01: --dry-run exits 0" "0" "$rc"
+check "MG-01: the whole HOME is unchanged (checksums, modes, links)" "$mg_t0" "$(mg_tree "$MGH")"
+check "MG-01: no launchctl or security call that writes" "0" "$(tail -n +$((mg_c0 + 1)) "$MGH.state/calls.log" | grep -cE '^(launchctl (bootstrap|bootout|kickstart)|add-generic-password|delete-generic-password|-i)')"
+check "MG-01: no plan file, no .handout-names folder" "0" "$([[ -e $MGH/.config/.handout-names ]] && echo 1 || echo 0)"
+check "MG-01: the plan names the config move" "1" "$(grep -c '^config *~/\.config/share -> ~/\.config/handout' <<<"$out")"
+check "MG-01: the plan names the links move" "1" "$(grep -c '^links *~/share -> ~/handout (3 links, 3 profiles)' <<<"$out")"
+check "MG-01: the plan counts the Keychain items" "1" "$(grep -c '^keys *6 Keychain items copied, old ones kept' <<<"$out")"
+check "MG-01: serving profiles restart, the stopped one stays" "2 1" "$(grep -c 'serving *restarts, down for a few seconds' <<<"$out") $(grep -c 'team *stopped *stays stopped' <<<"$out")"
+check "MG-01: the plan ends with the run line" "1" "$(grep -c '^nothing was changed; run: handout migrate --names$' <<<"$out")"
+check "MG-01: both serves still answer" "200 200" "$(code "http://127.0.0.1:$MG_P0/a00000/f.txt") $(code "http://127.0.0.1:$MG_P1/a00001/f.txt")"
+
+echo "--- MG-02: the full run ---"
+mg_pid0="$(cat "$MGH/share/serve.pid")"
+out=$(mg "$MGH" migrate --names --yes 2>&1); rc=$?
+[[ $rc == 0 ]] || while IFS= read -r line; do echo "    migrate: $line"; done <<<"$out"
+check "MG-02: the run exits 0" "0" "$rc"
+mg_ok "$MGH" "MG-02" "$MG_P0:a00000" "$MG_P1:a00001"
+check "MG-02: the bytes are the same" "bytes of default|bytes of work" "$(mg_get "$MG_P0" a00000)|$(mg_get "$MG_P1" a00001)"
+check "MG-02: only the new labels are loaded" "so.console.handout so.console.handout.work" "$(mg_loaded "$MGH")"
+check "MG-02: the serves restarted (new pid)" "1" "$([[ $mg_pid0 != "$(cat "$MGH/handout/serve.pid")" ]] && echo 1 || echo 0)"
+check "MG-02: no old path in any Caddyfile" "0" "$(grep -rl --include=Caddyfile "$MGH/share" "$MGH/handout" 2>/dev/null | grep -c .)"
+check "MG-02: the stopped profile stays stopped" "stopped" "$(mg "$MGH" --profile team state 2>/dev/null | jq -r .state)"
+check "MG-02: the old paths are compat links to the new folders" "1 1 1 1" "$([[ -L $MGH/share && $MGH/share -ef $MGH/handout ]] && echo 1 || echo 0) $([[ -L $MGH/.config/share && $MGH/.config/share -ef $MGH/.config/handout ]] && echo 1 || echo 0) $([[ -d $MGH/handout && ! -L $MGH/handout ]] && echo 1 || echo 0) $([[ -d $MGH/.config/handout && ! -L $MGH/.config/handout ]] && echo 1 || echo 0)"
+check "MG-02: state.paths names handout" "handout" "$(mg "$MGH" state 2>/dev/null | jq -r .paths.names)"
+check "MG-02: no parked service file left beside the new ones" "0" "$(find "$MGH/Library/LaunchAgents" -name '*.parked' | grep -c .)"
+check "MG-02: the old service files wait in .handout-names/services" "2" "$(find "$MGH/.config/.handout-names/services" -type f | grep -c .)"
+check "MG-02: done.json stays, plan.json is gone" "1 0" "$([[ -f $MGH/.config/.handout-names/done.json ]] && echo 1 || echo 0) $([[ -e $MGH/.config/.handout-names/plan.json ]] && echo 1 || echo 0)"
+check "MG-02: new Keychain items exist, old ones kept" "1 1" "$([[ -f $MGH.state/kc/handout@@handout-tunnel:mg-default.example.test ]] && echo 1 || echo 0) $([[ -f $MGH.state/kc/share@@share-api.work:mg-work.example.test ]] && echo 1 || echo 0)"
+check "MG-02: the copy matches the source by value" "tokval-default-tunnel|tokval-work-api" "$(cat "$MGH.state/kc/handout@@handout-tunnel:mg-default.example.test")|$(cat "$MGH.state/kc/handout@@handout-api.work:mg-work.example.test")"
+check "KC-03: no token value in the stub's argv log, the output or the plan" "0" "$({ cat "$MGH.state/calls.log" "$MGH/.config/.handout-names/done.json"; echo "$out"; } | grep -c 'tokval-')"
+check "MG-02: the output reports the end state" "1" "$(grep -c '^migrated to handout names' <<<"$out")"
+
+echo "--- MG-03: a second run does nothing ---"
+mg_t1="$(mg_tree "$MGH")"; mg_pid1="$(cat "$MGH/handout/serve.pid")"; mg_c1="$(mg_calls "$MGH")"
+out=$(mg "$MGH" migrate --names --yes 2>&1); rc=$?
+check "MG-03: exits 0 with 'nothing to do'" "0 1" "$rc $(grep -c 'already on handout names; nothing to do' <<<"$out")"
+check "MG-03: same pid, nothing written, no launchctl or security write" "$mg_pid1 $mg_t1 0" "$(cat "$MGH/handout/serve.pid") $(mg_tree "$MGH") $(tail -n +$((mg_c1 + 1)) "$MGH.state/calls.log" | grep -cE '^(launchctl (bootstrap|bootout)|add-generic|delete-generic|-i)')"
+
+echo "--- MG-11: --cleanup removes what rollback needs, --rollback then refuses ---"
+out=$(mg "$MGH" migrate --names --cleanup 2>&1 </dev/null); rc=$?
+check "MG-11: --cleanup without a terminal and without --yes refuses" "1" "$rc"
+out=$(mg "$MGH" migrate --names --cleanup --yes 2>&1); rc=$?
+check "MG-11: --cleanup --yes exits 0" "0" "$rc"
+check "MG-11: the compat links are gone" "0 0" "$([[ -e $MGH/share || -L $MGH/share ]] && echo 1 || echo 0) $([[ -e $MGH/.config/share || -L $MGH/.config/share ]] && echo 1 || echo 0)"
+check "MG-11: the old Keychain items are gone, the new ones stay" "0 6" "$(find "$MGH.state/kc" -name 'share@@*' | grep -c .) $(find "$MGH.state/kc" -name 'handout@@*' | grep -c .)"
+check "MG-11: the parked service files are gone" "0" "$(find "$MGH/.config/.handout-names/services" -type f 2>/dev/null | grep -c .)"
+check "MG-11: the links still answer through the new service" "200 200" "$(wait_code 200 "http://127.0.0.1:$MG_P0/a00000/f.txt") $(wait_code 200 "http://127.0.0.1:$MG_P1/a00001/f.txt")"
+check "MG-11: --rollback now refuses with names_no_rollback" "1 names_no_rollback" "$(mg "$MGH" migrate --names --rollback --yes >/dev/null 2>&1; echo $?) $(mg_code "$MGH" migrate --names --rollback --yes)"
+mg_down "$MGH"
+check "MG-11 end: every serve is reaped" "0" "$(find "$MGH/handout" -name serve.pid | while read -r f; do kill -0 "$(cat "$f")" 2>/dev/null && echo live; done | grep -c .)"
+
+echo "--- MG-07: each preflight refusal names its code and changes nothing ---"
+mg_refuse() { # mg_refuse <label> <home> <code> [VAR=value...]: dry-run and real run both refuse with the code, the tree stays
+  local lab=$1 hm=$2 want=$3; shift 3
+  local t0 c; t0="$(mg_tree "$hm")"
+  c="$(mg_code "$hm" "$@" migrate --names --yes)"
+  check "MG-07: $lab refuses with $want" "$want" "$c"
+  check "MG-07: $lab dry-run exits 1" "1" "$(mg "$hm" "$@" migrate --names --dry-run >/dev/null 2>&1; echo $?)"
+  check "MG-07: $lab changed nothing" "$t0" "$(mg_tree "$hm")"
+}
+mg_seed "$MGH" "default:$MG_P0:off"
+mkdir -p "$MGH/.config/handout"; : >"$MGH/.config/handout/config"
+mg_refuse "both configs" "$MGH" names_mixed
+mg_seed "$MGH" "default:$MG_P0:off"
+mkdir -p "$MGH/handout"; echo x >"$MGH/handout/keepme"
+mg_refuse "a non-empty ~/handout" "$MGH" names_target_taken
+mg_seed "$MGH" "default:$MG_P0:off"
+mkdir -p "$MGH/.config/handout"; echo x >"$MGH/.config/handout/keepme"
+mg_refuse "a non-empty ~/.config/handout" "$MGH" names_target_taken
+mg_seed "$MGH" "default:$MG_P0:off"
+mg_refuse "HANDOUT_PORT set" "$MGH" names_env_override HANDOUT_PORT=9
+mg_refuse "SHARE_ROOT set" "$MGH" names_env_override SHARE_ROOT="$MGH/share"
+mg_seed "$MGH" "default:$MG_P0:off" "q:$MG_P1:quick"
+check "MG-07 fixture: the quick profile serves" "serving" "$(mg "$MGH" --profile q state 2>/dev/null | jq -r .state)"
+mg_refuse "a serving quick profile" "$MGH" names_quick_live
+mg "$MGH" --profile q stop >/dev/null 2>&1
+check "MG-07: a stopped quick profile does not refuse" "none" "$(mg_code "$MGH" migrate --names --dry-run)"
+mg_seed "$MGH" "default:$MG_P0:off"
+printf '#!/bin/bash\necho 0.9.0\n' >"$MGH/.local/bin/share"; chmod +x "$MGH/.local/bin/share"
+mg_refuse "an older share in a probe path" "$MGH" names_old_cli
+mg_seed "$MGH" "default:$MG_P0:off"
+: >"$MGH.state/locked"
+check "MG-07: a locked Keychain refuses names_keychain (real run)" "names_keychain" "$(mg_code "$MGH" migrate --names --yes)"
+check "MG-07: a locked Keychain does not stop the dry run (it skips the probe)" "0" "$(mg "$MGH" migrate --names --dry-run >/dev/null 2>&1; echo $?)"
+rm -f "$MGH.state/locked"
+mg_seed "$MGH" "default:$MG_P0:off"
+mg_t0="$(mg_tree "$MGH")"
+HANDOUT_OP_PAUSE=add:2 mg "$MGH" state-fn op-run add 3 >/dev/null 2>&1 &
+mg_hold=$!
+for _ in $(seq 1 50); do ls "$MGH"/share/ops/add.*.json >/dev/null 2>&1 && break; sleep 0.2; done
+out=$(mg "$MGH" HANDOUT_ERROR_JSON=1 migrate --names --yes 2>&1); rc=$?
+check "MG-07: a live journal in any profile refuses op_running" "1 1" "$rc $(grep -c '"code":"op_running"' <<<"$out")"
+kill -9 "$(jq -r .pid "$MGH"/share/ops/add.*.json)" 2>/dev/null; wait "$mg_hold" 2>/dev/null
+rm -rf "$MGH/share/ops" "$MGH/share/.lock-ops"; : "$mg_t0"
+mg_seed "$MGH" "default:$MG_P0:off"
+mg_long=""; mg_lit="/share/profiles//admin.sock"; mg_need=$((102 - ${#MGH} - ${#mg_lit} + 0)); [[ $mg_need -ge 1 && $mg_need -le 32 ]] && mg_long="$(printf 'p%.0s' $(seq 1 "$mg_need"))"
+if [[ -n $mg_long ]]; then
+  mkdir -p "$MGH/.config/share/profiles/$mg_long" "$MGH/share/profiles/$mg_long"
+  printf 'hostname=mg-long.example.test\ntunnel_id=tid-long\nhosts=%s\nport=%s\n' "$MGHOST" "$MG_P3" >"$MGH/.config/share/profiles/$mg_long/config"
+  : >"$MGH/share/profiles/$mg_long/index.tsv"
+  out=$(mg "$MGH" migrate --names --yes 2>&1); rc=$?
+  check "MG-07: a root whose admin.sock would pass 103 bytes refuses" "1 1" "$rc $(grep -c 'admin.sock' <<<"$out")"
+  check "MG-07: the long root refusal changed nothing" "0" "$([[ -d $MGH/handout || -d $MGH/.config/handout ]] && echo 1 || echo 0)"
+else echo "  SKIP  the temp path leaves no room for a 103-byte admin.sock fixture"; fi
+mg_wipe "$MGH"
+
+echo "--- --names with --to is an error; the other migrate verb still parses (MG-09 guard) ---"
+mg_seed "$MGH" "default:$MG_P0:off"
+check "MG-09: migrate --names --to is refused" "1" "$(mg "$MGH" migrate --names --to some-host >/dev/null 2>&1; echo $?)"
+check "MG-09: --profile before migrate --names is refused" "1" "$(mg "$MGH" --profile team migrate --names --dry-run >/dev/null 2>&1; echo $?)"
+check "MG-09: migrate --to without --names still reaches its own usage line" "1 1" "$(mg "$MGH" migrate >/dev/null 2>&1; echo $?) $(mg "$MGH" migrate 2>&1 | grep -c 'migrate --to')"
+
+echo "--- MG-10: a serve from the old service between a rename and its link exits and creates nothing ---"
+mg_seed "$MGH" "default:$MG_P0:off"
+mkdir -p "$MGH/.config/.handout-names"; echo '{"v":1}' >"$MGH/.config/.handout-names/plan.json"
+mv "$MGH/share" "$MGH/handout"
+mg_serve_try() { # mg_serve_try <home>: serve pinned to the old paths, as the old service file runs it; the refusal code, or "served" (killed after 6 s)
+  local hm=$1 i pid
+  mg "$hm" HANDOUT_ERROR_JSON=1 HANDOUT_CONFIG_DIR="$hm/.config/share" HANDOUT_ROOT="$hm/share" serve >"$hm.out" 2>&1 &
+  local bg=$!
+  for i in $(seq 1 30); do kill -0 "$bg" 2>/dev/null || break; sleep 0.2; done
+  if kill -0 "$bg" 2>/dev/null; then
+    [[ ! -f $hm/share/serve.pid ]] || kill "$(cat "$hm/share/serve.pid")" 2>/dev/null
+    wait "$bg" 2>/dev/null; echo served; return 0
+  fi
+  wait "$bg" 2>/dev/null; grep -o '"code":"[a-z_]*"' "$hm.out" | tail -1 | cut -d'"' -f4
+}
+check "MG-10: root renamed, no link yet: serve exits names_migrating" "names_migrating" "$(mg_serve_try "$MGH")"
+check "MG-10: no new ~/share was made" "0" "$([[ -e $MGH/share ]] && echo 1 || echo 0)"
+mv "$MGH/handout" "$MGH/share"; mv "$MGH/.config/share" "$MGH/.config/handout"
+check "MG-10: config renamed, no link yet: serve exits names_migrating" "names_migrating" "$(mg_serve_try "$MGH")"
+check "MG-10: no new ~/.config/share was made" "0" "$([[ -e $MGH/.config/share ]] && echo 1 || echo 0)"
+ln -s "$MGH/.config/handout" "$MGH/.config/share"
+check "MG-10: with both paths in place the guard lets serve through" "served" "$(mg_serve_try "$MGH")"
+mg_wipe "$MGH"
+fi
+
+if section "names: SPEC-012 R1b migrate --names crash, rollback and verify (MG-04, MG-05, MG-06, MG-08)"; then
+MGH="$WORK/m2"
+mg_kill_at() { # mg_kill_at <home> <tag>: migrate held at op step <tag> (4a and 5a: between the rename and its link), then kill -9
+  local hm=$1 tag=$2 i pid
+  HANDOUT_OP_PAUSE="migrate-names:$tag" mg "$hm" migrate --names --yes >"$hm.out" 2>&1 &
+  local bg=$!
+  for i in $(seq 1 200); do
+    case $tag in
+      4a) [[ -d $hm/.config/handout && ! -e $hm/.config/share && ! -L $hm/.config/share ]] && break ;;
+      5a) [[ -d $hm/handout && ! -e $hm/share && ! -L $hm/share ]] && break ;;
+      *) jq -e --argjson n "$tag" '.step == $n' "$hm"/.config/.handout-names/ops/migrate-names.*.json >/dev/null 2>&1 && break ;;
+    esac
+    sleep 0.2
+  done
+  pid="$(jq -r .pid "$hm"/.config/.handout-names/ops/migrate-names.*.json 2>/dev/null | head -1)"
+  [[ -z $pid ]] || kill -9 "$pid" 2>/dev/null
+  wait "$bg" 2>/dev/null
+  return 0
+}
+mg_expect_migrated() { # mg_expect_migrated <home> <label>
+  local hm=$1 lab=$2
+  mg_ok "$hm" "$lab" "$MG_P0:a00000"
+  check "$lab: only the new label is loaded" "so.console.handout" "$(mg_loaded "$hm")"
+  check "$lab: compat links, done.json, no plan" "1 1 1 0" "$([[ -L $hm/share && -L $hm/.config/share ]] && echo 1 || echo 0) $([[ -d $hm/handout && -d $hm/.config/handout ]] && echo 1 || echo 0) $([[ -f $hm/.config/.handout-names/done.json ]] && echo 1 || echo 0) $([[ -e $hm/.config/.handout-names/plan.json ]] && echo 1 || echo 0)"
+  check "$lab: no old path in any Caddyfile" "0" "$(grep -rl --include=Caddyfile "$hm/share" "$hm/handout" 2>/dev/null | grep -c .)"
+  check "$lab: the stopped profile stays stopped" "stopped" "$(mg "$hm" --profile team state 2>/dev/null | jq -r .state)"
+}
+echo "--- MG-04: kill -9 at each of the 8 steps and between each rename and its link, then run again ---"
+for tag in 1 2 3 4 4a 5 5a 6 7 8; do
+  mg_seed "$MGH" "default:$MG_P0:svc" "team:$MG_P2:off"
+  mg_kill_at "$MGH" "$tag"
+  if [[ $tag == 4 ]]; then
+    check "NA: version works while a plan exists" "0" "$(mg "$MGH" version >/dev/null 2>&1; echo $?)"
+    check "NA: help works while a plan exists" "0" "$(mg "$MGH" help >/dev/null 2>&1; echo $?)"
+    check "NA: profiles --json works while a plan exists" "0 1" "$(mg "$MGH" profiles --json >/dev/null 2>&1; echo $?) $(mg "$MGH" profiles --json 2>/dev/null | jq -e '.profiles | length >= 1' >/dev/null && echo 1 || echo 0)"
+    check "NA: status refuses names_migrating while a plan exists" "names_migrating" "$(mg_code "$MGH" status)"
+    check "NA: migrate --names --dry-run works while a plan exists" "0" "$(mg "$MGH" migrate --names --dry-run >/dev/null 2>&1; echo $?)"
+  fi
+  out=$(mg "$MGH" migrate --names --yes 2>&1); rc=$?
+  [[ $rc == 0 ]] || while IFS= read -r line; do echo "    resume@$tag: $line"; done <<<"$out"
+  check "MG-04: kill at $tag, the next run exits 0" "0" "$rc"
+  mg_expect_migrated "$MGH" "MG-04 kill@$tag"
+  mg_down "$MGH"
+done
+
+echo "--- MG-05: the same kills, then --rollback ---"
+for tag in 3 4a 5 6 7; do
+  mg_seed "$MGH" "default:$MG_P0:svc" "team:$MG_P2:off"
+  mg_s0="$(mg_tree "$MGH")"
+  mg_kill_at "$MGH" "$tag"
+  out=$(mg "$MGH" migrate --names --rollback --yes 2>&1); rc=$?
+  [[ $rc == 0 ]] || while IFS= read -r line; do echo "    rollback@$tag: $line"; done <<<"$out"
+  check "MG-05: kill at $tag, --rollback exits 0" "0" "$rc"
+  check "MG-05: kill at $tag, the tree matches the start" "$mg_s0" "$(mg_tree "$MGH")"
+  check "MG-05: kill at $tag, the old service is loaded and the link answers" "foundation.d.share 200" "$(mg_loaded "$MGH") $(wait_code 200 "http://127.0.0.1:$MG_P0/a00000/f.txt")"
+  mg_down "$MGH"
+done
+echo "--- MG-05: --rollback on a finished run, with a token that changed after the migration ---"
+mg_seed "$MGH" "default:$MG_P0:svc" "team:$MG_P2:off"
+mg_s0="$(mg_tree "$MGH")"
+mg "$MGH" migrate --names --yes >/dev/null 2>&1
+MG_STATE="$MGH.state" "$MGSTUB/security" add-generic-password -U -a handout -s "handout-tunnel:mg-default.example.test" -w tokval-rotated >/dev/null 2>&1
+out=$(mg "$MGH" migrate --names --rollback --yes 2>&1); rc=$?
+check "MG-05: --rollback after a finished run exits 0" "0" "$rc"
+check "MG-05: the old item got the changed token back, the new item is gone" "tokval-rotated 0" "$(cat "$MGH.state/kc/share@@share-tunnel:mg-default.example.test") $(find "$MGH.state/kc" -name 'handout@@*' | grep -c .)"
+check "MG-05: the tree matches the start (apart from the rotated token)" "$mg_s0" "$(mg_tree "$MGH")"
+check "MG-05: old service loaded, link answers, no new folders" "foundation.d.share 200 0" "$(mg_loaded "$MGH") $(wait_code 200 "http://127.0.0.1:$MG_P0/a00000/f.txt") $([[ -e $MGH/handout || -e $MGH/.config/handout || -e $MGH/.config/.handout-names ]] && echo 1 || echo 0)"
+check "MG-05: a rolled-back run starts over (migrate again works)" "0" "$(mg "$MGH" migrate --names --yes >/dev/null 2>&1; echo $?)"
+mg_down "$MGH"
+
+echo "--- MG-06: a verify failure rolls back by itself ---"
+mg_seed "$MGH" "default:$MG_P0:svc" "bg:$MG_P1:bg" "team:$MG_P2:off"
+mg_s0="$(mg_tree "$MGH")"
+: >"$MGH.state/caddy-fail"
+out=$(mg "$MGH" HANDOUT_ERROR_JSON=1 migrate --names --yes 2>&1); rc=$?
+check "MG-06: the run exits 1 with names_verify_failed" "1 1" "$rc $(grep -c '"code":"names_verify_failed"' <<<"$out")"
+check "MG-06: the tree matches the start" "$mg_s0" "$(mg_tree "$MGH")"
+rm -f "$MGH.state/caddy-fail"
+check "MG-06: the old service is loaded and both links answer" "foundation.d.share 200 200" "$(mg_loaded "$MGH") $(wait_code 200 "http://127.0.0.1:$MG_P0/a00000/f.txt") $(wait_code 200 "http://127.0.0.1:$MG_P1/a00001/f.txt")"
+check "MG-06: no plan file is left, so other verbs work" "0 0" "$([[ -e $MGH/.config/.handout-names/plan.json ]] && echo 1 || echo 0) $(mg "$MGH" ls >/dev/null 2>&1; echo $?)"
+mg_down "$MGH"
+
+echo "--- MG-08: a v0.10.0 CLI works on a migrated install through the compat links ---"
+old_bin="$WORK/handout-v0100"
+git -C "$(dirname "$SH")/.." show v0.10.0:bin/handout >"$old_bin" 2>/dev/null || : >"$old_bin"
+if [[ -s $old_bin ]]; then
+  mg_seed "$MGH" "default:$MG_P0:off"
+  mg "$MGH" migrate --names --yes >/dev/null 2>&1
+  mg_old() { env "${MGU[@]}" HOME="$MGH" MG_STATE="$MGH.state" SHARE_TUNNEL=0 SHARE_CLIPBOARD=0 SHARE_LIVE_CHECK=0 PATH="$MGSTUB:$PATH" "$BASH" "$old_bin" "$@"; }
+  check "MG-08: the old CLI's ls lists the migrated link" "2" "$(mg_old ls 2>/dev/null | grep -c a00000)"
+  check "MG-08: the old CLI's state reads the install" "stopped" "$(mg_old state 2>/dev/null | jq -r .state)"
+  printf 'old cli adds\n' >"$WORK/mg-old-add.txt"
+  mg_old add --ttl never "$WORK/mg-old-add.txt" >/dev/null 2>&1
+  check "MG-08: the old CLI's add lands under the new folder (through the link)" "1" "$(find "$MGH/handout/pub" -name mg-old-add.txt | grep -c .)"
+  mg_old stop >/dev/null 2>&1
+  check "MG-08: the new CLI still reads what the old one added" "2" "$(mg "$MGH" state 2>/dev/null | jq '.shares | length')"
+  mg_down "$MGH"
+else echo "  SKIP  the v0.10.0 tag is not in this clone; MG-08 skipped"; fi
+mg_wipe "$MGH"
+fi
+
 if section "TASK-016 hardening"; then
 
 echo "--- cf() bounds a stalled Cloudflare call ---"
