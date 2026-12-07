@@ -27,6 +27,6 @@ Verdicts: pass, friction, bug.
 | ID | Kind | Finding | Outcome |
 |---|---|---|---|
 | F1 | friction (docs) | The invite line is all the admin sends, but the member's Mac must already have Handout and the Keychain. `docs/setup.md` 4i said "Paste the line on the member's Mac" with no install step, so a member without the CLI gets `command not found` | Fixed in `docs/setup.md` 4i: send the install line with the join line, members run macOS |
-| F2 | friction | `joined as m-ana-<8 hex>` shows the internal member id, not the name `ana`, and names neither the tenant host nor the next command. The member has to read the docs to learn `handout add ./file` | Not fixed (output change): command in the README of this folder |
+| F2 | friction | `joined as m-ana-<8 hex>` shows the internal member id, not the name `ana`, and names neither the tenant host nor the next command. The member has to read the docs to learn `handout add ./file` | Fixed: join now ends `next: handout add <file|dir> shares it on <host> as ana` (issue #95) |
 
 Not walked: an expired invite (`invite_expired`), a tampered code, a join over a busy port, a rotate. The suite covers these (`members: member machine (R7) and join`).

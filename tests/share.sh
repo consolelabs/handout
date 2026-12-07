@@ -226,6 +226,13 @@ check "server auto-started" "0" "$([[ -f $SHARE_ROOT/serve.pid ]] && kill -0 "$(
 check "link carries a 6-hex id" "1" "$(grep -cE "^https://$SHARE_HOSTNAME/[0-9a-f]{6}/guide/\$" <<<"$dir_url")"
 bash "$SH" add "$src/.env" >/dev/null 2>&1
 check "a bare dotfile is refused" 1 "$?"
+# add answers a when-does-it-end question without touching the link line callers parse
+echo exp >"$WORK/exp.md"   # outside $WORK/wt, which a later section moves away to make "source gone"
+add_err=$(bash "$SH" add "$WORK/exp.md" 2>&1 >/dev/null); rc=$?
+check "add prints the expiry date on stderr, after the bare link on stdout" "0|1" "$rc|$(grep -c '^handout: expires [0-9]\{4\}-[0-9]\{2\}-[0-9]\{2\}$' <<<"$add_err")"
+add_err=$(bash "$SH" add --ttl never "$WORK/exp.md" 2>&1 >/dev/null)
+check "add --ttl never says expires never" "1" "$(grep -c '^handout: expires never$' <<<"$add_err")"
+awk -F'\t' '$2=="exp.md"{print $1}' "$SHARE_ROOT/index.tsv" | while IFS= read -r i; do bash "$SH" rm "$i" >/dev/null 2>&1; done
 fi
 
 if section "add: a missing path is named"; then
@@ -347,10 +354,14 @@ hl_fresh
 cat >"$HL/bin/curl" <<'EOF'
 #!/bin/bash
 # a Cloudflare API stand-in with one CNAME per name. HL_DNS=403 refuses the delete, as the API does for a login cert; HL_DNS=get fails the lookup
-m=""; u=""; prev=""; for a in "$@"; do [[ $prev == -X ]] && m="$a"; case $a in https://*) u="${a#https://api.cloudflare.com/client/v4}" ;; esac; prev="$a"; done
+m=""; u=""; data=""; prev=""; for a in "$@"; do [[ $prev == -X ]] && m="$a"; [[ $prev == --data ]] && data="$a"; case $a in https://*) u="${a#https://api.cloudflare.com/client/v4}" ;; esac; prev="$a"; done
 echo "$m $u" >>"${HL_LOG:?}"
+[[ -z $data ]] || echo "DATA $data" >>"${HL_LOG:?}"
 case "$m $u" in
-  "GET /zones?name="*) echo '{"success":true,"result":[{"id":"z1","account":{"id":"a1"}}]}' ;;
+  "GET /user/tokens/verify") echo '{"success":true,"result":{"status":"active"}}' ;;
+  "GET /zones?name="*) echo '{"success":true,"result":[{"id":"z1","account":{"id":"a1"},"name":"example.test"}]}' ;;
+  "GET /accounts/a1/cfd_tunnel?name="*) echo '{"success":true,"result":[{"id":"tid-hl"}]}' ;;
+  "GET /accounts/a1/cfd_tunnel/tid-hl/token") echo '{"success":true,"result":"tok-stand-in"}' ;;
   "GET /zones/z1/dns_records?name="*) [[ ${HL_DNS:-} != get ]] || exit 28; echo '{"success":true,"result":[{"id":"r1","type":"CNAME","content":"tid-hl.cfargotunnel.com"}]}' ;;
   "DELETE /zones/z1/dns_records/"*) if [[ ${HL_DNS:-} == 403 ]]; then echo '{"success":false,"errors":[{"code":10000,"message":"Authentication error"}]}'; else echo '{"success":true,"result":{"id":"r1"}}'; fi ;;
   *" /accounts/a1/cfd_tunnel/tid-hl/configurations") echo '{"success":true,"result":{"config":{"ingress":[{"hostname":"s.example.test","service":"http://127.0.0.1:1"},{"service":"http_status:404"}]}}}' ;;
@@ -358,6 +369,8 @@ case "$m $u" in
 esac
 EOF
 chmod +x "$HL/bin/curl"; HL_API="$HL/api.log"; : >"$HL_API"
+# setup under the stand-in also wants a cloudflared and a keychain it can write
+for b in cloudflared security; do printf '#!/bin/bash\nexit 0\n' >"$HL/bin/$b"; chmod +x "$HL/bin/$b"; done
 hl_cf() { # hl_cf [VAR=value...] -- <verb...>: handout with the stand-in as its curl
   local e=(PATH="$HL/bin:$PATH" HL_LOG="$HL_API"); while [[ $1 != -- ]]; do e+=("$1"); shift; done; shift
   ( hl_env=("${e[@]}"); hl "$@" )
@@ -388,6 +401,17 @@ check "no credential: an expired live --host link is down and its name waits" "4
 hl_dry add "$HL/two.txt" --host live.example.test >/dev/null 2>&1
 : >"$HL_API"; hl_cf CLOUDFLARE_API_TOKEN=stand-in -- prune >/dev/null 2>&1
 check "a waiting name that a new link took is forgotten and its record kept" "0||1|200" "$(grep -c '^DELETE /zones' "$HL_API")|$(hl_wait)|$(hl_rows live.example.test)|$(hl_get live.example.test /two.txt 200)"
+
+# B14: a setup rerun once PUT a fixed two-rule ingress, dropping every --host rule so those links answered 404
+mkdir -p "$HL/nohome"
+: >"$HL_API"
+out=$(hl_cf HOME="$HL/nohome" SHARE_HOSTS=nobody CLOUDFLARE_API_TOKEN=stand-in -- setup s.example.test --no-service 2>&1); rc=$?
+[[ $rc == 0 ]] || while IFS= read -r line; do echo "    setup: $line"; done <<<"$out"
+check "B14: a setup rerun under the API stand-in exits 0" "0" "$rc"
+check "B14: the rerun's ingress keeps the --host rule of the row still in the index" "1" \
+  "$(grep -c 'DATA .*\"hostname\":\"live.example.test\",\"service\":\"http://127.0.0.1:'"$hl_port"'\",\"originRequest\":{\"httpHostHeader\":\"live.example.test\"}' "$HL_API")"
+check "B14: the main site rule stays first and the catch-all last" "1" \
+  "$(grep -c 'DATA .*\"ingress\":\[{\"hostname\":\"s.example.test\",\"service\":\"http://127.0.0.1:'"$hl_port"'\"}.*{\"service\":\"http_status:404\"}\]' "$HL_API")"
 hl stop >/dev/null 2>&1
 fi
 
@@ -562,6 +586,7 @@ live_id=$(cut -d/ -f4 <<<"$live_url")
 check "live link ends /<id>/" "1" "$(grep -cE "^https://$SHARE_HOSTNAME/[0-9a-f]{6}/\$" <<<"$live_url")"
 check "live warning on stderr" "1" "$(grep -c 'live share: anyone with the link reaches 127.0.0.1' "$WORK/err")"
 check "absolute-paths caveat" "1" "$(grep -c 'absolute asset paths' "$WORK/err")"
+check "no dead-port warning when a listener answers on the port" "0" "$(grep -c 'nothing answers on 127.0.0.1' "$WORK/err")"
 check "live proxies, prefix stripped" "hello fixture" "$(wait_code 200 "${live_url}hello.txt" >/dev/null; curl -s "$(local_url "${live_url}hello.txt")")"
 check "live row in ls" "1" "$(bash "$SH" ls | grep -c "live -> http://127.0.0.1:$FIX_PORT")"
 
@@ -595,6 +620,12 @@ curl -s -o /dev/null "$(local_url "${hits_url}hello.txt")"
 curl -s -o /dev/null "$(local_url "${hits_url}hello.txt")"
 sleep 0.3
 check "hits counts live share" "1" "$(bash "$SH" hits "$hits_id" | grep -cE '^2 hits, [0-9]+ visitors?')"
+
+# hits --others: a fetch from this machine (loopback, no Cf-Connecting-Ip) is the owner's own, a tunneled one is not
+check "hits --others drops the owner's own loopback requests" "1" "$(bash "$SH" hits "$hits_id" --others | grep -cE '^0 hits')"
+printf '{"request":{"uri":"/%s/hello.txt","host":"%s","headers":{"Cf-Connecting-Ip":["9.9.9.9"]},"remote_ip":"9.9.9.9"},"status":200,"ts":%s}\n' "$hits_id" "$SHARE_HOSTNAME" "$(date +%s)" >>"$SHARE_ROOT/access.log"
+check "hits --others still counts a real visitor" "1" "$(bash "$SH" hits "$hits_id" --others | grep -cE '^1 hit, 1 visitor')"
+check "hits without --others counts every request" "1" "$(bash "$SH" hits "$hits_id" | grep -cE '^3 hits, 2 visitors')"
 fi
 
 if section "TASK-004: hits streams the access log"; then
@@ -606,10 +637,11 @@ old_hits_jq() { # old_hits_jq <log> <id> <fqdn>: the pre-streaming jq -rs progra
       + n($h | map(.request.headers["Cf-Connecting-Ip"][0] // .request.remote_ip) | unique | length; "visitor")
       + (if ($h | length) > 0 then ", last \($h[-1].ts | floor | strflocaltime("%F %H:%M"))" else "" end)' "$1"
 }
-new_hits_jq() { # new_hits_jq <log> <id> <fqdn>: the streamed program bin/share's cmd_hits now runs
-  jq -rn --arg p "/$2/" --arg h "$3" '
+new_hits_jq() { # new_hits_jq <log> <id> <fqdn> [others]: the streamed program bin/share's cmd_hits now runs
+  jq -rn --arg p "/$2/" --arg h "$3" --argjson o "${4:-0}" '
     def n($k; $w): "\($k) \($w)\(if $k == 1 then "" else "s" end)";
-    [inputs | select((if $h == "" then (.request.uri | startswith($p)) else .request.host == $h end) and .status < 400)] as $h
+    [inputs | select((if $h == "" then (.request.uri | startswith($p)) else .request.host == $h end) and .status < 400
+      and ($o == 0 or ((.request.headers["Cf-Connecting-Ip"] // []) | length) > 0 or ((.request.remote_ip // "") | test("^(127\\.|::1$)") | not)))] as $h
     | n($h | length; "hit") + ", "
       + n($h | map(.request.headers["Cf-Connecting-Ip"][0] // .request.remote_ip) | unique | length; "visitor")
       + (if ($h | length) > 0 then ", last \($h[-1].ts | floor | strflocaltime("%F %H:%M"))" else "" end)' "$1"
@@ -1686,7 +1718,9 @@ printf 'fail\nfail\npass\npass\npass\n' >"$afix"
 pub_before="$(find "$SHARE_ROOT/pub" -maxdepth 1 | sort)"
 watch_bad="$WORK/watch.bad"; rm -f "$watch_bad"
 ( while ! grep -q PUBLISH "$alog" 2>/dev/null; do
-    if grep -q 'PROBE fail' "$alog" 2>/dev/null && [[ "$(find "$SHARE_ROOT/pub" -maxdepth 1 | sort)" != "$pub_before" ]]; then echo bad >"$watch_bad"; fi
+    # the PUBLISH check after the find, not only at the loop top: PUBLISH is logged before the mv, so a pub/ change
+    # observed while no PUBLISH line exists is the real ordering violation the watcher is for (the old race read 1 here)
+    if grep -q 'PROBE fail' "$alog" 2>/dev/null && [[ "$(find "$SHARE_ROOT/pub" -maxdepth 1 | sort)" != "$pub_before" ]] && ! grep -q PUBLISH "$alog" 2>/dev/null; then echo bad >"$watch_bad"; fi
     sleep 0.05
   done ) & watch_pid=$!
 o6_url=$(SHARE_ACCESS_POLL=1 acc add "$WORK/gated.txt" --access email:a@x.io 2>/dev/null | head -1); o6_id=$(cut -d/ -f4 <<<"$o6_url")
@@ -1700,7 +1734,9 @@ printf 'fail\nfail\npass\n' >"$afix"
 rows_before="$(cut -f1 "$SHARE_ROOT/index.tsv" | sort)"
 rm -f "$watch_bad"
 ( while ! grep -q PUBLISH "$alog" 2>/dev/null && ! grep -q 'PROBE pass' "$alog" 2>/dev/null; do
-    if grep -q 'PROBE fail' "$alog" 2>/dev/null && [[ "$(cut -f1 "$SHARE_ROOT/index.tsv" | sort)" != "$rows_before" ]]; then echo bad >"$watch_bad"; fi
+    # the PROBE pass re-check after the index read, not only at the loop top: the row lands after the last pass,
+    # so a new row observed while no pass line exists is the real ordering violation (the same TOCTOU as row 6)
+    if grep -q 'PROBE fail' "$alog" 2>/dev/null && [[ "$(cut -f1 "$SHARE_ROOT/index.tsv" | sort)" != "$rows_before" ]] && ! grep -q 'PROBE pass' "$alog" 2>/dev/null; then echo bad >"$watch_bad"; fi
     sleep 0.05
   done ) & watch_pid=$!
 l6_url=$(SHARE_ACCESS_POLL=1 acc add "$FIX_PORT" --access email:a@x.io 2>/dev/null | head -1); l6_id=$(cut -d/ -f4 <<<"$l6_url")
@@ -2296,6 +2332,8 @@ if [[ -s $main_bin ]]; then
     sed -i.bak -E 's/^(machine|live|cloud) +[a-z]+ +by=[a-z0-9.-]+  (https:)/\2/' "$WORK/compat-$c/ls.out"
     # size= is du of the whole pub/<id>, and that tree holds the generated index.html, which the media-aware page made larger on purpose
     sed -i.bak -E 's/ size=[0-9.]+[BKMGT]? / size=N /' "$WORK/compat-$c/ls.out"
+    # add now reports the expiry on stderr (#93): an allowed addition, normalized out like the listing ones
+    find "$WORK/compat-$c" -name 'add-*.err' -exec sed -i.bak -E '/^handout: expires /d' {} + 2>/dev/null
     jq -S 'del(.r2, .storage_default, .cloud_error, .cloud_more, .codes_v, .role, .tier, .ops, .serve, .access_inflight, .access_bad, .token, .compat) | .shares |= map(del(.storage, .type, .by, .link_state, .reason))' "$WORK/compat-$c/state.out" >"$WORK/compat-$c/state.tmp" && mv -f "$WORK/compat-$c/state.tmp" "$WORK/compat-$c/state.out"
     jq -S '.profiles |= map(if .state then .state |= (del(.r2, .storage_default, .cloud_error, .cloud_more, .codes_v, .role, .tier, .ops, .serve, .access_inflight, .access_bad, .token, .compat) | .shares |= map(del(.storage, .type, .by, .link_state, .reason))) else . end)' "$WORK/compat-$c/profiles.out" >"$WORK/compat-$c/p.tmp" && mv -f "$WORK/compat-$c/p.tmp" "$WORK/compat-$c/profiles.out"
     # another allowed difference: svc_path (TASK-7b) now walks the caller's own PATH directories in
@@ -2338,6 +2376,23 @@ out=$(r2d r2-call PUT m/a1b2c3 "$WORK/wt/one.md" -H "If-Match: \"$etag\"" 2>&1);
 check "dry PUT if-match right etag 200" "code=200" "$(head -1 <<<"$out" | cut -d' ' -f1)"
 out=$(r2d r2-call PUT m/a1b2c3 "$WORK/wt/one.md" -H 'If-Match: "0000"' 2>&1); rc=$?
 check "dry PUT if-match wrong etag 412" "code=412" "$(head -1 <<<"$out" | cut -d' ' -f1)"
+
+# B15: a conditional PUT whose first try committed but answered 500 is retried into a 412; a GET of the key
+# carrying our own bytes settles it to 200 instead of a false "id taken"
+rm -f "$DRYD/m/b15ok1"; rm -rf "$DRYD/.fx"
+: >"$rlog"
+out=$(SHARE_R2_DRY_RETRY=1 SHARE_R2_DRY_PUT=commit-500 r2d r2-call PUT m/b15ok1 "$WORK/wt/one.md" -H 'If-None-Match: *' 2>&1); rc=$?
+check "B15: a committed PUT whose answer was lost settles 200 through the retry's 412" "code=200" "$(head -1 <<<"$out" | cut -d' ' -f1)"
+check "B15: the object is the body the first try sent" "single" "$(cat "$DRYD/m/b15ok1")"
+check "B15: two PUTs then the confirming GET" "2 1" "$(grep -c '^PUT m/b15ok1$' "$rlog") $(grep -c '^GET m/b15ok1$' "$rlog")"
+rm -f "$DRYD/m/b15taken" "$DRYD/.fx/c500.done"
+printf 'theirs\n' >"$WORK/theirs.md"
+printf 'mine\n' >"$WORK/mine.md"
+: >"$rlog"
+out=$(SHARE_R2_DRY_RETRY=1 SHARE_R2_DRY_PUT=commit-500 SHARE_R2_DRY_PLANT="$WORK/theirs.md" r2d r2-call PUT m/b15taken "$WORK/mine.md" -H 'If-None-Match: *' 2>&1); rc=$?
+check "B15: a 412 over a body that is not ours still answers 412" "code=412" "$(head -1 <<<"$out" | cut -d' ' -f1)"
+check "B15: the key still holds the foreign body" "theirs" "$(cat "$DRYD/m/b15taken")"
+check "B15: the foreign body was fetched once for the compare" "1" "$(grep -c '^GET m/b15taken$' "$rlog")"
 printf 'x\n' >"$WORK/weird.txt"
 out=$(r2d r2-call PUT 'o/a1b2c3.12345678/a b%q?.txt' "$WORK/weird.txt" 2>&1); rc=$?
 check "dry weird-key PUT" "0" "$rc"
@@ -2866,7 +2921,9 @@ echo "--- row 11: the record lands only after the gate is observed ---"
 greset; printf 'fail\nfail\npass\npass\npass\n' >"$gfix"
 rm -f "$WORK/g11.bad"
 ( while ! grep -q '^PUT m/ab1101$' "$rlog" 2>/dev/null; do
-    if grep -q 'PROBE fail' "$rlog" 2>/dev/null && [[ -e $DRYA/m/ab1101 ]]; then echo bad >"$WORK/g11.bad"; fi
+    # the PUT re-check after the record stat, not only at the loop top: the PUT line is logged before the object lands,
+    # so a record observed while no PUT line exists is the real ordering violation (the same TOCTOU as row 6)
+    if grep -q 'PROBE fail' "$rlog" 2>/dev/null && [[ -e $DRYA/m/ab1101 ]] && ! grep -q '^PUT m/ab1101$' "$rlog" 2>/dev/null; then echo bad >"$WORK/g11.bad"; fi
     sleep 0.05
   done ) & gw=$!
 out=$(SHARE_TEST_IDS=ab1101 r2g add --access email:A@x.io "$WORK/g.txt" 2>"$WORK/g11.err"); rc=$?
@@ -4240,6 +4297,38 @@ check "row 20: the copy failing on the second id stops; the first id is on B, A 
 out=$(mig_a "$AH" "$BH" "$MW/clog21" migrate --to m21-target --remote-bin "$MW/remotebin" --yes 2>&1); rc=$?
 check "row 21: a rerun skips the id already on B and copies the rest" "0 1 1" \
   "$rc $(grep -c '1a0001 already on' <<<"$out") $(grep -c '^1a0002	' "$BH/share/index.tsv")"
+
+echo "--- B13: a name with regex bytes still matches a row already on B ---"
+# The already-copied check once grepped the name as a pattern, so `plan (v2).txt` never matched and the rerun's import refused
+AH="$MW/A13"; BH="$MW/B13"; rm -rf "$AH" "$BH"; mkdir -p "$AH" "$BH"
+mig_fixture "$AH"
+mkdir -p "$AH/share/pub/7b1301"; printf 'regex\n' >"$AH/share/pub/7b1301/plan (v2).txt"
+printf '7b1301\tplan (v2).txt\t/src/plan (v2).txt\t2026-09-01\t0\t\n' >>"$AH/share/index.tsv"
+mkdir -p "$BH/.config/share" "$BH/share/pub/7b1301"
+printf 'hosts=nobody\nport=19576\n' >"$BH/.config/share/config"
+printf 'regex\n' >"$BH/share/pub/7b1301/plan (v2).txt"
+printf '7b1301\tplan (v2).txt\t/src/plan (v2).txt\t2026-09-01\t0\t\n' >"$BH/share/index.tsv"
+: >"$MW/clog13"; : >"$MW/mssh.log"
+out=$(mig_a "$AH" "$BH" "$MW/clog13" migrate --to m13-target --remote-bin "$MW/remotebin" --yes 2>&1); rc=$?
+[[ $rc == 0 ]] || while IFS= read -r line; do echo "    migrate: $line"; done <<<"$out"   # a failing run shows its own output in the log
+check "B13: migrate exits 0 with a regex-named row already on B" "0" "$rc"
+check "B13: the row is skipped, not re-imported" "1" "$(grep -c '7b1301 already on' <<<"$out")"
+check "B13: B keeps exactly one 7b1301 row" "1" "$(grep -c '^7b1301	' "$BH/share/index.tsv")"
+
+echo "--- B16: a row that expires before the move is pruned on A, never copied ---"
+AH="$MW/A16"; BH="$MW/B16"; rm -rf "$AH" "$BH"; mkdir -p "$AH" "$BH"
+mig_fixture "$AH"
+mkdir -p "$AH/share/pub/9e1601"; printf 'stale\n' >"$AH/share/pub/9e1601/old.txt"
+printf '9e1601\told.txt\t/src/old.txt\t2026-09-01\t1\t\n' >>"$AH/share/index.tsv"
+mkdir -p "$BH/.config/share"; printf 'hosts=nobody\nport=19577\n' >"$BH/.config/share/config"
+: >"$MW/clog16"
+out=$(mig_a "$AH" "$BH" "$MW/clog16" migrate --to m16-target --remote-bin "$MW/remotebin" --yes 2>&1); rc=$?
+[[ $rc == 0 ]] || while IFS= read -r line; do echo "    migrate: $line"; done <<<"$out"
+check "B16: migrate exits 0 with an expired row on A" "0" "$rc"
+check "B16: the expired row is unpublished on A, never copied nor verified" "1 0" \
+  "$(grep -c 'unpublished 9e1601 (expired)' <<<"$out") $(grep -c '9e1601' <<<"$(grep -e '^copy:' -e '^verify:' <<<"$out")" || true)"
+check "B16: B holds no row or tree of it, A's index.migrated neither" "0 0 0" \
+  "$(grep -c '^9e1601' "$BH/share/index.tsv" || true) $([[ -e $BH/share/pub/9e1601 ]] && echo 1 || echo 0) $(grep -c '^9e1601' "$AH/share/index.migrated" || true)"
 
 echo "--- row 20: a gated link that fails to gate correctly stops before retire ---"
 AH="$MW/A20e"; BH="$MW/B20e"; rm -rf "$AH" "$BH"; mkdir -p "$AH" "$BH"

@@ -17,7 +17,7 @@
 #   handout ls                  list shares: link, size, source, expiry
 #   handout refresh <id|link>   re-copy from the source path (same link)
 #   handout rm <id|link>        unpublish (moves the copy to the Trash)
-#   handout hits <id|link>      requests and unique visitors for one share
+#   handout hits <id|link>      requests and unique visitors for one share (--others drops this machine's own)
 #   handout prune               unpublish expired shares now (also hourly while serving)
 #   handout start | stop        start or stop serving (links live while this machine is awake)
 #   handout service install|uninstall|status   the login service that keeps serving
@@ -988,6 +988,7 @@ cmd_add() {
   url="$share_url_out"
   [[ -z $access ]] || access_link_check "$url" || access_link_die "$id" "$url"   # Access answers at the edge, so a stopped origin does not matter here
   echo "$url"
+  if [[ $exp -gt 0 ]]; then echo "handout: expires $(day_of "$exp")" >&2; else echo "handout: expires never" >&2; fi   # the link line stays bare for callers that parse stdout
   if [[ ${SHARE_CLIPBOARD:-1} == 1 ]] && command -v pbcopy >/dev/null; then
     printf '%s' "$url" | pbcopy && echo "  (link copied)"
   fi
@@ -1224,17 +1225,24 @@ add_sweep() { # a dead add's journal: with its row in the index the add finished
   return 0
 }
 
-cmd_hits() {
-  [[ $backend != r2 ]] || { cmd_hits_r2 "$@"; return; }
-  if [[ $r2on == 1 && -z "$(row "${1:-}")" ]]; then cmd_hits_r2 "$@"; return; fi   # an origin with R2 on: an id with no local row is a cloud link
+cmd_hits() { # cmd_hits [--others] <id-or-link>: --others drops the owner's own requests (loopback with no Cf-Connecting-Ip)
+  local others=0 idarg=""
+  while [[ $# -gt 0 ]]; do case $1 in --others) others=1 ;; *) idarg="$1" ;; esac; shift; done
+  idarg="$(id_of "$idarg")"
+  [[ $backend != r2 ]] || { [[ $others == 0 ]] || die "--others is for tunnel links"; cmd_hits_r2 "$idarg"; return; }
+  if [[ $r2on == 1 && -z "$(row "$idarg")" ]]; then   # an origin with R2 on: an id with no local row is a cloud link
+    [[ $others == 0 ]] || die "--others is for tunnel links"
+    cmd_hits_r2 "$idarg"; return
+  fi
   local r opts fqdn="" log="$root/access.log"
-  r="$(row "${1:-}")"; [[ -n $r ]] || die "no share with id '${1:-}'"
+  r="$(row "$idarg")"; [[ -n $r ]] || die "no share with id '$idarg'"
   opts="$(awk -F'\t' '{print $6}' <<<"$r")"
   fqdn="$(opt_val host "$opts" || true)"
   [[ -s $log ]] || { echo "0 hits"; return 0; }
-  jq -rn --arg p "/$1/" --arg h "$fqdn" '
+  jq -rn --arg p "/$idarg/" --arg h "$fqdn" --argjson o "$others" '
     def n($k; $w): "\($k) \($w)\(if $k == 1 then "" else "s" end)";
-    [inputs | select((if $h == "" then (.request.uri | startswith($p)) else .request.host == $h end) and .status < 400)] as $h
+    [inputs | select((if $h == "" then (.request.uri | startswith($p)) else .request.host == $h end) and .status < 400
+      and ($o == 0 or ((.request.headers["Cf-Connecting-Ip"] // []) | length) > 0 or ((.request.remote_ip // "") | test("^(127\\.|::1$)") | not)))] as $h
     | n($h | length; "hit") + ", "
       + n($h | map(.request.headers["Cf-Connecting-Ip"][0] // .request.remote_ip) | unique | length; "visitor")
       + (if ($h | length) > 0 then ", last \($h[-1].ts | floor | strflocaltime("%F %H:%M"))" else "" end)' "$log"
@@ -1470,6 +1478,8 @@ cmd_migrate() {
   auth_api
   local zone account _zn; read -r zone account _zn <<<"$(cf_zone)"
 
+  # a row past its expiry is unpublished here, not moved: the target would prune it and the verify below wants a 200 that can never come
+  cmd_prune quiet
   # split the rows: a live link is reported, never moved; everything else (the --host check above already refused) is a snapshot
   local mids=() names=() srcs=() addeds=() exps=() optss=() live_lines="" i
   while IFS=$'\t' read -r id name src added exp opts; do
@@ -1516,7 +1526,9 @@ cmd_migrate() {
   op_step 1
   for i in "${!mids[@]}"; do
     local id=${mids[$i]} name=${names[$i]} src=${srcs[$i]} added=${addeds[$i]} exp=${exps[$i]} opts=${optss[$i]} rc man by srcbare sendopts tarfile
-    if grep -qE "^$id	$name	$added\$" <<<"$target_index"; then echo "copy:       $id already on $to, skipping"; continue; fi
+    # exact three-field compare through awk -v, never a pattern: a name with regex bytes (parens, dots) is a string here
+    if awk -F'\t' -v id="$id" -v name="$name" -v added="$added" '$1 == id && $2 == name && $3 == added {f = 1} END {exit !f}' <<<"$target_index"; then echo "copy:       $id already on $to, skipping"; continue; fi
+    [[ $exp == 0 || $exp -gt $(date +%s) ]] || { echo "copy:       $id expired during the move; not copied"; continue; }
     man="$(import_manifest "$pub/$id")"
     # a row already carried here by an earlier import keeps its true publisher and bare source (by=<x> in opts,
     # src stored as "<x>:<original src>"); import appends its own by=, so that token never rides along a second time
@@ -1575,6 +1587,7 @@ cmd_migrate() {
   [[ $streak -ge 3 ]] || die "migrate: verify failed: $to did not answer https://$host_name/$probe three times in a row; nothing moved aside. Rollback if $host_name is down: $me setup $host_name --tunnel-name $old_tunnel_name --force"
   for i in "${!mids[@]}"; do
     local id=${mids[$i]} name=${names[$i]} opts=${optss[$i]} uuid aud
+    [[ ${exps[$i]} == 0 || ${exps[$i]} -gt $(date +%s) ]] || { echo "verify:     $id expired during the move; the new origin prunes it"; continue; }
     share_url "$id" "$name" "$opts"
     uuid="$(opt_val access "$opts" || true)"
     if [[ -n $uuid ]]; then
@@ -4478,6 +4491,7 @@ cmd_add_r2() { # cmd_add_r2 <secs> <noindex> <target> [rule]: stage, upload to a
   url="$share_url_out"
   [[ -z $gated ]] || access_link_check "$url" || access_link_die "$id" "$url"
   echo "$url"
+  if [[ $exp -gt 0 ]]; then echo "handout: expires $(day_of "$exp")" >&2; else echo "handout: expires never" >&2; fi   # the link line stays bare for callers that parse stdout
   if [[ ${SHARE_CLIPBOARD:-1} == 1 ]] && command -v pbcopy >/dev/null; then
     printf '%s' "$url" | pbcopy && echo "  (link copied)"
   fi
@@ -4995,14 +5009,20 @@ r2_call() { # r2_call METHOD KEY [ARG] [curl args...]: one S3 call on cf_try's g
   [[ $backend == r2 || $r2on == 1 ]] || { cf_body="" cf_code=000 cf_err=backend r2_etag=""; return 1; }
   r2_min_guard "$1" "$2"
   cf_body="" cf_code=000 cf_err="" r2_etag=""
+  local meth=$1 key=$2 arg3=${3:-} url hdrs i ra xmeth=$1
   if [[ ${SHARE_R2_DRY:-0} == 1 ]]; then
     if [[ $tunnel != 0 || $host_name != *.test ]]; then
       echo "handout: SHARE_R2_DRY=1 is a test seam for SHARE_TUNNEL=0 and a .test hostname only; the r2 call was refused; unset it" >&2
       return 1
     fi
-    r2_dry "$@"; return $?
+    r2_dry "$@"
+    if [[ ${SHARE_R2_DRY_RETRY:-0} == 1 ]]; then   # the seam exercises the retry loop and the 412 confirm only when asked: a bare dry call stays one log line
+      i=1
+      while [[ ( $cf_code == 429 || $cf_code == 5?? ) && $i -lt 3 ]]; do i=$((i + 1)); r2_dry "$@"; done
+      r2_put_confirm "$key" "$arg3" "$i"
+    fi
+    return $?
   fi
-  local meth=$1 key=$2 arg3=${3:-} url hdrs i ra xmeth=$1
   r2_creds || { echo "handout: no r2 publisher token for $host_name (needs r2_key_id and a token source in the profile config)" >&2; return 1; }
   hdrs="$(mktemp "${TMPDIR:-/tmp}/share-r2h.XXXXXX")"
   local args=()
@@ -5025,6 +5045,16 @@ r2_call() { # r2_call METHOD KEY [ARG] [curl args...]: one S3 call on cf_try's g
   r2_etag="$(sed -n 's/^[Ee][Tt][Aa][Gg]: //p' "$hdrs" | tr -d '"\r' | head -1)"
   rm -f "$hdrs"
   cf_err="$(sed -n 's:.*<Code>\([^<]*\)</Code>.*:\1:p' <<<"$cf_body" | head -1)"
+  r2_put_confirm "$key" "$arg3" "$i"
+}
+
+r2_put_confirm() { # r2_put_confirm <key> <file> <tries>: a conditional PUT answered 412 only after a retry may hide a first try that landed but whose
+  # answer was lost (429 or 5xx); GET the key: our own etag under it means the 412 is stale and the write succeeded. A foreign body leaves the 412 standing.
+  [[ $cf_code == 412 && ${3:-1} -gt 1 && -n ${2:-} && -f $2 ]] || return 0
+  local keep_code=$cf_code keep_body=$cf_body keep_err=$cf_err keep_etag=$r2_etag
+  r2_call GET "$1"
+  [[ $cf_code == 200 && $r2_etag == "$(r2_md5 "$2")" ]] && return 0   # the object under the key is the body the lost try sent
+  cf_code=$keep_code cf_body=$keep_body cf_err=$keep_err r2_etag=$keep_etag
 }
 
 r2_dry() { # r2_dry METHOD KEY [ARG]: a directory-backed bucket for tests; one "METHOD key" line per call; etags and conditional headers honored
@@ -5061,9 +5091,13 @@ r2_dry() { # r2_dry METHOD KEY [ARG]: a directory-backed bucket for tests; one "
       fi
       mkdir -p "${f%/*}"
       # a dot-named temp, then a rename: a GET or LIST racing this PUT sees the old object or the new one, never a torn body, as on R2
-      local tmp; tmp="${f%/*}/.put.$$.$RANDOM"
-      if [[ -n $arg3 && -f $arg3 ]]; then cp "$arg3" "$tmp"; else : >"$tmp"; fi
+      # SHARE_R2_DRY_PLANT=<file>: the committed body is that file instead of arg3 (a racing publisher's bytes won the same key)
+      local tmp csrc="$arg3"; tmp="${f%/*}/.put.$$.$RANDOM"
+      [[ -z ${SHARE_R2_DRY_PLANT:-} || ! -f $SHARE_R2_DRY_PLANT ]] || csrc="$SHARE_R2_DRY_PLANT"
+      if [[ -n $csrc && -f $csrc ]]; then cp "$csrc" "$tmp"; else : >"$tmp"; fi
       mv -f "$tmp" "$f"
+      # commit-500: the write lands, the answer is lost (a 500 the retry loop re-tries into a 412), once
+      [[ ${SHARE_R2_DRY_PUT:-} == commit-500 && ! -f $d/.fx/c500.done ]] && { mkdir -p "$d/.fx"; : >"$d/.fx/c500.done"; cf_code=500 cf_err=InternalError; return 0; }
       [[ ${SHARE_R2_DRY_PUT:-} == lost || ( ${SHARE_R2_DRY_PUT:-} == lost-record && $key == m/* ) ]] && { cf_code=000; return 0; }
       r2_etag="$(r2_md5 "$f")" ;;
     GET) [[ ${SHARE_R2_DRY_FAIL:-} != "GET $key" ]] || { cf_code=500 cf_err=InternalError; return 0; }
@@ -6279,8 +6313,14 @@ cmd_setup() {
     echo "tunnel:     created $tunnel_name"
   fi
   op_step 3
-  cf PUT "/accounts/$account/cfd_tunnel/$tid/configurations" \
-    "{\"config\":{\"ingress\":[{\"hostname\":\"$host_name\",\"service\":\"http://127.0.0.1:$port\"},{\"service\":\"http_status:404\"}]}}" >/dev/null
+  # the --host rules come from the index, between the site rule and the catch-all: a rerun after a teardown or a
+  # tunnel re-create must rebuild them, or every --host link answers 404 while its row and CNAME are still there
+  local ig hj
+  ig="{\"config\":{\"ingress\":[{\"hostname\":\"$host_name\",\"service\":\"http://127.0.0.1:$port\"}"
+  while IFS= read -r hj; do
+    [[ -z $hj ]] || ig+=",{\"hostname\":\"$hj\",\"service\":\"http://127.0.0.1:$port\",\"originRequest\":{\"httpHostHeader\":\"$hj\"}}"
+  done < <(rows | awk -F'\t' '{n = split($6, a, " "); for (i = 1; i <= n; i++) if (substr(a[i], 1, 5) == "host=") print substr(a[i], 6)}' | sort -u)
+  cf PUT "/accounts/$account/cfd_tunnel/$tid/configurations" "$ig{\"service\":\"http_status:404\"}]}}" >/dev/null
   echo "route:      $host_name -> 127.0.0.1:$port"
 
   op_step 4
@@ -8406,6 +8446,7 @@ cmd_join() { # cmd_join [<host> <code>]: the bare form resumes a died join from 
   health_token_put ok "$(cfg token_expires || true)"   # the probe proved the key; state.token reads its expiry from here (DEC-39)
   op_done
   echo "joined as $mid"
+  echo "next:       $me add <file|dir> shares it on $host_name as $(sed 's/^m-//; s/-[0-9a-f]*$//' <<<"$mid")"
 }
 reg_status_join() { # reg_status_join <to> <step>: the member's own record write: joining at step 6, the final status at step 9; a 412 at step 6 keeps nothing here
   local to=$1 st=$2 rc=0 extra=.
@@ -8735,7 +8776,7 @@ case "${1:-status}" in
   skill) cmd_skill "${2:-}" ;;
   refresh) cmd_refresh "$(id_of "${2:-}")" ;;
   rm) cmd_rm "$(id_of "${2:-}")" ;;
-  hits) cmd_hits "$(id_of "${2:-}")" ;;
+  hits) shift; cmd_hits "$@" ;;
   prune) if [[ ${2:-} == --loop ]]; then cmd_prune --loop; else cmd_prune; fi ;;
   leave) shift; cmd_leave "$@" ;;
   r2-call) shift; rc=0; r2_min_state=ok; r2_call "$@" || rc=$?; printf 'code=%s etag=%s\n' "$cf_code" "$r2_etag"; [[ -n $cf_body ]] && printf '%s\n' "$cf_body"; exit "$rc" ;;

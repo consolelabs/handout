@@ -27,8 +27,8 @@ Verdicts: pass, friction (works, but a person stalls or guesses), bug.
 | ID | Kind | Finding | Outcome |
 |---|---|---|---|
 | F1 | bug | `handout add <path that does not exist>` printed the usage line, so the person could not tell the path from the flags | Fixed: `bin/handout` `target_refusal`; section `add: a missing path is named` in `tests/share.sh`; proof `docs/verification/add-missing-path.md` |
-| F2 | friction | `add` prints the link but not when it dies. The default is 30 days. A user who hands a client a link wants the date, and the agent has to run `ls` to learn it. The README example row said 7 days against a 30 day default | README row fixed. Printing the expiry is a CLI output change: filed below |
-| F3 | friction | `hits` counts the user's own preview requests; there is no way to leave oneself out, so "4 hits" after three client opens and one self check reads as four opens | Not fixed, small: see `Not done` |
-| F4 | friction | `add <port>` publishes a link to a port nobody listens on, then the client sees an error page | Not fixed: see `Not done` |
+| F2 | friction | `add` prints the link but not when it dies. The default is 30 days. A user who hands a client a link wants the date, and the agent has to run `ls` to learn it. The README example row said 7 days against a 30 day default | Fixed: `add` prints `handout: expires <date>` (or `never`) on stderr, the link stays the first stdout line (issue #93) |
+| F3 | friction | `hits` counts the user's own preview requests; there is no way to leave oneself out, so "4 hits" after three client opens and one self check reads as four opens | Fixed: `handout hits --others <id>` drops the owner's loopback requests (issue #96) |
+| F4 | friction | `add <port>` publishes a link to a port nobody listens on, then the client sees an error page | Fixed: `add <port>` warns `nothing answers on 127.0.0.1:<port> yet`, and the suite covers both directions (issue #94) |
 
 The ready `gh issue create` lines for F2 to F4 are in [README.md](README.md).
