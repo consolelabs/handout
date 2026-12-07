@@ -221,7 +221,7 @@ footer nav{display:flex;flex-wrap:wrap;gap:6px 20px}
       <p>The CLI is open source and runs on your machine and your own Cloudflare account.</p>
     </div>
     <dl class="feat" style="margin:0">
-      <div><dt>Stable links</dt><dd><code>https://&lt;your-host&gt;/&lt;id&gt;/&lt;name&gt;</code>. The random id keeps links unguessable.</dd></div>
+      <div><dt>Stable links</dt><dd><code>https://&lt;your-host&gt;/&lt;id&gt;/&lt;name&gt;</code>. The id is 6 random hex characters, short enough to guess, so use <code>--access</code> for anything private or sensitive.</dd></div>
       <div><dt>Snapshots</dt><dd><code>handout add &lt;file|dir&gt;</code> copies it, so the link survives deleting the source. <code>handout refresh</code> updates under the same link.</dd></div>
       <div><dt>Live dev servers</dt><dd><code>handout add 3000</code> proxies <code>127.0.0.1:3000</code> while it runs.</dd></div>
       <div><dt>Folder page</dt><dd>Folders without <code>index.html</code> get a generated page: videos inline, images in a click-to-enlarge grid, other files with type and size.</dd></div>

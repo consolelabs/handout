@@ -42,7 +42,7 @@ handout profiles                                                       # default
 
 | | |
 |---|---|
-| **Stable links** | `https://<your-host>/<id>/<name>`; the random id keeps links unguessable |
+| **Stable links** | `https://<your-host>/<id>/<name>`; the id is 6 random hex characters, short enough to guess, so use `--access` for anything private or sensitive |
 | **Snapshots** | `handout add <file\|dir>` copies it; the link survives deleting the source. `handout refresh` updates under the same link |
 | **Live dev servers** | `handout add 3000` proxies `127.0.0.1:3000` while it runs |
 | **Own hostname per share** | `--host dev.example.com` for apps that emit absolute paths |

@@ -873,7 +873,7 @@ check "mm OC-03: after a downgrade lost the bindings, sync --rebind restores bot
   "0 MEMBERS M_aaaaaaa1 M_bbbbbbb2 PAUSED 1" "$rc $(mx_bind | sed 's/=[^ ]*//g') $(mx_bind | grep -c 'PAUSED=\["aaaaaaa1"\]')"
 fi
 
-if sec_match "members: revoke and reconcile (TASK-2a, 2b, 2c)" || sec_match "members: member rm and member purge (TASK-2d)" || sec_match "members: leave and the member's status (TASK-2e)"; then
+if sec_match "members: revoke and reconcile (TASK-2a, 2b, 2c)" || sec_match "members: member rm and member purge (TASK-2d)" || sec_match "members: leave and the member's status (TASK-2e)" || sec_match "members: leave beside other profiles"; then
 sec_mark "members: phase 2 fixtures (shared by revoke, rm, leave)"
 # SPEC-009 Phase 2 (TASK-2a to 2e): a joined member an (rj), and an invited one (ri), each a snapshot of both HOMEs
 mx_load t2; mxm_fresh
@@ -1181,6 +1181,45 @@ check "mm MB-30: a 401 after the local token_expires: token expired, the copy na
 rxj; rm -f "$MX_DRY/u/m-an-aaaaaaa1.json"; mxm status >/dev/null 2>&1; out=$(mxm status 2>&1)
 check "mm TASK-2e: a record gone (404) is reported, never read as removal (a deleted record is a write any publisher can forge)" "1 active" \
   "$(grep -c '^record: your member record is gone from mx.example.test; ask the admin$' <<<"$out") $(mxm state 2>/dev/null | jq -r .member.status)"
+fi
+
+if section "members: leave beside other profiles"; then
+# The default profile's root is ~/share and every named root sits under it, in ~/share/profiles: leave once moved the whole tree to the Trash.
+lb_fresh() { # a joined member on the default profile with one link, and a second profile, work, with a link of its own
+  rxj; echo hello >"$MX/f.txt"; SHARE_TEST_IDS=e20001 mxm add "$MX/f.txt" >/dev/null 2>&1
+  mkdir -p "$MXM_ROOT/profiles/work/pub/abc123" "$MXM_HOME/.config/share/profiles/work"
+  echo keep >"$MXM_ROOT/profiles/work/pub/abc123/keep.txt"
+  printf 'abc123\tkeep.txt\t/src/keep.txt\t2026-10-01\t0\t\n' >"$MXM_ROOT/profiles/work/index.tsv"
+  printf 'hostname=w.example.test\ntunnel_id=tid-w\nhosts=%s\nport=%s\n' "$mx_this" $((base + 84)) >"$MXM_HOME/.config/share/profiles/work/config"
+}
+lb_sum() { (cd "$MXM_HOME" && find share/profiles .config/share/profiles -type f ! -name .health -exec cksum {} + 2>/dev/null | LC_ALL=C sort -k3); }
+lb_left() { find "$MXM_ROOT" -mindepth 1 -maxdepth 1 2>/dev/null | sed 's|.*/||' | LC_ALL=C sort | tr '\n' ' '; }
+lb_keys() { find "$MX/kv-member" -type f 2>/dev/null | grep -c .; }
+lb_conf() { [[ -f $MXM_CONF ]] && echo 1 || echo 0; }
+lb_fresh; lb_before="$(lb_sum)"
+check "the second profile has a config, an index and a copy" "3" "$(grep -c . <<<"$lb_before")"
+out=$(mxm leave 2>&1); rc=$?
+check "leave on the default profile leaves the second profile's files as they were" "0|$lb_before" "$rc|$(lb_sum)"
+check "the second profile still lists its link" "1" "$(mxm --profile work ls 2>/dev/null | grep -c 'https://w.example.test/abc123/keep.txt')"
+tl="$(find "$MX/trashed" -maxdepth 1 -name 'share.*' 2>/dev/null | head -1)"
+check "the member's own rows and copies are in the Trash, its config and keys gone, and only profiles/ is left" "1|1|0|0|profiles " \
+  "$(grep -c '^e20001' "$tl/index.tsv" 2>/dev/null)|$([[ -f $tl/pub/e20001/f.txt ]] && echo 1 || echo 0)|$(lb_conf)|$(lb_keys)|$(lb_left)"
+
+# no trash command (an older macOS, Linux): the fallback folder sits inside the root, and leave once tried to move the root into it
+# shellcheck disable=SC2016 # literal code for the child bash
+printf 'command() { [[ "$*" != "-v trash" ]] || return 1; builtin command "$@"; }\n' >"$MX/no-trash.sh"
+lb_fresh; lb_before="$(lb_sum)"; out=$(mxm_env=(BASH_ENV="$MX/no-trash.sh"); mxm leave 2>&1); rc=$?
+check "with no trash command leave finishes: config and keys gone, record left, no journal" "0|0|0|left|" "$rc|$(lb_conf)|$(lb_keys)|$(jq -r .status "$MX_DRY/u/m-an-aaaaaaa1.json")|$(mx_ops "$MXM_ROOT")"
+check "its rows and copies wait in share/trash, beside an untouched second profile" "profiles trash |1|$lb_before" \
+  "$(lb_left)|$(find "$MXM_ROOT/trash" -path '*/share.*/pub/e20001/f.txt' 2>/dev/null | grep -c .)|$(lb_sum)"
+
+# the move to the Trash fails: the journal is still open, so a plain rerun finishes with no key
+lb_fresh; mkdir -p "$MX/badtrash"; printf '#!/bin/bash\nexit 1\n' >"$MX/badtrash/trash"; chmod +x "$MX/badtrash/trash"
+out=$(MX_PRE="$MX/badtrash"; mxm leave 2>&1); rc=$?; lb_mid="$rc|$(lb_conf)|$(lb_keys)"
+o1="$(mxm status 2>&1)"; out=$(mxm leave 2>&1); rc=$?
+check "a failed move to the Trash keeps the journal open: status names step 4 and a plain leave finishes" "1|1|0|1|0|0|profiles " \
+  "$lb_mid|$(grep -c '^leave stopped at step 4 of 4 (local); rerun: handout leave$' <<<"$o1")|$rc|$(lb_conf)|$(lb_left)"
+check "the rows and copies of the failed run are in the Trash too" "1" "$(find "$MX/trashed" -path '*/pub/e20001/f.txt' 2>/dev/null | grep -c .)"
 fi
 
 if section "members: pause, resume, invite, rotate, renew (TASK-3a to 3d)"; then
