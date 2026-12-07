@@ -21,7 +21,7 @@ SemVer, `MAJOR.MINOR.PATCH`, computed from the conventional-commit subjects sinc
 | anything else (`fix`, `perf`, `refactor`, `revert`, `docs`, `test`, `chore`) | patch |
 | none | the script refuses |
 
-The version lives in `bin/handout` as `SHARE_VERSION` (the variable name is one of the [names kept from the share era](development.md#names-kept-from-the-share-era)). The release commit rewrites it, and the suite checks it against the newest heading of `CHANGELOG.md`. A tag is `v<MAJOR.MINOR.PATCH>`. Write commit subjects for the changelog: `feat(scope): what a user gets`, 72 characters or less.
+The version lives in `bin/handout` as `HANDOUT_VERSION`. The release commit rewrites it, and the suite checks it against the newest heading of `CHANGELOG.md`. A tag is `v<MAJOR.MINOR.PATCH>`. Write commit subjects for the changelog: `feat(scope): what a user gets`, 72 characters or less.
 
 ## What the script does
 
@@ -29,7 +29,7 @@ The version lives in `bin/handout` as `SHARE_VERSION` (the variable name is one 
 |---|---|---|
 | 1. Preflight | On `main`, clean tree, equal to `origin/main`, at least one tag, at least one commit since it | Any of these fails |
 | 2. Confirm | Prints `<last tag> -> <next tag>` and the subjects; asks unless `--yes` | You answer anything but y |
-| 3. Changelog | `bin/changelog --next <tag>` regenerates `CHANGELOG.md`, `SHARE_VERSION` is set, one commit `docs: changelog for <tag>` is pushed to `main` | `SHARE_VERSION` cannot be set |
+| 3. Changelog | `bin/changelog --next <tag>` regenerates `CHANGELOG.md`, `HANDOUT_VERSION` is set, one commit `docs: changelog for <tag>` is pushed to `main` | `HANDOUT_VERSION` cannot be set |
 | 4. Tag | Annotated tag on that commit, pushed. The `Release` workflow (`.github/workflows/release.yml`) publishes the GitHub release with generated notes | |
 | 5. Formula | Fetches the tag tarball, computes its sha256, edits `url` and `sha256` of the formula in `consolelabs/homebrew-tap` through a throwaway clone, opens a PR and squash-merges it | The tarball cannot be fetched |
 | 6. Cask | On a Mac that holds the Developer ID identity, runs `mac/release.sh <tag>`. Elsewhere it prints `CASK NOT RELEASED: run mac/release.sh <tag> on a signing Mac` and exits 3 | The identity is missing (the formula still shipped) |
@@ -66,7 +66,7 @@ A wrong release is fixed with a new patch release. Do not move or delete a tag t
 
 | Part | Version | How it ships | Compatibility |
 |---|---|---|---|
-| CLI (`bin/handout`) | `SHARE_VERSION`, one number for the repo | The tag, the tap formula, `install.sh` from `main` | `state` keeps `schema: 1`; a renamed or removed refusal code bumps `codes_v`, never `schema` |
+| CLI (`bin/handout`) | `HANDOUT_VERSION`, one number for the repo | The tag, the tap formula, `install.sh` from `main` | `state` keeps `schema: 1`; a renamed or removed refusal code bumps `codes_v`, never `schema` |
 | Handout Bar | The tag it was built for | The cask, a notarized zip on the GitHub release | It reads the CLI only. `mac/compat-check.sh <tag>` proves a shipped app still decodes today's CLI output |
 | Worker (R2 profiles and tenants) | A version and sha, shown by `/healthz` as `X-Share-Worker` | Deployed by whoever holds the admin token, with `handout setup` | After a release that changes the Worker, the admin reruns the same `setup`; publishers see a line when the deployed Worker differs from their CLI |
 | Members | `min_cli` in the bucket marker, written when the admin turns members on | `handout setup <host> --r2 --bucket <name> --members` | A CLI older than `min_cli` still reads but refuses any write with `cli_below_min`; `member rm`, `purge` and `leave` are exempt |

@@ -19,14 +19,14 @@ Install these, then run each check. Every command should succeed.
 
 ## First hour
 
-Run these from the repo root on a fresh clone. Each one exits 0. If a port is busy, set `SHARE_TEST_PORT_BASE=<port>` before `bash tests/share.sh`.
+Run these from the repo root on a fresh clone. Each one exits 0. If a port is busy, set `HANDOUT_TEST_PORT_BASE=<port>` before `bash tests/handout.sh`.
 
 ```sh
 /bin/bash -n bin/handout && /bin/bash -n install.sh
 shellcheck bin/handout install.sh
 bash tests/ci/shard-check.sh
 bin/handout version
-bash tests/share.sh
+bash tests/handout.sh
 swift test --package-path mac
 ```
 
@@ -36,7 +36,7 @@ What you should see:
 |---|---|
 | `bash tests/ci/shard-check.sh` | `shard-check: <n> sections, <n> shards, each section in exactly one`, exit 0 |
 | `bin/handout version` | `0.9.0` (the number moves with each release) |
-| `bash tests/share.sh` | ends with `<n> checks, PASS`; the full run takes about half an hour on one Mac and starts its own server on a spare port. For a quick loop, run one filtered section: `SHARE_TEST_ONLY=docs bash tests/share.sh` ends with `<n> checks, PASS (filtered by SHARE_TEST_ONLY: <n> sections ran, the rest skipped)` |
+| `bash tests/handout.sh` | ends with `<n> checks, PASS`; the full run takes about half an hour on one Mac and starts its own server on a spare port. For a quick loop, run one filtered section: `HANDOUT_TEST_ONLY=docs bash tests/handout.sh` ends with `<n> checks, PASS (filtered by HANDOUT_TEST_ONLY: <n> sections ran, the rest skipped)` |
 | `swift test --package-path mac` | a last line shaped `Executed <n> tests, with 0 failures`; the first build takes a few minutes |
 
 The suite is isolated: it sets its own root, config directory, port and service label, and stubs `launchctl`, `systemctl`, `security` and `op`. It never touches the links or the Keychain of a Handout you already run on the same machine.
@@ -66,8 +66,8 @@ One CLI and one app. The CLI has two ways to serve links. Pick the one you need.
 |---|---|---|
 | CLI | `bin/handout` | One bash file: setup, add, serve, access, R2, members, state, prune. It carries the Worker source it deploys |
 | Installer | `install.sh` | Dependencies and the symlink or download |
-| Handout Bar | `mac/Sources/ShareBar`, `mac/Sources/ShareBarCore` | Swift menu bar app; reads `handout profiles --json` and acts through the CLI's own verbs |
-| Suite | `tests/share.sh`, `tests/members.sh`, `tests/worker.mjs` | Local self-test; CI splits it into shards (`tests/ci/`) |
+| Handout Bar | `mac/Sources/HandoutBar`, `mac/Sources/HandoutBarCore` | Swift menu bar app; reads `handout profiles --json` and acts through the CLI's own verbs |
+| Suite | `tests/handout.sh`, `tests/members.sh`, `tests/worker.mjs` | Local self-test; CI splits it into shards (`tests/ci/`) |
 | Live legs | `tests/e2e*.sh` | Run by hand against a real Cloudflare zone |
 | Release | `bin/release`, `bin/changelog`, `mac/release.sh` | Version, tag, tap formula, cask |
 
@@ -79,10 +79,10 @@ The table in [testing.md](testing.md), section "What a PR owes", lists them. The
 
 | Change | Run |
 |---|---|
-| Anything in `bin/handout` | parse, lint, then `bash tests/share.sh` |
+| Anything in `bin/handout` | parse, lint, then `bash tests/handout.sh` |
 | A new suite section | `bash tests/ci/shard-check.sh`, and add the section to one shard |
 | Anything in `mac/` | `swift test --package-path mac` |
-| A documented flag, verb or `state` key | `bash tests/share.sh`: the docs rows fail until the docs name it |
+| A documented flag, verb or `state` key | `bash tests/handout.sh`: the docs rows fail until the docs name it |
 
 The suite checks that `README.md`, `docs/setup.md` and `docs/how-it-works.md` name every member verb and every `state` field. A change that adds a flag adds its doc line in the same PR.
 

@@ -62,7 +62,6 @@ SPEC-012 splits the kept names in two. The wire and Cloudflare names never chang
 | Worker, tunnel, VPC Service and Access app names (`share-<host>`, `share <id> <host> <nonce>`), the bucket marker `share.json`, the `/_share/redeem` route | Cloudflare | Already deployed; the Worker and the CLI match them |
 | `X-Share-Deploy`, `X-Share-Worker`, `X-Share-Gate`, `X-Share-Served`, `X-Share-Tunnel` | Response headers | Monitors and the CLI read them |
 | `share-invite-id:` in the invite hash, and every refusal code | Sealed invites, `state`, scripts | An invite already sent must still open; codes are a contract |
-| `mac/Sources/ShareBar*` | Swift source directories and module names | Source layout only; users never see it |
 
 The `share` command stays a working alias, so `share add` and `share join <host> <code>` keep working.
 
@@ -89,17 +88,17 @@ Fast loop while iterating on the CLI:
 ```sh
 /bin/bash -n bin/handout && /bin/bash -n install.sh   # the system bash 3.2 must still parse them
 shellcheck bin/handout install.sh
-SHARE_TEST_ONLY='<regex of section names>' bash tests/share.sh   # only the sections that match
+HANDOUT_TEST_ONLY='<regex of section names>' bash tests/handout.sh   # only the sections that match
 ```
 
 Before a PR, run the whole suite once, and `swift test --package-path mac` when you touched `mac/` or the JSON the CLI prints:
 
 ```sh
-bash tests/share.sh
+bash tests/handout.sh
 swift test --package-path mac
 ```
 
-The suite starts its own server on a spare port (`SHARE_TEST_PORT_BASE`, default 18787) and ends with the line `<n> checks, PASS`. Run two at once only with two different port bases. Tiers and what each one proves: [testing.md](testing.md).
+The suite starts its own server on a spare port (`HANDOUT_TEST_PORT_BASE`, default 18787) and ends with the line `<n> checks, PASS`. Run two at once only with two different port bases. Tiers and what each one proves: [testing.md](testing.md).
 
 ## CI
 
@@ -121,8 +120,8 @@ A new suite section must join exactly one shard, or `bash tests/ci/shard-check.s
 ```
 bin/handout               The CLI (one bash file), plus bin/release and bin/changelog
 install.sh                Dependencies and the symlink or download
-mac/                      Handout Bar: Swift package (Sources/ShareBar, Sources/ShareBarCore, Tests), build and release scripts
-tests/                    share.sh (the suite), members.sh (sourced by it), worker.mjs, e2e*.sh (live), ci/ (shards)
+mac/                      Handout Bar: Swift package (Sources/HandoutBar, Sources/HandoutBarCore, Tests), build and release scripts
+tests/                    handout.sh (the suite), members.sh (sourced by it), worker.mjs, e2e*.sh (live), ci/ (shards)
 demo/                     README GIF tapes and the team-guide sample
 site/                     The landing page: static, no build; `bash site/check.sh` checks it
 docs/                     Index at docs/README.md

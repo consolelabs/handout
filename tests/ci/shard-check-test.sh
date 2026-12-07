@@ -10,7 +10,7 @@ expect() { # expect <want rc> <label> <root>
   if [[ $rc == "$1" ]]; then echo "  ok    $2 (exit $rc)"; else echo "  FAIL  $2: exit $rc, want $1"; echo "$out"; fail=1; fi
   printf '%s\n' "$out" | sed 's/^/        /'
 }
-fresh() { rm -rf "$work/t"; mkdir -p "$work/t/tests/ci"; cp "$repo"/tests/share.sh "$repo"/tests/members.sh "$work/t/tests/"; cp "$repo"/tests/ci/shards.txt "$work/t/tests/ci/"; }
+fresh() { rm -rf "$work/t"; mkdir -p "$work/t/tests/ci"; cp "$repo"/tests/handout.sh "$repo"/tests/members.sh "$work/t/tests/"; cp "$repo"/tests/ci/shards.txt "$work/t/tests/ci/"; }
 
 fresh; expect 0 "the committed shards cover every section once" "$work/t"
 fresh; printf '%s\n' 'if section "members: a section no shard names"; then' 'true' 'fi' >>"$work/t/tests/members.sh"

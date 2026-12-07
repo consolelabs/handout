@@ -3,23 +3,29 @@
 # then prove through the API that nothing is left behind. Run it by hand before a release
 # that touches setup, teardown, or serving; CI has no zone or token.
 #
-#   SHARE_E2E_HOST=share-e2e.example.com CLOUDFLARE_API_TOKEN=... tests/e2e.sh           # API-token setup
-#   SHARE_E2E_HOST=share-e2e.example.com CLOUDFLARE_API_TOKEN=... tests/e2e.sh --login   # browser-login setup
-#   ... SHARE_E2E_ACCESS_EMAIL=you@example.com tests/e2e.sh   # also the private-link leg (Access on the zone's account;
+#   HANDOUT_E2E_HOST=share-e2e.example.com CLOUDFLARE_API_TOKEN=... tests/e2e.sh           # API-token setup
+#   HANDOUT_E2E_HOST=share-e2e.example.com CLOUDFLARE_API_TOKEN=... tests/e2e.sh --login   # browser-login setup
+#   ... HANDOUT_E2E_ACCESS_EMAIL=you@example.com tests/e2e.sh   # also the private-link leg (Access on the zone's account;
 #                                                              # the token needs Access Apps Edit + Orgs/IdPs/Groups Read)
-#   ... SHARE_E2E_OTHER_HOST=s.other.example tests/e2e.sh     # and: the gated id is a 404 on another setup's hostname
+#   ... HANDOUT_E2E_OTHER_HOST=s.other.example tests/e2e.sh     # and: the gated id is a 404 on another setup's hostname
 #
-# SHARE_E2E_HOST must be an unused hostname on a zone the token can edit. The token is also
+# HANDOUT_E2E_HOST must be an unused hostname on a zone the token can edit. The token is also
 # used for teardown in both modes, because the browser-login token cannot delete DNS records.
 # --login opens a browser tab once: pick the zone and click Authorize.
 # Everything runs under its own config, root, port, and service label, so a real share setup
-# on the same machine is never touched. It tests the share on PATH; set SHARE_BIN to test another.
+# on the same machine is never touched. It tests the share on PATH; set HANDOUT_BIN to test another.
 set -uo pipefail
+# An old knob name still works: HANDOUT_E2E_* and HANDOUT_BIN win, else SHARE_E2E_* and SHARE_BIN are copied over.
+for v in ${!SHARE_E2E_@} SHARE_BIN; do
+  n="HANDOUT_${v#SHARE_}"
+  [[ -n ${!v+x} && -z ${!n+x} ]] && export "$n=${!v}"
+done
+unset v n
 
-host="${SHARE_E2E_HOST:?set SHARE_E2E_HOST to an unused hostname on your Cloudflare zone}"
+host="${HANDOUT_E2E_HOST:?set HANDOUT_E2E_HOST to an unused hostname on your Cloudflare zone}"
 token="${CLOUDFLARE_API_TOKEN:?set CLOUDFLARE_API_TOKEN (Tunnel Edit, DNS Edit, Zone Read)}"
 mode=api; [[ ${1:-} == --login ]] && mode=login
-share="${SHARE_BIN:-handout}"
+share="${HANDOUT_BIN:-handout}"
 WORK=$(mktemp -d)
 export SHARE_CONFIG_DIR="$WORK/cfg" SHARE_ROOT="$WORK/root" SHARE_PORT=8797
 export SHARE_SERVICE_LABEL="foundation.d.share-e2e" SHARE_CLIPBOARD=0
@@ -106,7 +112,7 @@ else
 fi
 kill "$be_pid" 2>/dev/null || true
 
-if [[ $mode == api && -n ${SHARE_E2E_ACCESS_EMAIL:-} ]]; then
+if [[ $mode == api && -n ${HANDOUT_E2E_ACCESS_EMAIL:-} ]]; then
   echo "=== private link (--access): the bytes are never public, the gate is this app's, rm leaves no app ==="
   mkdir -p "$WORK/gated" && echo "gated $mode" >"$WORK/gated/index.html"
   # the watcher learns the id from the intent line (written before the app exists) and polls the
@@ -120,7 +126,7 @@ if [[ $mode == api && -n ${SHARE_E2E_ACCESS_EMAIL:-} ]]; then
     done ) &
   watch_pid=$!
   t0=$(date +%s)
-  glink="$("$share" add "$WORK/gated" --access "email:$SHARE_E2E_ACCESS_EMAIL" 2>"$WORK/gate.err" | head -1)"
+  glink="$("$share" add "$WORK/gated" --access "email:$HANDOUT_E2E_ACCESS_EMAIL" 2>"$WORK/gate.err" | head -1)"
   touch "$WORK/gate.done"; wait "$watch_pid" 2>/dev/null
   gate_secs=$(( $(date +%s) - t0 ))
   gid="$(cut -d/ -f4 <<<"$glink")"
@@ -143,13 +149,13 @@ if [[ $mode == api && -n ${SHARE_E2E_ACCESS_EMAIL:-} ]]; then
     check "$p answers 400" 400 "$(fetch -o /dev/null -w '%{http_code}' --path-as-is "https://$host$p")"
   done
   check "the ungated share still answers 200" 200 "$(code "$link")"
-  if [[ -n ${SHARE_E2E_OTHER_HOST:-} ]]; then
-    check "the gated id never answers 200 on another setup's hostname ($SHARE_E2E_OTHER_HOST)" 1 "$(c=$(code "https://$SHARE_E2E_OTHER_HOST/$gid/"); [[ $c != 200 ]] && echo 1 || echo "0 ($c)")"
+  if [[ -n ${HANDOUT_E2E_OTHER_HOST:-} ]]; then
+    check "the gated id never answers 200 on another setup's hostname ($HANDOUT_E2E_OTHER_HOST)" 1 "$(c=$(code "https://$HANDOUT_E2E_OTHER_HOST/$gid/"); [[ $c != 200 ]] && echo 1 || echo "0 ($c)")"
   fi
 
   echo "--- --host plus --access: the fqdn and the main-host path both redirect ---"
   ghost="g-${host%%.*}.$zone_name"
-  ghlink="$("$share" add "$WORK/gated" --host "$ghost" --access "email:$SHARE_E2E_ACCESS_EMAIL" 2>>"$WORK/gate.err" | head -1)"
+  ghlink="$("$share" add "$WORK/gated" --host "$ghost" --access "email:$HANDOUT_E2E_ACCESS_EMAIL" 2>>"$WORK/gate.err" | head -1)"
   ghid="$(awk -F'\t' -v h="host=$ghost" 'index($6, h) {print $1}' "$SHARE_ROOT/index.tsv")"
   check "host gated link is the fqdn" "https://$ghost/" "$ghlink"
   for u in "https://$ghost/" "https://$host/$ghid/"; do

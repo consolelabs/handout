@@ -60,7 +60,7 @@ The order is locked in the [decision brief](../briefs/DECISION-BRIEF-v1-roadmap-
 | Milestone | Status | What lands |
 |---|---|---|
 | v0.11 Trust | In progress | The P0 and P1 fixes, honest link-id wording, Handout Bar F1 to F4; longer link ids last |
-| v0.11.5 State & Source Rename ([#72](https://github.com/consolelabs/handout/issues/72)) | Designed: [SPEC-012](../specs/SPEC-012-handout-state-rename.md) | `HANDOUT_*`, `~/.config/handout`, `~/handout`, `handout-*` Keychain items and `so.console.handout*` services, with the old names still working; `handout migrate --names`; `ShareBar*` sources and `tests/share.sh` renamed. Starts after v0.11 wave 3 merges |
+| v0.11.5 State & Source Rename ([#72](https://github.com/consolelabs/handout/issues/72)) | Designed: [SPEC-012](../specs/SPEC-012-handout-state-rename.md) | `HANDOUT_*`, `~/.config/handout`, `~/handout`, `handout-*` Keychain items and `so.console.handout*` services, with the old names still working; `handout migrate --names`; `HandoutBar*` sources and the `tests/handout.sh` suite renamed. Starts after v0.11 wave 3 merges |
 | v0.12 New look | Planned | The Handout Bar redesign, using CLI verbs that exist. Starts after v0.11.5 |
 | v1.0 Launch | Planned | Domain, one landing page, privacy page, signing identity, rehearsal round 2 |
 

@@ -4,7 +4,7 @@
 #
 #   bash scripts/check.sh            the harness checks, parse, lint, shards, leak gates, Swift tests
 #   bash scripts/check.sh --fast     the same without the Swift tests
-#   bash scripts/check.sh --suite    the same plus the bash suite (bash tests/share.sh, minutes)
+#   bash scripts/check.sh --suite    the same plus the bash suite (bash tests/handout.sh, minutes)
 #   bash scripts/check.sh --shards   the same plus the suite as the 3 CI shards in parallel
 #                                    (chain, members-a, members-b on port bases 46100 to 46300)
 #
@@ -102,7 +102,7 @@ swift_tests() {
 
 # Parallel shards: the three CI shards of tests/ci/shards.txt at once. Each runs in its
 # own view of the repo (a directory of symlinks into this checkout) on its own
-# SHARE_TEST_PORT_BASE. The suite derives bin/handout's path from share.sh's location
+# HANDOUT_TEST_PORT_BASE. The suite derives bin/handout's path from handout.sh's location
 # ($SH) and its end-of-run guards count `pgrep -f "$SH serve"`, so shards on the one
 # path would see each other's servers and fail; the symlinked path keeps each $SH
 # distinct while still exercising the working tree, uncommitted edits included. Each
@@ -121,7 +121,7 @@ shard_tree() { # shard_tree <dir>: a symlink view of this checkout, so $SH insid
 }
 run_one_shard() { # run_one_shard <name> <port-base> <log> <timefile> <tree>
     local t0=$SECONDS rc
-    SHARE_TEST_PORT_BASE="$2" bash "$5/tests/ci/run-shard.sh" "$1" >"$3" 2>&1
+    HANDOUT_TEST_PORT_BASE="$2" bash "$5/tests/ci/run-shard.sh" "$1" >"$3" 2>&1
     rc=$?
     echo $((SECONDS - t0)) >"$4"
     return "$rc"
@@ -130,7 +130,7 @@ run_one_shard() { # run_one_shard <name> <port-base> <log> <timefile> <tree>
 # the function's locals are gone (memory: exit-trap-reads-globals). pkill -P the shard
 # subshell before kill, since kill alone orphans its foreground child (memory:
 # reap-subshell-children); set +u so bash 3.2 can read an empty list. Deeper
-# descendants (share.sh's children, handout serve) sit more than one level down, so
+# descendants (handout.sh's children, handout serve) sit more than one level down, so
 # pkill -f on the shard tree path reaps them too; the mktemp dir is unique to this run,
 # and every shard process carries it in argv because $SH points inside the tree.
 shard_tmp_dir=""
@@ -192,7 +192,7 @@ step "feature registry sync" bash scripts/check-features-sync.sh
 # The repo's own commands, the same ones CI runs (AGENTS.md, Commands).
 step "parse under /bin/bash 3.2" bash -c '/bin/bash -n bin/handout && /bin/bash -n install.sh'
 if command -v shellcheck >/dev/null 2>&1; then
-    step "shellcheck" shellcheck bin/handout install.sh tests/share.sh tests/members.sh tests/e2e.sh tests/ci/*.sh demo/render.sh mac/*.sh
+    step "shellcheck" shellcheck bin/handout install.sh tests/handout.sh tests/members.sh tests/e2e.sh tests/ci/*.sh demo/render.sh mac/*.sh
     # The harness scripts come from Repokit unchanged; their info notes stay upstream's call.
     step "shellcheck (harness)" shellcheck --severity=warning scripts/*.sh .githooks/pre-commit .githooks/pre-push
 else
@@ -209,7 +209,7 @@ fi
 if [ "$shards" -eq 1 ]; then
     step "suite as parallel shards" run_shards
 elif [ "$suite" -eq 1 ]; then
-    step "suite (tests/share.sh)" bash tests/share.sh
+    step "suite (tests/handout.sh)" bash tests/handout.sh
 fi
 
 if [ -n "$swift_summary" ]; then echo "swift test: $swift_summary"; fi

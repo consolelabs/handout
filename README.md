@@ -76,7 +76,7 @@ Cloudflare edge ──── outbound Tunnel ────▶ cloudflared ──�
 TLS, DNS                                 login service    no-store, noindex
 ```
 
-`handout add` copies into `~/share/pub`, caddy serves it on localhost, and an outbound Cloudflare Tunnel publishes it at your hostname. Nothing outside `~/share/pub` is reachable, no inbound port opens, and the tunnel token lives in the Keychain (or a mode-600 file on Linux). Detail: [docs/how-it-works.md](docs/how-it-works.md). The folder keeps the name `~/share` from the first releases, so installs from before the rename keep working: [docs/team/development.md](docs/team/development.md#names-kept-from-the-share-era).
+`handout add` copies into `~/share/pub` (`~/handout/pub` on a fresh install), caddy serves it on localhost, and an outbound Cloudflare Tunnel publishes it at your hostname. Nothing outside `~/share/pub` is reachable, no inbound port opens, and the tunnel token lives in the Keychain (or a mode-600 file on Linux). Detail: [docs/how-it-works.md](docs/how-it-works.md). The folder keeps the name `~/share` from the first releases, so installs from before the rename keep working: [docs/team/development.md](docs/team/development.md#names-kept-from-the-share-era).
 
 ## Install
 
@@ -244,9 +244,9 @@ First run, before anything is set up:
 | Stopped | `Stopped` | Start Sharing |
 | Serving | `Serving at <host>` | the share list, Stop Sharing |
 
-The app only reads through the CLI (`handout profiles --json`, one call for every profile) and only acts through the CLI's own verbs (`--profile <name>` before each, `default` included); it never touches `~/share` directly. Publishing a file or folder can target any stopped or serving profile, publicly or behind a login rule (`group:`, `email:`, `domain:` on a named setup); the app never sees a Cloudflare token. To see what the app is doing, `log stream --predicate 'subsystem == "foundation.d.share.bar"'` shows every CLI call and action.
+The app only reads through the CLI (`handout profiles --json`, one call for every profile) and only acts through the CLI's own verbs (`--profile <name>` before each, `default` included); it never touches the data folder directly. Publishing a file or folder can target any stopped or serving profile, publicly or behind a login rule (`group:`, `email:`, `domain:` on a named setup); the app never sees a Cloudflare token. To see what the app is doing, `log stream --predicate 'subsystem == "foundation.d.share.bar"'` shows every CLI call and action.
 
-Working on Handout Bar: `swift test --package-path mac` runs the unit tests, `bash mac/build.sh <version>` builds the signed app, and `bash mac/compat-check.sh <tag>` decodes today's CLI output with the `ShareBarCore` sources of a release tag, so a shipped Handout Bar keeps working against a newer CLI. `bash mac/shots.sh <scenario> <step file>` starts the app against a fake CLI under `mac/Tests/fixtures/bin/`, replays real clicks through the Accessibility API, and saves a light and a dark screenshot under `docs/verification/`; it needs Accessibility granted to your terminal.
+Working on Handout Bar: `swift test --package-path mac` runs the unit tests, `bash mac/build.sh <version>` builds the signed app, and `bash mac/compat-check.sh <tag>` decodes today's CLI output with the `HandoutBarCore` sources of a release tag (`ShareBarCore` in a tag cut before the rename), so a shipped Handout Bar keeps working against a newer CLI. `bash mac/shots.sh <scenario> <step file>` starts the app against a fake CLI under `mac/Tests/fixtures/bin/`, replays real clicks through the Accessibility API, and saves a light and a dark screenshot under `docs/verification/`; it needs Accessibility granted to your terminal.
 
 ## Docs
 
