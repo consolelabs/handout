@@ -49,7 +49,7 @@ A new doc goes in `team/` if it tells people how to work, and in `product/` if i
 |---|---|
 | [product/DIRECTION.md](product/DIRECTION.md) | Positioning, the free core, candidate paid layers, now, next and not now, and the open decisions for the owner |
 | [FEATURES.md](FEATURES.md) | The feature registry: one row per capability with its code entrypoints, test proofs and user doc. [`scripts/check-features-sync.sh`](../scripts/check-features-sync.sh) checks it |
-| [product/ROADMAP.md](product/ROADMAP.md) | Engineering milestones: shipped releases through v0.10.0, the current phase, upcoming waves and the open product decisions |
+| [product/ROADMAP.md](product/ROADMAP.md) | Engineering milestones: shipped releases through v0.10.0, the current phase, upcoming waves to v1.0 and the open product decisions |
 | [product/USER-JOURNEY.md](product/USER-JOURNEY.md) | End-to-end journeys: solo creator, team owner, invited member and Handout Bar daily use |
 | [product/rehearsal/](product/rehearsal/) | Product rehearsal walks: a journey run step by step on a dry account, what was seen, and what was fixed or filed. [walk.sh](product/rehearsal/walk.sh) replays the CLI legs |
 | [setup.md](setup.md) | The admin guide: API token setup (no browser), the login service, profiles, private links, the R2 backend and teammate onboarding, a tenant's R2 and alias fold, members, moving machines, teardown, troubleshooting |
@@ -87,6 +87,7 @@ A new doc goes in `team/` if it tells people how to work, and in `product/` if i
 | [specs/SPEC-009-multi-member.md](specs/SPEC-009-multi-member.md) | Multi-member tenants |
 | [specs/SPEC-010-state-groundwork.md](specs/SPEC-010-state-groundwork.md) | Explicit state for the CLI's implicit machines |
 | [specs/SPEC-011-media-folder-index.md](specs/SPEC-011-media-folder-index.md) | A media-aware generated folder page |
+| [specs/SPEC-012-handout-state-rename.md](specs/SPEC-012-handout-state-rename.md) | The `share` to `handout` rename of env vars, folders, Keychain items, services and source, with `handout migrate --names`. Draft, not built |
 
 ## Dated evidence (never rewrite)
 
@@ -99,7 +100,7 @@ A new doc goes in `team/` if it tells people how to work, and in `product/` if i
 | [research/2026-12-07-cli-worker-sm-audit.md](research/2026-12-07-cli-worker-sm-audit.md) | CLI and Worker v6 state machines in the code against Rev C: verb contracts, 25 review answers, 42 ranked defects |
 | [research/2026-12-07-handout-bar-sm-audit.md](research/2026-12-07-handout-bar-sm-audit.md) | Handout Bar components, 13 state machines and ranked findings |
 | [briefs/](briefs/) | Decision briefs and context sheets that came before the specs |
-| [briefs/DECISION-BRIEF-v1-roadmap-and-architecture.md](briefs/DECISION-BRIEF-v1-roadmap-and-architecture.md) | Locked by the owner: six decisions on the road from v0.10.0 to v1.0, with options, defaults and the next three waves |
+| [briefs/DECISION-BRIEF-v1-roadmap-and-architecture.md](briefs/DECISION-BRIEF-v1-roadmap-and-architecture.md) | Locked by the owner: six decisions on the road from v0.10.0 to v1.0, with options, defaults and the next three waves, plus the addendum that adds the v0.11.5 rename |
 
 ## Elsewhere in the repo
 
