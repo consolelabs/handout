@@ -3,7 +3,7 @@
 #
 # Usage: mac/compat-check.sh <release tag> [extra fixture ...]     e.g. mac/compat-check.sh v0.9.0
 #
-# Builds the ShareBarCore sources of the tag in a temp package, then decodes every
+# Builds the HandoutBarCore sources of the tag in a temp package, then decodes every
 # new-CLI fixture with them: each `profiles --json` fixture (the test fixtures and every
 # scenario of the fake CLI), each single `state` fixture, and the checked-out CLI's own live
 # `profiles --json` and `state` output from a throwaway HOME. A fixture fails when the old
@@ -25,8 +25,11 @@ cleanup() { mv "$WORK" "$WORK.gone.$$" 2>/dev/null || true; }
 trap cleanup EXIT
 
 mkdir -p "$WORK/Sources/Compat"
-git -C "$REPO_DIR" archive "$TAG" mac/Sources/ShareBarCore | tar -x -C "$WORK"
-mv "$WORK/mac/Sources/ShareBarCore" "$WORK/Sources/ShareBarCore"
+# A tag cut before the rename holds the core under its old folder name (ShareBarCore).
+CORE=HandoutBarCore
+git -C "$REPO_DIR" cat-file -e "$TAG:mac/Sources/$CORE" 2>/dev/null || CORE=ShareBarCore
+git -C "$REPO_DIR" archive "$TAG" "mac/Sources/$CORE" | tar -x -C "$WORK"
+mv "$WORK/mac/Sources/$CORE" "$WORK/Sources/$CORE"
 
 cat > "$WORK/Package.swift" <<'SWIFT'
 // swift-tools-version:5.9
@@ -35,15 +38,15 @@ let package = Package(
     name: "Compat",
     platforms: [.macOS(.v13)],
     targets: [
-        .target(name: "ShareBarCore"),
-        .executableTarget(name: "Compat", dependencies: ["ShareBarCore"]),
+        .target(name: "__CORE__"),
+        .executableTarget(name: "Compat", dependencies: ["__CORE__"]),
     ]
 )
 SWIFT
 
 cat > "$WORK/Sources/Compat/main.swift" <<'SWIFT'
 import Foundation
-import ShareBarCore
+import __CORE__
 
 // One argument per fixture file. A file with a top-level "profiles" array is a
 // `profiles --json` output; any other JSON object is one profile's `state` output.
@@ -85,9 +88,12 @@ for path in CommandLine.arguments.dropFirst() {
 }
 exit(failed == 0 ? 0 : 1)
 SWIFT
+for f in "$WORK/Package.swift" "$WORK/Sources/Compat/main.swift"; do
+  sed "s/__CORE__/$CORE/g" "$f" >"$f.new" && mv "$f.new" "$f"
+done
 
 FIXTURES=()
-for f in "$MAC_DIR"/Tests/ShareBarCoreTests/Fixtures/{profiles,profiles-tenant,state,state-full}.json \
+for f in "$MAC_DIR"/Tests/HandoutBarCoreTests/Fixtures/{profiles,profiles-tenant,state,state-full}.json \
          "$MAC_DIR"/Tests/fixtures/scenarios/*/profiles.json; do
   [[ -f $f ]] && FIXTURES+=("$f")
 done
@@ -111,7 +117,7 @@ jq -e '.profiles | length >= 3' "$WORK/live/profiles.json" >/dev/null || { echo 
 FIXTURES+=("$WORK/live/profiles.json" "$WORK/live/state.json")
 for f in "$@"; do FIXTURES+=("$f"); done
 
-echo "== build ShareBarCore at $TAG"
+echo "== build HandoutBarCore at $TAG"
 swift build --package-path "$WORK" >"$WORK/build.log" 2>&1 || { cat "$WORK/build.log" >&2; echo "compat-check: the $TAG sources did not build" >&2; exit 1; }
 BIN="$(swift build --package-path "$WORK" --show-bin-path)/Compat"
 

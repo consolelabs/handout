@@ -9,7 +9,7 @@
 	<key>CFBundleDisplayName</key>
 	<string>Handout Bar</string>
 	<key>CFBundleExecutable</key>
-	<string>ShareBar</string>
+	<string>HandoutBar</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundlePackageType</key>

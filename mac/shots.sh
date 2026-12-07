@@ -9,7 +9,7 @@
 # Accessibility API (mac/Tests/fixtures/ax/axdrive.swift): a real mouse click at the centre
 # of a control found in the app's own tree, a real key press. Nothing sets state inside the
 # app (SPEC-009 DEC-56). Each step file runs twice, light then dark; the dark run starts the
-# debug app with `-ShareBarShotsAppearance dark`, so the machine's appearance never changes.
+# debug app with `-HandoutBarShotsAppearance dark`, so the machine's appearance never changes.
 #
 # Step file (mac/Tests/fixtures/steps/<name>.steps), one step per line, `#` starts a comment:
 #   scenario <name>            default scenario for `shots.sh all`
@@ -63,10 +63,10 @@ build_app() {
   swift build --package-path "$MAC_DIR" >/dev/null
   local bin
   bin="$(swift build --package-path "$MAC_DIR" --show-bin-path)"
-  [[ -x $bin/ShareBar ]] || die "build did not produce $bin/ShareBar"
+  [[ -x $bin/HandoutBar ]] || die "build did not produce $bin/HandoutBar"
   APP="$WORK_ROOT/Share Bar.app"
   mkdir -p "$APP/Contents/MacOS"
-  cp "$bin/ShareBar" "$APP/Contents/MacOS/ShareBar"
+  cp "$bin/HandoutBar" "$APP/Contents/MacOS/HandoutBar"
   cp "$MAC_DIR/Info.plist" "$APP/Contents/Info.plist"
   # Its own bundle id: the app under test never shares defaults with an installed Share Bar.
   /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier so.console.handout-bar.shots" "$APP/Contents/Info.plist"
@@ -110,9 +110,9 @@ run_steps() { # run_steps <scenario> <steps file> <light|dark>
   : > "$RUN_DIR/argv.log"
 
   local style_args=()
-  [[ $appearance == dark ]] && style_args=(-ShareBarShotsAppearance dark)
+  [[ $appearance == dark ]] && style_args=(-HandoutBarShotsAppearance dark)
   SHARE_BIN="$FIXTURES/bin/share" SHARE_FAKE_DIR="$RUN_DIR" SHARE_FAKE_DELAY=0.4 \
-    "$APP/Contents/MacOS/ShareBar" ${style_args[@]+"${style_args[@]}"} >"$RUN_DIR/app.log" 2>&1 &
+    "$APP/Contents/MacOS/HandoutBar" ${style_args[@]+"${style_args[@]}"} >"$RUN_DIR/app.log" 2>&1 &
   APP_PID=$!
 
   # The app is up once its status item is in the Accessibility tree.

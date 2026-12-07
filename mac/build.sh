@@ -1,5 +1,5 @@
 #!/bin/bash
-# build.sh: build the universal ShareBar executable, assemble it into
+# build.sh: build the universal HandoutBar executable, assemble it into
 # "Handout Bar.app", sign it (ad-hoc, or Developer ID with --sign), optionally
 # notarize and staple with --notarize, then zip. Last stdout line is the zip
 # path.
@@ -82,14 +82,14 @@ fi
 echo "== build (universal release)"
 swift build -c release --arch arm64 --arch x86_64 --package-path "$MAC_DIR"
 BIN_PATH="$(swift build -c release --arch arm64 --arch x86_64 --package-path "$MAC_DIR" --show-bin-path)"
-[[ -x "$BIN_PATH/ShareBar" ]] || die "build did not produce $BIN_PATH/ShareBar"
+[[ -x "$BIN_PATH/HandoutBar" ]] || die "build did not produce $BIN_PATH/HandoutBar"
 
 # --- bundle assembly ---------------------------------------------------------
 echo "== assemble $APP_NAME"
 APP="$MAC_DIR/build/$APP_NAME"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BIN_PATH/ShareBar" "$APP/Contents/MacOS/ShareBar"
+cp "$BIN_PATH/HandoutBar" "$APP/Contents/MacOS/HandoutBar"
 cp "$MAC_DIR/Info.plist" "$APP/Contents/Info.plist"
 # The app hides its Dock icon (LSUIElement), but Finder and System Settings still show
 # AppIcon.icns, drawn from code by icons.sh.
