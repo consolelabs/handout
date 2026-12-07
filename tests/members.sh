@@ -1642,6 +1642,127 @@ check "mm LK-02: rm of the live row deletes its pointer and its handle" "0 0" "$
 mxm stop >/dev/null 2>&1; kill "$LKPID" 2>/dev/null; wait "$LKPID" 2>/dev/null
 fi
 
+if section "members: edges: a cloud member's links"; then
+# a cloud member has no tunnel and no binding, so a link kept on its machine answered 404 for good
+mx_load t2; mxm_fresh; echo hello >"$MX/f.txt"
+SHARE_TEST_MEMBER_IDS=m-bo-bbbbbbb1 SHARE_TEST_CODE=$MXC1 mxa member add bo --cloud >/dev/null 2>&1; mxm join mx.example.test "$MXC1" >/dev/null 2>&1
+ed_get() { node "$(dirname "$SH")/../tests/worker.mjs" --dir "$MX_DRY" --host mx.example.test "$1" 2>/dev/null | awk '/^[0-9]{3} \// {print $1}'; }
+out=$(SHARE_TEST_IDS=f60001 mxm add "$MX/f.txt" 2>&1); rc=$?
+check "a cloud member's plain add goes to the bucket, the Worker serves the link, and no server starts here" "0 1 200 0" \
+  "$rc $(jq -r .v "$MX_DRY/m/f60001" 2>/dev/null) $(ed_get /f60001/f.txt) $([[ -e $MXM_ROOT/serve.pid ]] && echo 1 || echo 0)"
+mxm stop >/dev/null 2>&1
+ed_refused() { # ed_refused <id> <add args...>: the exit code, the refusal line, bucket writes, rows
+  local id=$1 o r; shift; : >"$MXM_LOG"; o=$(SHARE_TEST_IDS=$id mxm add "$@" 2>&1); r=$?; mxm stop >/dev/null 2>&1
+  echo "$r $(grep -c 'a cloud member publishes files and folders to the cloud only; nothing was published$' <<<"$o") $(grep -cE '^(PUT|DELETE) ' "$MXM_LOG") $(cat "$MXM_ROOT/index.tsv" 2>/dev/null | grep -c "^$id")"
+}
+check "a cloud member's add --local is refused before any write" "1 1 0 0" "$(ed_refused f60002 --local "$MX/f.txt")"
+check "a cloud member's add of a port is refused before any write" "1 1 0 0" "$(ed_refused f60003 $((MP + 40)))"
+check "state reads a cloud member as an r2 profile: the Worker serves, nothing runs here, adds go to the cloud" "serving/ok serving true r2 false cloud member cloud" \
+  "$(mxm state 2>/dev/null | jq -r '"\(.serve.phase)/\(.serve.reason) \(.state) \(.ready) \(.backend) \(.serves_here) \(.storage_default) \(.role) \(.member.mode)"')"
+check "with the Worker down, state says worker_down and not ready" "worker_down/worker_down serving false" \
+  "$(mxm_env=(SHARE_R2_DRY_HEALTHZ=down); mxm state 2>/dev/null | jq -r '"\(.serve.phase)/\(.serve.reason) \(.state) \(.ready)"')"
+check "status says the links come from Cloudflare, and that the Worker is down when it is" "1 1" \
+  "$(mxm status 2>&1 | grep -c '^serving from Cloudflare on mx.example.test: links are live; nothing runs on this machine$') $(mxm_env=(SHARE_R2_DRY_HEALTHZ=down); mxm status 2>&1 | grep -c '^not serving: the Worker at mx.example.test does not answer')"
+out=$(mxm start 2>&1); rc=$?; mxm stop >/dev/null 2>&1
+check "start is refused: a cloud member has no server to run" "1 1" "$rc $(grep -c 'a cloud member publishes from Cloudflare; nothing runs on this machine' <<<"$out")"
+out=$(mxm leave 2>&1); rc=$?
+check "leave still works on a cloud member" "0 left 0" "$rc $(jq -r .status "$MX_DRY/u/m-bo-bbbbbbb1.json") $([[ -f $MXM_CONF ]] && echo 1 || echo 0)"
+fi
+
+if section "members: edges: the marker keeps members on an aliased tenant"; then
+# setup --r2 wrote a fixed three-key share.json on a tenant with an alias, which turned members off
+mx_load t2; want="$(jq -c '{members, min_cli}' "$MX_DRY/share.json")"
+mxa setup mx.example.test --r2 --bucket mx-bucket --alias old.example.test >"$MX/setup.out" 2>&1; rc=$?
+check "setup --r2 --alias on a members tenant keeps members and min_cli and adds the alias" "0 $want [\"old.example.test\"]" "$rc $(jq -c '{members, min_cli}' "$MX_DRY/share.json") $(jq -c .aliases "$MX_DRY/share.json")"
+jq -c '. + {members: true, min_cli: "0.10.0"}' "$MX_DRY/share.json" >"$MX/s" && mv "$MX/s" "$MX_DRY/share.json"; want="$(jq -cS . "$MX_DRY/share.json")"
+mxa setup mx.example.test --r2 --bucket mx-bucket >"$MX/setup.out" 2>&1; rc=$?
+check "the rerun an upgrade asks for leaves every key of the marker as it was" "0 $want" "$rc $(jq -cS . "$MX_DRY/share.json")"
+out=$(mxa member ls 2>&1); rc=$?
+check "member verbs still run after it" "0 0" "$rc $(grep -c 'members off' <<<"$out")"
+mx_load t1; mxa setup mx.example.test --r2 --bucket mx-bucket --alias old.example.test >/dev/null 2>&1
+check "with members off the marker is byte for byte the one written before" '{"v":1,"host":"mx.example.test","aliases":["old.example.test"]}' "$(cat "$MX_DRY/share.json")"
+fi
+
+if section "members: edges: join into a named profile"; then
+# a default profile that is not set up claimed 8787, the port a plain member add put in the invite, so this join failed with the code spent
+mx_load t2; mxm_fresh
+SHARE_TEST_MEMBER_IDS=m-an-aaaaaaa1 SHARE_TEST_CODE=$MXC1 mxa member add an --port "$MP" >/dev/null 2>&1; mx_save edj
+sed "s/v:-8787}/v:-$MP}/" "$SH" >"$MX/share-dflt"   # the default profile's port becomes the invite's: a real server on this machine may hold 8787
+check "the fixture moved the default profile's port" "1" "$(cmp -s "$SH" "$MX/share-dflt" && echo 0 || echo 1)"
+out=$(MXM_SH="$MX/share-dflt"; mxm --profile team join mx.example.test "$MXC1" 2>&1); rc=$?
+check "join into a named profile works when the default profile is not set up and the invite names its port" "0 active $MP" \
+  "$rc $(jq -r .status "$MX_DRY/u/m-an-aaaaaaa1.json") $(sed -n 's/^port=//p' "$MXM_HOME/.config/share/profiles/team/config" 2>/dev/null)"
+mxm --profile team stop >/dev/null 2>&1
+mx_load edj; mxm_fresh; mkdir -p "$MXM_HOME/.config/share"; printf 'hostname=other.example.test\ntunnel_id=tid-o\n' >"$MXM_CONF"
+out=$(MXM_SH="$MX/share-dflt"; mxm_env=(SHARE_ERROR_JSON=1); mxm --profile team join mx.example.test "$MXC1" 2>&1); rc=$?
+check "a default profile that is set up, with no port line, still claims its port" "1 port_busy" "$rc $(mx_jcode "$out")"
+mx_load t2; SHARE_TEST_MEMBER_IDS=m-an-aaaaaaa1 SHARE_TEST_CODE=$MXC1 mxa member add an >/dev/null 2>&1; p="$(jq -r .port "$MX_DRY/u/m-an-aaaaaaa1.json")"
+check "member add's default port pair is below every port a local profile takes (8787 and up)" "1 $p" "$([[ $p -ge 1024 && $((p + 1)) -lt 8787 ]] && echo 1 || echo 0) $(cat "$MX_DRY"/.cf/services/*.json | jq -r .http_port)"
+check "the member record has the same keys as before" "added,by,invite,member_id,mode,name,port,rotation,status,token,tunnel_id,tunnel_name,updated,v,vpc_service_id" "$(jq -r 'keys | join(",")' "$MX_DRY/u/m-an-aaaaaaa1.json")"
+fi
+
+if section "members: edges: the rerun line keeps --tenant"; then
+# the journal dropped --tenant, so a pasted rerun acted on the tenant of the machine's own profile
+mx_load t2; rm -rf "$MX/other"; mkdir -p "$MX/other"
+mx_put_rec active m-an-aaaaaaa1; mx_put_rec removed m-ol-bbbbbbb1
+ed_tk="$MX_DRY/.cf/tokens/$(printf mintertoken | cksum | cut -d' ' -f1)"; mkdir -p "$ed_tk"
+echo '{"id":"tk1","name":"share mx.example.test m-an-aaaaaaa1","status":"active"}' >"$ed_tk/tk1.json"   # renew looks its token up before the journal
+ed_rerun() { # ed_rerun <journal verb> <root> <runner> <args...>: killed at step 1; the rerun line and its argv
+  local v=$1 root=$2 run=$3; shift 3; mxo_env=(SHARE_OP_PAUSE="$v:1"); mx_kill_at "$root" "$v" 1 "$run" "$@"; mxo_env=()
+  jq -r '"\(.rerun)|\(.rerun_argv | join(" "))"' "$root/ops/$v".*.json 2>/dev/null; rm -f "$root/ops/$v".*.json
+}
+for a in "add zz --cloud" "rm an" "pause an" "renew an" "sync" "purge ol"; do
+  check "member $a --tenant, killed: the rerun line and its argv name the tenant" "handout member $a --tenant mx.example.test|member $a --tenant mx.example.test" "$(ed_rerun "member-${a%% *}" "$MX/other/share" mxo $a)"
+done
+check "with no --tenant the rerun line has none" "handout --profile ten member rm an|--profile ten member rm an" "$(ed_rerun member-rm "$MX_ROOT" mxa member rm an)"
+fi
+
+if section "members: edges: a cloud add waits for the route"; then
+# setup --r2 writes step 13 before it attaches the route, so a cloud add after a die there printed a link nothing served
+mx_load t1; rm -rf "$MX_DRY"; mkdir -p "$MX_DRY/.cf"; grep -vE '^(bucket|r2_endpoint|storage_default)=' "$MX_CONF" >"$MX/c"; mv "$MX/c" "$MX_CONF"; echo hello >"$MX/f.txt"
+mx_kill_at "$MX_ROOT" setup-r2 13 mxa setup mx.example.test --r2 --bucket mx-bucket; rc=$?
+check "setup --r2 killed at its route step: no route exists" "0 0" "$rc $(cat "$MX_DRY/.cf/routes.json" 2>/dev/null | grep -c pattern)"
+out=$(mx_env=(SHARE_ERROR_JSON=1); mxa add --cloud "$MX/f.txt" 2>&1); rc=$?
+check "add --cloud is refused op_interrupted, names the route step and the rerun, and writes nothing" "1 op_interrupted 1 handout --profile ten setup mx.example.test --r2 --bucket mx-bucket 0" \
+  "$rc $(mx_jcode "$out") $(grep -c '^handout: setup of mx.example.test died at step 13 of 16 (route)' <<<"$out") $(tail -1 <<<"$out" | jq -r .error.next 2>/dev/null) $(find "$MX_DRY/o" -type f 2>/dev/null | grep -c .)"
+mx_kill_at "$MX_ROOT" setup-r2 14 mxa setup mx.example.test --r2 --bucket mx-bucket
+out=$(mxa add --cloud "$MX/f.txt" 2>&1); rc=$?
+check "a setup killed one step later has its route, and the same add works" "0 1 1" "$rc $(jq length "$MX_DRY/.cf/routes.json") $(grep -c '^https://mx.example.test/' <<<"$out")"
+fi
+
+if section "members: edges: member verbs on an older Worker"; then
+# after an upgrade the deployed Worker is older until setup --r2 runs again: a verb wrote its intent, then stopped at the deploy
+ed_rec() { jq -r .status "$MX_DRY/u/$1.json" 2>/dev/null || echo none; }
+ed_text() { jq -r --arg n "$1" '.bindings[] | select(.name == $n) | .text' "$MX_DRY/.cf/script.json"; }
+ed_rest() { jq -cS '[.bindings[] | select(.name != "DEPLOY" and .name != "PAUSED" and .type != "vpc_service")] | sort_by(.name)' "$MX_DRY/.cf/script.json"; }
+ed_bound() { jq -r '[.bindings[] | select(.type == "vpc_service") | .name] | sort | join(",")' "$MX_DRY/.cf/script.json"; }
+mx_load t2
+SHARE_TEST_MEMBER_IDS=m-an-aaaaaaa1 SHARE_TEST_CODE=$MXC1 mxa member add an --port "$MP" >/dev/null 2>&1
+SHARE_TEST_MEMBER_IDS=m-cy-ccccccc1 SHARE_TEST_CODE=$MXC2 mxa member add cy --port $((MP + 2)) >/dev/null 2>&1
+for id in m-an-aaaaaaa1 m-cy-ccccccc1; do jq -c '.status = "active" | del(.invite)' "$MX_DRY/u/$id.json" >"$MX/r" && mv "$MX/r" "$MX_DRY/u/$id.json"; done
+jq -c '.bindings |= map(if .name == "VERSION" then .text = "5" elif .name == "SHA" then .text = "555555555555" else . end)' "$MX_DRY/.cf/script.json" >"$MX/s" && mv "$MX/s" "$MX_DRY/.cf/script.json"
+before="$(ed_rest)"; nonce="$(ed_text DEPLOY)"; : >"$MX_LOG"
+out=$(mxa member pause an 2>&1); rc=$?
+check "pause on an older Worker takes effect, with no upload of this handout's Worker code" '0 paused ["aaaaaaa1"] 5 555555555555 0' \
+  "$rc $(ed_rec m-an-aaaaaaa1) $(ed_text PAUSED) $(ed_text VERSION) $(ed_text SHA) $(grep -cE '^API PUT .*/workers/scripts/' "$MX_LOG")"
+check "that deploy has a new nonce and keeps every other binding: the bucket, the salt, both members" "1 $before M_aaaaaaa1,M_ccccccc1" "$([[ "$(ed_text DEPLOY)" != "$nonce" ]] && echo 1 || echo 0) $(ed_rest) $(ed_bound)"
+ed_stop() { # ed_stop <member args...>: the exit code, the code, the writes, a journal or lease left, an's status
+  : >"$MX_LOG"; local o r; o=$(mx_env=(SHARE_ERROR_JSON=1); mxa member "$@" 2>&1); r=$?
+  echo "$r $(mx_jcode "$o") $(mx_writes) [$(mx_ops "$MX_ROOT")$([[ -e $MX_DRY/lock/admin ]] && echo lease)] $(ed_rec m-an-aaaaaaa1)"
+}
+jq -c '.status = "paused"' "$MX_DRY/u/m-an-aaaaaaa1.json" >"$MX/r" && mv "$MX/r" "$MX_DRY/u/m-an-aaaaaaa1.json"; mx_save edw
+for a in "resume an" "rotate an" "add di" "sync --rebind"; do
+  mx_load edw; mv "$MX_ROOT/ops" "$MX/ops.$RANDOM" 2>/dev/null; rm -f "$MX_DRY/lock/admin"
+  check "member $a on an older Worker is refused worker_mismatch before any write" "1 worker_mismatch 0 [] paused" "$(ed_stop $a)"
+done
+mx_load edw; mv "$MX_ROOT/ops" "$MX/ops.$RANDOM" 2>/dev/null; rm -f "$MX_DRY/lock/admin"
+out=$(SHARE_TEST_MEMBER_IDS=m-ed-ddddddd1 mxa member add ed --cloud 2>&1); rc=$?
+check "member add --cloud deploys nothing, so it still works" "0 invited" "$rc $(ed_rec m-ed-ddddddd1)"
+out=$(mxa member rm an 2>&1); rc=$?
+check "rm on an older Worker finishes: the record, the binding and the pause are gone, the Worker's code stays" "0 removed M_ccccccc1 [] 5 555555555555" \
+  "$rc $(ed_rec m-an-aaaaaaa1) $(ed_bound) $(ed_text PAUSED) $(ed_text VERSION) $(ed_text SHA)"
+fi
+
 if section "members: no token, key or code in argv, files or output (Q-SEC-6)"; then
 # every argv of jq, openssl, security, curl and cloudflared is logged by a shim on PATH; then the argv log, both call logs, every
 # output and every file under both HOMEs (the Keychain stand-in apart) are searched for the code, the minted and connector tokens, and the keys

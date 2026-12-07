@@ -305,6 +305,42 @@ check "the Caddyfile and the index are unchanged and the old link serves" "$hl_c
 hl stop >/dev/null 2>&1
 fi
 
+if section "serve: a dead Caddy"; then
+# serve watched cloudflared only: with Caddy dead it kept running, state said ready, and the login service never restarted it
+CY="$WORK/cy"; CY_PORT=$((base + 90)); mkdir -p "$CY/bin" "$CY/home"
+cat >"$CY/bin/cloudflared" <<'EOF'
+#!/bin/bash
+m=""; prev=""; for a; do [[ $prev == --metrics ]] && m=$a; prev=$a; done
+exec caddy respond --listen "$m"
+EOF
+chmod +x "$CY/bin/cloudflared"
+cy() { env -u SHARE_HOSTNAME HOME="$CY/home" SHARE_ROOT="$CY/root" SHARE_CONFIG_DIR="$CY/config" SHARE_HOSTS="${h%%.*}" SHARE_PORT="$CY_PORT" SHARE_TUNNEL=1 PATH="$CY/bin:$PATH" bash "$SH" "$@"; }
+cy_state() { cy state 2>/dev/null | jq -r '"\(.serve.phase) \(.ready)"'; }
+cy_up() { # cy_up: a fresh serve in the background, ready; cy_pid is serve's pid, cy_caddy its Caddy's; serve's exit status lands in $CY/rc
+  local _ p; rm -rf "$CY/root" "$CY/config" "$CY/rc"; mkdir -p "$CY/root" "$CY/config"; cy_caddy=""
+  printf '%s\n' hostname=cy.example.test tunnel_id=tid-cy "token_cmd=echo cytok" >"$CY/config/config"
+  ( cy serve >/dev/null 2>&1; echo $? >"$CY/rc" ) &
+  for _ in $(seq 1 100); do curl -s -o /dev/null "http://127.0.0.1:$CY_PORT/" && [[ "$(cy_state)" == "serving true" ]] && break; sleep 0.1; done
+  sleep 1.5   # past serve's own start check, into its wait
+  cy_pid="$(cat "$CY/root/serve.pid")"
+  for p in $(pgrep -P "$cy_pid"); do [[ "$(ps -o command= -p "$p")" != *"caddy run"* ]] || cy_caddy=$p; done
+}
+cy_end() { local _; for _ in $(seq 1 80); do [[ -s $CY/rc ]] && break; sleep 0.1; done; cat "$CY/rc" 2>/dev/null || echo running; }   # serve's exit status, "running" after 8 s
+cy_up
+check "serve runs with Caddy and the tunnel up: serving and ready" "serving true 1" "$(cy_state) $([[ -n $cy_caddy ]] && echo 1)"
+kill -STOP "$cy_pid"; kill -9 "$cy_caddy"; sleep 0.3   # serve is held, so state alone must notice
+check "Caddy dead under a live tunnel: state is not ready" "false" "$(cy_state | cut -d' ' -f2)"
+kill -CONT "$cy_pid"; rc="$(cy_end)"
+check "serve ends with a failure, records caddy_failed and takes cloudflared with it" "1 caddy_failed 0" \
+  "$([[ $rc =~ ^[1-9][0-9]*$ ]] && echo 1 || echo "$rc") $(jq -r .code "$CY/root/.serve-exit" 2>/dev/null) $(curl -s -o /dev/null "http://127.0.0.1:$((CY_PORT + 1))/ready" && echo 1 || echo 0)"
+cy stop >/dev/null 2>&1; cy_end >/dev/null
+cy_up; kill -TERM "$cy_caddy"; rc="$(cy_end)"
+check "a Caddy that exits 0 by itself is a failure too: the login service restarts only a failed serve" "1" "$([[ $rc =~ ^[1-9][0-9]*$ ]] && echo 1 || echo "$rc")"
+cy stop >/dev/null 2>&1; cy_end >/dev/null
+cy_up; t0=$SECONDS; cy stop >/dev/null 2>&1; rc="$(cy_end)"
+check "stop still ends serve at once, with exit 0 and no Caddy left" "0 stopped 1 0" "$rc $(jq -r .code "$CY/root/.serve-exit" 2>/dev/null) $((SECONDS - t0 < 5 ? 1 : 0)) $(curl -s -o /dev/null "http://127.0.0.1:$CY_PORT/" && echo 1 || echo 0)"
+fi
+
 if section "host links: expiry never waits for Cloudflare"; then
 # An expired --host link once stayed public while Cloudflare refused the DNS delete, which it always does for a login cert.
 hl_fresh
@@ -4666,9 +4702,9 @@ gt_fresh; gt_kill_at setup-r2 13 9 setup ten.example.test --r2 --bucket ok-bucke
 out="$(gwt setup ten.example.test --no-r2 2>&1)"; rc=$?
 check "JN-11 --no-r2 after a dead setup-r2: exit 0, ops/ empty, state.ops [], no dead-op line" "0||[]|0" \
   "$rc|$(gw_ops "$GT_ROOT")|$(gwt state 2>/dev/null | jq -c .ops)|$(gwt status 2>/dev/null | grep -c 'stopped at step')"
-# JN-16: a dead setup-r2 at step 11 or 12 (config or marker not yet written) refuses a cloud add with op_interrupted; next is the rerun; nothing is written
+# JN-16: a dead setup-r2 at step 11, 12 or 13 (config, marker or route not yet written) refuses a cloud add with op_interrupted; next is the rerun; nothing is written
 jn16="$GW/jn16.txt"; printf 'jn16\n' >"$jn16"
-for n in 11 12; do
+for n in 11 12 13; do
   gt_fresh; gt_kill_at setup-r2 "$n" 9 setup ten.example.test --r2 --bucket ok-bucket >/dev/null
   out="$(SHARE_ERROR_JSON=1 gwt add --cloud "$jn16" 2>&1)"; rc=$?
   check "JN-16 add --cloud over a dead setup-r2 at step $n: refused op_interrupted, next is the rerun, nothing written, the journal stays" \
@@ -4678,9 +4714,9 @@ done
 out="$(gwt setup ten.example.test --r2 --bucket ok-bucket 2>&1)"; rc=$?
 out2="$(gwt add --cloud "$jn16" 2>&1)"; rc2=$?
 check "JN-16 after the rerun finishes the same add --cloud works and publishes to the bucket" "0 0 1" "$rc $rc2 $([[ $(find "$GT_DRY/o" -type f 2>/dev/null | grep -c .) -ge 1 ]] && echo 1 || echo 0)"
-gt_fresh; gt_kill_at setup-r2 13 9 setup ten.example.test --r2 --bucket ok-bucket >/dev/null
+gt_fresh; gt_kill_at setup-r2 14 9 setup ten.example.test --r2 --bucket ok-bucket >/dev/null
 out="$(gwt add --cloud "$jn16" 2>&1)"; rc=$?
-check "JN-16 a dead setup-r2 past step 12 (config and marker written) does not refuse a cloud add" "0" "$rc"
+check "JN-16 a dead setup-r2 past step 13 (config, marker and route written) does not refuse a cloud add" "0" "$rc"
 # tenant_rollback: a die after the config write, against HEAD's own bin/share
 gt_fresh; o="$(SHARE_R2_DRY_FAIL='API POST /zones/*/workers/routes' GT_SH="$GW_OLD" gwt setup ten.example.test --r2 --bucket ok-bucket 2>&1 >/dev/null)"; orc=$?
 gt_fresh; n="$(SHARE_R2_DRY_FAIL='API POST /zones/*/workers/routes' gwt setup ten.example.test --r2 --bucket ok-bucket 2>&1 >/dev/null)"; nrc=$?
