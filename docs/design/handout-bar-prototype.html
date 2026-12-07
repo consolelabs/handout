@@ -345,8 +345,8 @@ table.kt tbody tr.item-row:hover .kt-hover{opacity:1}
       <div class="pop-drop" id="pop-drop-zone" role="button" tabindex="0">
         <div class="ico"><svg class="i"><use href="#i-upload"/></svg></div>
         <div class="txt">
-          <b>Drop file to publish</b>
-          <small>Uploads to Cloudflare R2 and copies link</small>
+          <b>Drop file or folder to publish</b>
+          <small>Runs handout add and copies link</small>
         </div>
       </div>
 
@@ -361,13 +361,8 @@ table.kt tbody tr.item-row:hover .kt-hover{opacity:1}
       <div class="pop-menu">
         <button class="pop-item" id="act-share-file">
           <svg class="i"><use href="#i-file"/></svg>
-          <span class="lbl">Share File...</span>
+          <span class="lbl">Share File or Folder...</span>
           <span class="key">⌘N</span>
-        </button>
-        <button class="pop-item" id="act-share-clip">
-          <svg class="i"><use href="#i-clip"/></svg>
-          <span class="lbl">Share Clipboard</span>
-          <span class="key">⌘V</span>
         </button>
         <button class="pop-item" id="act-all-links">
           <svg class="i"><use href="#i-link"/></svg>
@@ -654,18 +649,18 @@ table.kt tbody tr.item-row:hover .kt-hover{opacity:1}
         <!-- Tab 5: Diagnostics -->
         <div class="spane" id="pane-diagnostics">
           <div class="sgrp">
-            <h4>Verification &amp; Repair</h4>
+            <h4>Status &amp; Inspection</h4>
             <div class="scard">
               <div class="srow">
-                <div class="sinfo"><b>Health Check (handout doctor)</b><small>Verifies CLI version, R2 bucket reachability, DNS, and Keychain token.</small></div>
-                <div class="sctl"><button class="btn primary small" id="btn-open-doctor">Run Health Check...</button></div>
+                <div class="sinfo"><b>Tenant Status (handout status)</b><small>Checks local origin service, active shares, and Cloudflare R2 reachability.</small></div>
+                <div class="sctl"><button class="btn primary small" id="btn-open-status">Run Status Check...</button></div>
               </div>
               <div class="srow">
-                <div class="sinfo"><b>Reconcile State (handout reconcile)</b><small>Checks for orphaned R2 objects, stale leases, or expired records.</small></div>
-                <div class="sctl"><button class="btn small" id="btn-open-reconcile">Run Reconcile...</button></div>
+                <div class="sinfo"><b>Profiles &amp; Shares (handout profiles / ls)</b><small>Inspects configured profiles, storage modes, and expired shares ready to prune.</small></div>
+                <div class="sctl"><button class="btn small" id="btn-open-profiles">Inspect Profiles...</button></div>
               </div>
               <div class="srow">
-                <div class="sinfo"><b>State JSON snapshot</b><small>Inspect or copy redacted handout state output for bug reports.</small></div>
+                <div class="sinfo"><b>State JSON snapshot (handout state)</b><small>Inspect or copy redacted handout state output for bug reports.</small></div>
                 <div class="sctl"><button class="btn small" id="btn-open-json">Inspect JSON...</button></div>
               </div>
             </div>
@@ -711,11 +706,11 @@ table.kt tbody tr.item-row:hover .kt-hover{opacity:1}
   <!-- Sheet 1: Invite Member Sealed Token -->
   <div class="sheet" id="sheet-invite" role="dialog" aria-label="Invite Member">
     <h3>Invite Member to s.example.com</h3>
-    <p class="sub">Generates a one-time sealed invite token. No email or message is sent automatically.</p>
+    <p class="sub">Generates a one-time join command via handout member add. No email or message is sent automatically.</p>
     <div class="form-stack">
       <div class="f-row">
-        <label for="inv-handle">Member email</label>
-        <input class="field" id="inv-handle" type="text" value="maya@example.com" style="width:260px">
+        <label for="inv-handle">Member name</label>
+        <input class="field mono" id="inv-handle" type="text" value="maya" style="width:260px">
       </div>
       <div class="f-row">
         <label>Default storage</label>
@@ -736,7 +731,7 @@ table.kt tbody tr.item-row:hover .kt-hover{opacity:1}
     </div>
     <div class="acts">
       <button class="btn" data-close-modal>Cancel</button>
-      <button class="btn primary" id="inv-copy-btn">Copy Sealed Invite</button>
+      <button class="btn primary" id="inv-copy-btn">Copy Join Command</button>
     </div>
   </div>
 
@@ -751,15 +746,15 @@ table.kt tbody tr.item-row:hover .kt-hover{opacity:1}
     </div>
   </div>
 
-  <!-- Sheet 3: Diagnostics - Health Check -->
-  <div class="sheet" id="sheet-doctor" role="dialog" aria-label="Health Check">
-    <h3>Health Check (handout doctor)</h3>
-    <p class="sub">Live verification of CLI, Cloudflare R2, DNS, and Keychain credentials on s.example.com.</p>
+  <!-- Sheet 3: Diagnostics - Tenant Status -->
+  <div class="sheet" id="sheet-status" role="dialog" aria-label="Tenant Status">
+    <h3>Tenant Status (handout status)</h3>
+    <p class="sub">Live snapshot from handout status and handout state on s.example.com.</p>
     <div class="doc-grid">
       <span class="doc-ok">✓</span><span>CLI binary &amp; schema compatibility</span><span class="mono tnum">0.11.0</span>
-      <span class="doc-ok">✓</span><span>Cloudflare R2 bucket (share-s-example-com)</span><span class="mono tnum">42 ms</span>
-      <span class="doc-ok">✓</span><span>Custom domain TLS &amp; Worker route</span><span class="mono">s.example.com</span>
-      <span class="doc-ok">✓</span><span>Keychain token (1Password op:// bridge)</span><span class="mono">valid</span>
+      <span class="doc-ok">✓</span><span>Local origin service (handout service status)</span><span class="mono">serving</span>
+      <span class="doc-ok">✓</span><span>Cloudflare R2 bucket (share-s-example-com)</span><span class="mono tnum">12 active</span>
+      <span class="doc-ok">✓</span><span>Custom domain &amp; Worker route</span><span class="mono">s.example.com</span>
       <span class="doc-warn">!</span><span>Member machine heartbeat (sam@example.com)</span><span class="mono">offline 3h</span>
     </div>
     <div class="acts">
@@ -767,18 +762,18 @@ table.kt tbody tr.item-row:hover .kt-hover{opacity:1}
     </div>
   </div>
 
-  <!-- Sheet 4: Diagnostics - Reconcile -->
-  <div class="sheet" id="sheet-reconcile" role="dialog" aria-label="Reconcile State">
-    <h3>Reconcile State (handout reconcile)</h3>
-    <p class="sub">Dry-run diff between local state, Worker KV index, and Cloudflare R2 objects.</p>
+  <!-- Sheet 4: Diagnostics - Profiles & Shares -->
+  <div class="sheet" id="sheet-profiles" role="dialog" aria-label="Profiles and Shares">
+    <h3>Profiles &amp; Shares (handout profiles / ls)</h3>
+    <p class="sub">Summary from handout profiles --json and handout ls across this machine.</p>
     <div class="impact-list">
-      <div class="impact-item keep"><span class="mk">✓</span><span>12 active links match R2 objects and Worker metadata.</span></div>
-      <div class="impact-item keep"><span class="mk">✓</span><span>1 expired record (q3-budget-draft.xlsx) ready to prune.</span></div>
-      <div class="impact-item stop"><span class="mk">!</span><span>1 stale member lease (dev@example.com pause step 2) can be finalized cleanly.</span></div>
+      <div class="impact-item keep"><span class="mk">✓</span><span>default (s.example.com) · Owner · Tier T2 · 12 active links answering.</span></div>
+      <div class="impact-item keep"><span class="mk">✓</span><span>All local source paths can be re-copied on demand with handout refresh.</span></div>
+      <div class="impact-item stop"><span class="mk">!</span><span>1 expired share (q3-budget-draft.xlsx) ready to clear with handout prune.</span></div>
     </div>
     <div class="acts">
       <button class="btn" data-close-modal>Close</button>
-      <button class="btn primary" id="btn-apply-reconcile">Apply Reconcile</button>
+      <button class="btn primary" id="btn-run-prune">Run handout prune</button>
     </div>
   </div>
 
@@ -984,8 +979,8 @@ function renderLinks() {
           <div class="qacts">
             <button class="btn small" data-lact="copy" data-id="${l.id}" ${l.status === 'expired' ? 'disabled' : ''}>Copy URL</button>
             <button class="btn small ghost" data-lact="open" data-id="${l.id}">Open</button>
-            <button class="btn small ghost" data-lact="extend" data-id="${l.id}">Extend</button>
-            <button class="btn small ghost" data-lact="revoke" data-id="${l.id}">Revoke</button>
+            <button class="btn small ghost" data-lact="refresh" data-id="${l.id}">Refresh</button>
+            <button class="btn small ghost" data-lact="remove" data-id="${l.id}">Remove</button>
           </div>
         </div>
       </article>
@@ -1023,8 +1018,8 @@ function renderLinks() {
             <div class="kt-hover">
               <button class="btn small" data-lact="copy" data-id="${l.id}" ${l.status === 'expired' ? 'disabled' : ''}>Copy</button>
               <button class="btn small ghost" data-lact="open" data-id="${l.id}">Open</button>
-              <button class="btn small ghost" data-lact="extend" data-id="${l.id}">Extend</button>
-              <button class="btn small ghost" data-lact="revoke" data-id="${l.id}">Revoke</button>
+              <button class="btn small ghost" data-lact="refresh" data-id="${l.id}">Refresh</button>
+              <button class="btn small ghost" data-lact="remove" data-id="${l.id}">Remove</button>
             </div>
           </td>
         </tr>
@@ -1043,15 +1038,12 @@ function renderLinks() {
       const act = b.dataset.lact;
       if (act === 'copy') toast('Copied URL', l.url);
       else if (act === 'open') toast('Opened in browser', l.url);
-      else if (act === 'extend') {
-        l.expires = '14d';
-        if (l.reason && l.reason.startsWith('Expiring')) { l.status = 'active'; delete l.reason; }
+      else if (act === 'refresh') {
+        toast('Refreshed share', `handout refresh ${l.id} re-copied from source`);
+      } else if (act === 'remove') {
+        l.status = 'expired'; l.expires = 'Removed'; delete l.reason;
         renderLinks(); renderPopover();
-        toast('Extended link expiry', `${l.name} now expires in 14d`);
-      } else if (act === 'revoke') {
-        l.status = 'expired'; l.expires = 'Revoked'; delete l.reason;
-        renderLinks(); renderPopover();
-        toast('Revoked link', `handout rm ${l.id} completed`);
+        toast('Removed link', `handout rm ${l.id} completed`);
       }
     });
   });
@@ -1164,7 +1156,7 @@ function renderMembers() {
         m.status = 'active'; m.statusLabel = 'Active'; m.detail = 'Online · Serving machine links';
         renderMembers(); toast('Resumed member', `handout member resume ${m.email}`);
       } else if (act === 'reinvite') {
-        $('#inv-handle').value = m.email;
+        $('#inv-handle').value = m.email.split('@')[0];
         openModal('invite');
       }
     });
@@ -1172,12 +1164,15 @@ function renderMembers() {
 }
 
 function renderInviteCmd() {
-  const email = ($('#inv-handle').value || 'member@example.com').trim();
+  const raw = ($('#inv-handle').value || 'maya').trim().toLowerCase();
+  const name = raw.replace(/@.*$/, '').replace(/[^a-z0-9-]/g, '-') || 'maya';
   const flag = S.invMode === 'cloud' ? '--cloud' : '--machine';
   $('#inv-cmd-out').textContent =
-`# Generated sealed invite (single-use, expires in ${S.invTtl})
-# handout member add ${email} ${flag} --ttl ${S.invTtl}
-handout join hnd_inv_1.EXAMPLE-SEALED-TOKEN-9F4A`;
+`# Admin runs (single-use invite code, expires in ${S.invTtl})
+handout member add ${name} ${flag} --invite-ttl ${S.invTtl}
+
+# Member runs to join s.example.com
+handout join s.example.com EXAMPLE-SEALED-CODE-9F4A`;
 }
 
 /* ---------- Stage Fit ---------- */
@@ -1254,13 +1249,15 @@ window.boardSelfTest = () => {
   const mRows = $$('#members-body table.kt tbody tr.item-row').length;
   openModal('invite');
   const invOpen = $('#sheet-invite').classList.contains('on');
+  const invCmdText = $('#inv-cmd-out').textContent || '';
+  const invSyntaxOk = invCmdText.includes('handout member add ') && invCmdText.includes('--invite-ttl ') && invCmdText.includes('handout join s.example.com ');
   closeModal();
   const invClosed = !$('#sheet-invite').classList.contains('on');
   openMemberConfirm(MEMBERS[2], 'pause');
   const cfOpen = $('#sheet-confirm').classList.contains('on');
   closeModal();
   add('Members view toggle and Invite/Confirm modals open and close cleanly',
-    mAttn === 3 && mRows === 6 && invOpen && invClosed && cfOpen, `mAttn=${mAttn} mRows=${mRows}`);
+    mAttn === 3 && mRows === 6 && invOpen && invSyntaxOk && invClosed && cfOpen, `mAttn=${mAttn} mRows=${mRows} invSyntax=${invSyntaxOk}`);
 
   // 6. Settings: 210px sidebar, all 6 tabs render, Diagnostic modals open/close
   showSurface('set');
@@ -1270,13 +1267,13 @@ window.boardSelfTest = () => {
     selTab(t);
     if (!$('#pane-' + t).classList.contains('on')) allTabsOk = false;
   }
-  openModal('doctor'); const docOpen = $('#sheet-doctor').classList.contains('on'); closeModal();
-  openModal('reconcile'); const recOpen = $('#sheet-reconcile').classList.contains('on'); closeModal();
+  openModal('status'); const stOpen = $('#sheet-status').classList.contains('on'); closeModal();
+  openModal('profiles'); const prOpen = $('#sheet-profiles').classList.contains('on'); closeModal();
   openModal('json'); const jsonOpen = $('#sheet-json').classList.contains('on'); closeModal();
   const modClosed = !$('#modal-scrim').classList.contains('on');
   add('Settings 210px sidebar, all 6 tabs, and Diagnostic modals work cleanly',
-    sideW === 210 && allTabsOk && docOpen && recOpen && jsonOpen && modClosed,
-    `sideW=${sideW} tabs=${allTabsOk} doc=${docOpen} rec=${recOpen} json=${jsonOpen}`);
+    sideW === 210 && allTabsOk && stOpen && prOpen && jsonOpen && modClosed,
+    `sideW=${sideW} tabs=${allTabsOk} status=${stOpen} profiles=${prOpen} json=${jsonOpen}`);
 
   // 7. Zero horizontal overflow across viewport
   const noHoriz = document.documentElement.scrollWidth <= window.innerWidth + 1;
@@ -1309,8 +1306,7 @@ function boot() {
 
   // Popover actions
   $('#pop-drop-zone').addEventListener('click', () => toast('Published sample-report.pdf', 'https://s.example.com/sample-rep copied'));
-  $('#act-share-file').addEventListener('click', () => toast('Choose file to publish', 'Runs handout add <path>'));
-  $('#act-share-clip').addEventListener('click', () => toast('Shared clipboard', 'Runs handout add --stdin and copies URL'));
+  $('#act-share-file').addEventListener('click', () => toast('Choose file or folder to publish', 'Runs handout add <path>'));
   $('#act-all-links').addEventListener('click', () => showSurface('links'));
   $('#act-members').addEventListener('click', () => showSurface('members'));
   $('#act-settings').addEventListener('click', () => showSurface('set'));
@@ -1356,8 +1352,8 @@ function boot() {
   });
   $('#btn-set-open-members').addEventListener('click', () => showSurface('members'));
   $('#btn-set-invite').addEventListener('click', () => openModal('invite'));
-  $('#btn-open-doctor').addEventListener('click', () => openModal('doctor'));
-  $('#btn-open-reconcile').addEventListener('click', () => openModal('reconcile'));
+  $('#btn-open-status').addEventListener('click', () => openModal('status'));
+  $('#btn-open-profiles').addEventListener('click', () => openModal('profiles'));
   $('#btn-open-json').addEventListener('click', () => openModal('json'));
   $('#btn-open-domain').addEventListener('click', () => toast('Opened in browser', 'https://s.example.com'));
   $('#btn-toggle-serve').addEventListener('click', e => {
@@ -1384,7 +1380,7 @@ function boot() {
     closeModal();
     toast(S.confirmAction === 'pause' ? 'Paused member' : 'Rotated member keys', `Updated ${em}`);
   });
-  $('#btn-apply-reconcile').addEventListener('click', () => { closeModal(); toast('Reconcile complete', 'Pruned 1 expired record and finalized 1 lease'); });
+  $('#btn-run-prune').addEventListener('click', () => { closeModal(); toast('Prune complete', 'handout prune cleared 1 expired share'); });
   $('#btn-copy-json').addEventListener('click', () => toast('Copied state JSON', 'Redacted handout state snapshot copied'));
 
   // Keyboard shortcuts
