@@ -6,6 +6,6 @@
 # variables (a run of either without core aborts or hangs), so they cannot be split. Its wall time is the floor of a PR run.
 # The plain sections `worker`, `add: a missing path`, `host links: ` and `serve: ` ride along.
 # members-a, members-b: the members sections that run alone, balanced by the timing table (about 235 s and 215 s on a Mac mini).
-chain	^(members: phase 0|worker \(|add: a missing path|host links: |serve: )
+chain	^(members: phase 0|worker \(|add: a missing path|host links: |serve: |names: SPEC-012)
 members-a	^members: (member rm and member purge|revoke and reconcile|leave (and the member|beside other)|tenant T1 to T2|dry seams|pause, resume, invite)
 members-b	^members: (adopt and min_cli|live port shares|edges: |member add|member machine|member ls and member sync|the registry|the admin lease|no token, key or code|Cloudflare object helpers|admin context|the invite seal)

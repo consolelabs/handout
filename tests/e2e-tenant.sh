@@ -362,7 +362,7 @@ check "live link answers (plain HTTP through the tunnel)" "GET " "$(fetch "$llin
 if [[ -n $rule ]]; then
   rm -f "$WORK/gate.seen" "$WORK/gate.done"
   ( gid=""
-    while [[ -z $gid && ! -f $WORK/gate.done ]]; do gid="$(cut -f1 "$A/share/access-pending" 2>/dev/null | head -1)"; sleep 0.2; done
+    while [[ -z $gid && ! -f $WORK/gate.done ]]; do gid="$(cut -f1 "$A/handout/access-pending" 2>/dev/null | head -1)"; sleep 0.2; done
     while [[ ! -f $WORK/gate.done ]]; do c="$(code "https://$tenant/$gid/gated/")"; [[ $c == 200 ]] && echo "$c" >>"$WORK/gate.seen"; sleep 1; done ) &
   watch_pid=$!
   glink="$(as "$A" add "$WORK/gated" --access "$rule" 2>"$WORK/gate.err" | head -1)"
@@ -491,7 +491,7 @@ check "cloud link answers again" "a cloud doc" "$(fetch "$clink")"
 
 echo "=== L9 B's local teardown; A rm of each link ==="
 as "$B" teardown --yes >/dev/null 2>&1
-check "B's config is gone" 1 "$([[ ! -f $B/.config/share/config ]] && echo 1 || echo 0)"
+check "B's config is gone" 1 "$([[ ! -f $B/.config/handout/config ]] && echo 1 || echo 0)"
 check "the bucket is unaffected by B's local teardown" 200 "$(code "$blink")"
 for id in "$mid" "$lid" "${gid:-}" "$cid" "$bid" "${dgid:-}"; do
   [[ -n $id ]] || continue
@@ -576,7 +576,7 @@ marker_etag="$(r2call_admin GET share.json | awk '/^code=/ {for (i = 1; i <= NF;
 printf '{"v":1,"host":"%s"}\n' "$alias_host" >"$WORK/marker.json"
 HOME="$A2" CLOUDFLARE_API_TOKEN="$admin" SHARE_R2_TOKEN="$admin" "$share" r2-call PUT share.json "$WORK/marker.json" -H "If-Match: \"$marker_etag\"" >/dev/null
 echo "  3. restored share.json host to $alias_host in bucket $bucket2"
-grep -v '^aliases=' "$A2/.config/share/config" >|"$WORK/a2-config.tmp" && command cp "$WORK/a2-config.tmp" "$A2/.config/share/config"
+grep -v '^aliases=' "$A2/.config/handout/config" >|"$WORK/a2-config.tmp" && command cp "$WORK/a2-config.tmp" "$A2/.config/handout/config"
 echo "  4. removed the aliases= line from A2's config"
 ptrs="$(admin_as "$A2" r2-list "m/" 2>/dev/null)"
 grep -o '^m/[0-9a-f]\{6\}' <<<"$ptrs" | cut -d/ -f2 | while IFS= read -r pid; do r2call_admin DELETE "m/$pid" >/dev/null; done

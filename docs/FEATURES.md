@@ -7,7 +7,7 @@ One table, one row per feature: what Handout can do, where the code lives, what 
 - A PR that adds a capability, or ships a planned one, updates its row in the same PR.
 - Status is one of `Planned`, `In Progress`, `Shipped`, `Deprecated`. `Shipped` means merged to `main` with tests.
 - Put each path in backticks. For a `Shipped` row, every backticked path in **Code entrypoints** and every backticked path in **Tests / Verification proof** must exist.
-- Names kept from the `share` era on purpose (the product was called `share` until v0.10.0): `~/share`, `~/.config/share`, `SHARE_*` env vars, `share-tunnel*`, `share-api*` and `foundation.d.share*` service labels, `share.json` in the bucket, `X-Share-*` headers, `share-invite-id:` secrets. They are current reality, not stale docs; [team/development.md](team/development.md) lists them.
+- Names kept from the `share` era on purpose (the product was called `share` until v0.10.0): the wire and Cloudflare names never change (`share.json` in the bucket, `X-Share-*` headers, `share-invite-id:` secrets, deployed `share-*` Worker and tunnel names). The on-machine names resolve per install (SPEC-012): a share-era install keeps `~/share`, `~/.config/share`, `share-tunnel*`/`share-api*` and `foundation.d.share*`; a fresh install lands on `~/handout`, `~/.config/handout`, `handout-*` and `so.console.handout*`. Both `SHARE_*` and `HANDOUT_*` env vars read, `HANDOUT_*` wins. They are current reality, not stale docs; [team/development.md](team/development.md) lists them.
 - Run `bash scripts/check-features-sync.sh` before pushing; `scripts/check.sh` and the CI lint job run it too. It fails on a broken table or a missing path on a `Shipped` row.
 
 ## Registry

@@ -17,12 +17,14 @@ public enum CLI {
         return ["handout", "share"].flatMap { name in dirs.map { "\($0)/\(name)" } }
     }
 
-    /// `SHARE_BIN` is a trusted, explicit override (same convention as `SHARE_ROOT` and
-    /// `SHARE_CONFIG_DIR` in `bin/share`): if set, it wins outright, no existence check.
-    /// The fixed probe paths are guesses, so each is gated by `fileExists`.
+    /// `HANDOUT_BIN` (then `SHARE_BIN`) is a trusted, explicit override (same convention as
+    /// `HANDOUT_ROOT` and `HANDOUT_CONFIG_DIR` in `bin/handout`): if set, it wins outright, no
+    /// existence check. The fixed probe paths are guesses, so each is gated by `fileExists`.
     public static func locate(env: [String: String], fileExists: (String) -> Bool) -> URL? {
-        if let bin = env["SHARE_BIN"], !bin.isEmpty {
-            return URL(fileURLWithPath: bin)
+        for key in ["HANDOUT_BIN", "SHARE_BIN"] {
+            if let bin = env[key], !bin.isEmpty {
+                return URL(fileURLWithPath: bin)
+            }
         }
         let home = env["HOME"] ?? NSHomeDirectory()
         for candidate in probeCandidates(home: home) where fileExists(candidate) {
@@ -32,22 +34,29 @@ public enum CLI {
     }
 
     /// Location overrides and the profile selection removed from every child's
-    /// environment: the same six `profiles_child_env` unsets in `bin/share` (a
-    /// tests/share.sh grep keeps the two lists equal), plus `SHARE_PROFILE`, so a leaked
+    /// environment: the same twelve `profiles_child_env` unsets in `bin/handout` (a
+    /// tests/share.sh grep keeps the two lists equal), plus both profile names, so a leaked
     /// root or profile cannot point a verb at a setup the menu does not show.
     static let strippedEnvironmentKeys = [
+        "HANDOUT_ROOT",
+        "HANDOUT_CONFIG_DIR",
+        "HANDOUT_PORT",
+        "HANDOUT_HOSTNAME",
+        "HANDOUT_HOSTS",
+        "HANDOUT_SERVICE_LABEL",
         "SHARE_ROOT",
         "SHARE_CONFIG_DIR",
         "SHARE_PORT",
         "SHARE_HOSTNAME",
         "SHARE_HOSTS",
         "SHARE_SERVICE_LABEL",
+        "HANDOUT_PROFILE",
         "SHARE_PROFILE",
     ]
 
     /// Child environment: the app's own environment, with `PATH` replaced by the resolved
     /// CLI directory followed by the spec's fixed fallback PATH, `LANG` filled in only when
-    /// unset, `SHARE_CLIPBOARD` always forced off, and `strippedEnvironmentKeys` removed.
+    /// unset, the clipboard always forced off under both env names, and `strippedEnvironmentKeys` removed.
     static func childEnvironment(cliDirectory: String, inherited: [String: String]) -> [String: String] {
         var env = inherited
         let home = inherited["HOME"] ?? NSHomeDirectory()
@@ -64,6 +73,7 @@ public enum CLI {
         if env["LANG"] == nil {
             env["LANG"] = "en_US.UTF-8"
         }
+        env["HANDOUT_CLIPBOARD"] = "0"
         env["SHARE_CLIPBOARD"] = "0"
         return env
     }
@@ -304,7 +314,7 @@ private actor ProfilesCoalescer {
 }
 
 /// The `--profile <name>` prefix every per-profile verb carries, `default` included, so
-/// no app call depends on an inherited SHARE_PROFILE.
+/// no app call depends on an inherited profile variable.
 public enum ProfileArgs {
     public static func argv(_ profile: String, _ verbArgs: [String]) -> [String] {
         ["--profile", profile] + verbArgs

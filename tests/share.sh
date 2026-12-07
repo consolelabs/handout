@@ -3,14 +3,24 @@
 # Runs on a spare port with SHARE_TUNNEL=0 and a throwaway config dir, so it
 # needs no credentials and never touches a live server. Markdown checks run
 # only when pandoc is installed. Ends with the host-guard negative control.
-# SHARE_TEST_PORT_BASE overrides the port base (default 18787) so two runs can go at once.
+# HANDOUT_TEST_PORT_BASE overrides the port base (default 18787) so two runs can go at once.
 set -uo pipefail
 
 SH="$(cd "$(dirname "$0")/.." && pwd)/bin/handout"
 WORK=$(mktemp -d)
-base=${SHARE_TEST_PORT_BASE:-18787}
+# TS-02: a developer's HANDOUT_* or SHARE_* exports must not steer the run. Same rule as
+# bin/handout first (HANDOUT_* wins), then both prefixes cleared, then the suite's own knobs.
+for v in ${!SHARE_@}; do
+  n="HANDOUT_${v#SHARE_}"
+  [[ -z ${!n+x} ]] || continue
+  export "$n=${!v}"
+done
+_tpb="${HANDOUT_TEST_PORT_BASE:-}" _tonly="${HANDOUT_TEST_ONLY:-}" _tnop="${HANDOUT_TEST_NOPULL:-}"
+for v in ${!SHARE_@} ${!HANDOUT_@}; do unset "$v"; done
+unset v n
+base=${_tpb:-18787}
 # The highest port the run uses is base+10009 (the live-port share), so the base tops out at 55526.
-(( base > 55526 )) && { echo "SHARE_TEST_PORT_BASE=$base clamped to 55526 so base+10009 stays a valid port" >&2; base=55526; }
+(( base > 55526 )) && { echo "HANDOUT_TEST_PORT_BASE=$base clamped to 55526 so base+10009 stays a valid port" >&2; base=55526; }
 export SHARE_ROOT="$WORK/root" SHARE_CONFIG_DIR="$WORK/config" SHARE_PORT=$base
 export SHARE_TUNNEL=0 SHARE_CLIPBOARD=0 SHARE_HOSTNAME=s.example.test
 export SHARE_CF_RETRY_SLEEP=0   # a Cloudflare 5xx retry never sleeps in the suite
@@ -22,10 +32,10 @@ h="$(uname -n)"; export SHARE_HOSTS="${h%%.*}"
 # once outlived its mktemp HOME, exit 78). Stubs shadow both for the whole run, and the
 # guard at the end reads the real job list and fails the run on any share job that appeared.
 real_launchctl="$(command -v launchctl || true)"; real_systemctl="$(command -v systemctl || true)"
-real_jobs() { # every foundation.d.share* job the real launchd or systemd --user knows
+real_jobs() { # every foundation.d.share* or so.console.handout* job the real launchd or systemd --user knows
   {
-    [[ -n $real_launchctl ]] && "$real_launchctl" list 2>/dev/null | awk '$3 ~ /^foundation\.d\.share/ {print $3}'
-    [[ -n $real_systemctl ]] && "$real_systemctl" --user list-units --all --no-legend 'foundation.d.share*' 2>/dev/null | awk '{print $1}'
+    [[ -n $real_launchctl ]] && "$real_launchctl" list 2>/dev/null | awk '$3 ~ /^foundation\.d\.share/ || $3 ~ /^so\.console\.handout/ {print $3}'
+    [[ -n $real_systemctl ]] && "$real_systemctl" --user list-units --all --no-legend 'foundation.d.share*' 'so.console.handout*' 2>/dev/null | awk '{print $1}'
   } | sort
 }
 jobs_before="$(real_jobs)"
@@ -50,9 +60,9 @@ printf '#!/bin/bash\necho "op: stubbed by tests/share.sh (signed out)" >&2\nexit
 chmod +x "$WORK/stubsvc/launchctl" "$WORK/stubsvc/systemctl" "$WORK/stubsvc/security" "$WORK/stubsvc/op"
 export STUBSEC_LOG="$WORK/stubsec.log"; : >"$STUBSEC_LOG"
 real_security="$(command -v security || true)"
-real_keychain_share() { # service name and modify date of every share* item in the real keychain, never a value
+real_keychain_share() { # service name and modify date of every share* or handout* item in the real keychain, never a value
   [[ -n $real_security ]] && "$real_security" dump-keychain 2>/dev/null |
-    awk '/^keychain: /{m=""} /"mdat"<timedate>/{m=$NF} /"svce"<blob>="share/{sub(/.*<blob>=/, ""); print $0, m}' | sort
+    awk '/^keychain: /{m=""} /"mdat"<timedate>/{m=$NF} /"svce"<blob>="(share|handout)/{sub(/.*<blob>=/, ""); print $0, m}' | sort
 }
 keychain_before="$(real_keychain_share)"
 export PATH="$WORK/stubsvc:$PATH"
@@ -83,7 +93,7 @@ check() { # check <label> <expected> <actual>
 # A binary from before the rename names itself share; the byte-identity checks against one map its command and product
 # names onto handout first (stdin to stdout), so the rename is the only difference they forgive.
 rename_norm() {
-  perl -pe 's/(^|\x27|\| |  )share: /$1handout: /g; s/\bshare (setup|teardown|service|add|import|migrate|api-token|config|admin-token|minter-token|ls|skill|refresh|rm|hits|prune|leave|member|join|start|stop|status|state|profiles|serve|version|--profile)\b/handout $1/g; s/\bthis share (ships|is older|cannot|reads)\b/this handout $1/g'
+  perl -pe 's/(^|\x27|\| |  )share: /$1handout: /g; s/\bshare (setup|teardown|service|add|import|migrate|api-token|config|admin-token|minter-token|ls|skill|refresh|rm|hits|prune|leave|member|join|start|stop|status|state|profiles|serve|version|--profile)\b/handout $1/g; s/\bthis share (ships|is older|cannot|reads)\b/this handout $1/g; s/\bSHARE_([A-Z_0-9]+)\b/HANDOUT_$1/g; s/\bshare-(tunnel|api)/handout-$1/g; s/\bfoundation\.d\.share/so.console.handout/g'
 }
 # Section groups. A section that reads state an earlier one left belongs to a group; a filter that names any member runs the whole
 # group. "# pull A -> B C" makes group A also run groups B and C. A new section that reads another's variables joins its group here.
@@ -96,11 +106,11 @@ rename_norm() {
 # pull r2 -> core
 # pull late -> core r2 groundwork
 # Sections and the fast loop. Every `if section "<name>"; then ... fi` block here and in tests/members.sh is one section;
-# `section_always` marks setup that every run needs. SHARE_TEST_ONLY=<extended regex> runs only the sections whose name
+# `section_always` marks setup that every run needs. HANDOUT_TEST_ONLY=<extended regex> runs only the sections whose name
 # matches (plus the setup); a skipped section prints one `skip <name>` line. Unset, the whole suite runs as before.
-# SHARE_TEST_NOPULL=1 opts out of the group pulls, running exactly the names the filter matches: deps become your own.
+# HANDOUT_TEST_NOPULL=1 opts out of the group pulls, running exactly the names the filter matches: deps become your own.
 # Every run ends with a timing table, slowest first.
-sec_only="${SHARE_TEST_ONLY:-}"; sec_pulled=""; sec_ran=0; sec_name=""; sec_t0=$SECONDS
+sec_only="$_tonly"; sec_pulled=""; sec_ran=0; sec_name=""; sec_t0=$SECONDS
 sec_log="$WORK/sections.tsv"; : >"$sec_log"
 sec_close() { # book the section that was running
   [[ -n $sec_name ]] && printf '%s\t%s\n' $((SECONDS - sec_t0)) "$sec_name" >>"$sec_log"
@@ -124,12 +134,12 @@ sec_init() { # resolve the groups in the header into sec_pulled: the sections th
   [[ -n $sec_only ]] || return 0
   local tdir names line gname gre n i changed hit tgt gn=0 g
   local gnames=() gres=() gon=() gpull=()
-  [[ x =~ $sec_only ]]; [[ $? == 2 ]] && { echo "SHARE_TEST_ONLY is not a valid extended regex: $sec_only" >&2; exit 2; }
+  [[ x =~ $sec_only ]]; [[ $? == 2 ]] && { echo "HANDOUT_TEST_ONLY is not a valid extended regex: $sec_only" >&2; exit 2; }
   tdir="$(dirname "$SH")/../tests"
   names="$(grep -hE '^(if )?section(_always)? "' "$tdir/share.sh" "$tdir/members.sh" | sed -E 's/^(if )?section(_always)? "(.*)"(; then)?$/\3/')"
   hit=0; while IFS= read -r name; do [[ $name =~ $sec_only ]] && { hit=1; break; }; done <<<"$names"
-  [[ $hit == 1 ]] || { echo "SHARE_TEST_ONLY=$sec_only matches no section name" >&2; exit 2; }
-  [[ -z ${SHARE_TEST_NOPULL:-} ]] || return 0   # opt out of group pulls: run exactly the names the filter matches
+  [[ $hit == 1 ]] || { echo "HANDOUT_TEST_ONLY=$sec_only matches no section name" >&2; exit 2; }
+  [[ -z $_tnop ]] || return 0   # opt out of group pulls: run exactly the names the filter matches
   while IFS= read -r line; do
     gname="${line#\# group }"; gname="${gname%% = *}"; gre="${line#* = }"
     gnames[gn]="$gname"; gres[gn]="$gre"; gon[gn]=0; gpull[gn]=""; hit=0; n=0
@@ -338,7 +348,7 @@ m=""; prev=""; for a; do [[ $prev == --metrics ]] && m=$a; prev=$a; done
 exec caddy respond --listen "$m"
 EOF
 chmod +x "$CY/bin/cloudflared"
-cy() { env -u SHARE_HOSTNAME HOME="$CY/home" SHARE_ROOT="$CY/root" SHARE_CONFIG_DIR="$CY/config" SHARE_HOSTS="${h%%.*}" SHARE_PORT="$CY_PORT" SHARE_TUNNEL=1 PATH="$CY/bin:$PATH" bash "$SH" "$@"; }
+cy() { env -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME HOME="$CY/home" SHARE_ROOT="$CY/root" SHARE_CONFIG_DIR="$CY/config" SHARE_HOSTS="${h%%.*}" SHARE_PORT="$CY_PORT" SHARE_TUNNEL=1 PATH="$CY/bin:$PATH" bash "$SH" "$@"; }
 cy_state() { cy state 2>/dev/null | jq -r '"\(.serve.phase) \(.ready)"'; }
 cy_up() { # cy_up: a fresh serve in the background, ready; cy_pid is serve's pid, cy_caddy its Caddy's; serve's exit status lands in $CY/rc
   local _ p; rm -rf "$CY/root" "$CY/config" "$CY/rc"; mkdir -p "$CY/root" "$CY/config"; cy_caddy=""
@@ -1055,18 +1065,23 @@ if section "profiles"; then
 echo "--- derived paths, label, and the name check (probe of the top block) ---"
 prof_probe="$WORK/profile-probe.sh"
 {
+  sed -n '/^for v in ${!SHARE_@}; do/,/^done/p' "$SH"    # the HANDOUT_/SHARE_ normalization
   sed -n '/^die() {/p' "$SH"
-  sed -n '/^profile=/,/^root=/p' "$SH"          # the flag parse, the name check, config_dir, root
-  sed -n '/^svc_label=/p' "$SH"
+  sed -n '/^die_code() {/,/^}/p' "$SH"          # names_resolve refuses on the plan marker
+  sed -n '/^names="" /p;/^config_base="" /p' "$SH"   # the globals names_resolve fills
+  sed -n '/^names_has_install() {/,/^}/p;/^names_links() {/,/^}/p;/^names_serving() {/,/^}/p' "$SH"
+  sed -n '/^names_resolve() {/,/^}/p' "$SH"
+  sed -n '/^profile=/,/^root=/p' "$SH"          # the flag parse, the resolve call + gate, config_dir, root
+  sed -n '/^svc_label_default() {/,/^}/p;/^svc_label=/p' "$SH"
   # shellcheck disable=SC2016 # literal code for the probe script, not this shell's expansion
   echo 'printf "%s|%s|%s" "$config_dir" "$root" "$svc_label"'
 } >"$prof_probe"
 pp() { # pp [VAR=value]... [args]: the probe under a clean environment and HOME=/h
   local e=(); while [[ ${1:-} == *=* ]]; do e+=("$1"); shift; done
-  env -u SHARE_ROOT -u SHARE_CONFIG_DIR -u SHARE_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE HOME=/h ${e[@]+"${e[@]}"} bash "$prof_probe" "$@"
+  env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE HOME=/h ${e[@]+"${e[@]}"} bash "$prof_probe" "$@"
 }
-dflt_derived="/h/.config/share|/h/share|foundation.d.share"
-a_derived="/h/.config/share/profiles/a|/h/share/profiles/a|foundation.d.share.a"
+dflt_derived="/h/.config/handout|/h/handout|so.console.handout"
+a_derived="/h/.config/handout/profiles/a|/h/handout/profiles/a|so.console.handout.a"
 check "no profile: today's paths and label" "$dflt_derived" "$(pp)"
 check "--profile default is the same as no profile" "$dflt_derived" "$(pp --profile default)"
 check "SHARE_PROFILE= (empty) is the default" "$dflt_derived" "$(pp SHARE_PROFILE=)"
@@ -1099,13 +1114,15 @@ echo "--- Keychain item keyed per profile (stubbed security; the token never rea
 mkdir -p "$WORK/fakesec"
 cat >"$WORK/fakesec/security" <<'EOF'
 #!/bin/bash
-# records the verb and the -s service name it was asked for, never the -w value
+# records the verb and the -s service name it was asked for, never the -w value;
+# a find of a handout-* service misses (exit 44), so the share-era fallback is exercised
 log="${SEC_LOG:?}"
 if [[ $1 == -i ]]; then
   while IFS= read -r line; do svc="${line#*-s \"}"; echo "${line%% *} ${svc%%\"*}" >>"$log"; done
   exit 0
 fi
-prev=""; for a in "$@"; do [[ $prev == -s ]] && echo "$1 $a" >>"$log"; prev="$a"; done
+prev=""; svc=""; for a in "$@"; do [[ $prev == -s ]] && { svc="$a"; echo "$1 $a" >>"$log"; }; prev="$a"; done
+[[ $1 == find-* && $svc == handout-* ]] && exit 44
 echo faketoken
 EOF
 chmod +x "$WORK/fakesec/security"
@@ -1114,8 +1131,9 @@ kc_probe="$WORK/kc-probe.sh"
   # setup's real order: the token code loads while the hostname is still empty (a first
   # setup has no config), setup assigns it later, then stores; a key fixed at load time misses
   # shellcheck disable=SC2016 # literal code for the probe script, not this shell's expansion
-  echo 'profile="$1" host_name="" config="/nonexistent/config" config_dir="/nonexistent"'
+  echo 'profile="$1" host_name="" config="/nonexistent/config" config_dir="/nonexistent" names="${3:-share}"'
   sed -n '/^cfg() {/p' "$SH"
+  sed -n '/^kc_get() {/,/^}/p;/^kc_has() {/,/^}/p;/^kc_set() {/,/^}/p' "$SH"
   sed -n '/^token_file=/,/^token_forget() {/p' "$SH" | sed '$d'   # token_file, token_key, token_read, token_store
   # shellcheck disable=SC2016 # literal code for the probe script, not this shell's expansion
   echo 'host_name="$2"; token_store "s3cret-value" >/dev/null; token_read >/dev/null'
@@ -1124,20 +1142,26 @@ kc_probe="$WORK/kc-probe.sh"
 SEC_LOG="$WORK/sec.log" PATH="$WORK/fakesec:$PATH" bash "$kc_probe" "" s.example.test
 SEC_LOG="$WORK/sec.log" PATH="$WORK/fakesec:$PATH" bash "$kc_probe" a s.example.test
 check "default profile stores share-tunnel:<host>" "1" "$(grep -c '^add-generic-password share-tunnel:s.example.test$' "$WORK/sec.log")"
-check "default profile reads share-tunnel:<host>" "1" "$(grep -c '^find-generic-password share-tunnel:s.example.test$' "$WORK/sec.log")"
+check "default profile drops the handout-tunnel item" "1" "$(grep -c '^delete-generic-password handout-tunnel:s.example.test$' "$WORK/sec.log")"
+check "default profile reads handout-tunnel first (a miss), then share-tunnel" "1 1" \
+  "$(grep -c '^find-generic-password handout-tunnel:s.example.test$' "$WORK/sec.log") $(grep -c '^find-generic-password share-tunnel:s.example.test$' "$WORK/sec.log")"
 check "profile a stores share-tunnel.a:<host>" "1" "$(grep -c '^add-generic-password share-tunnel.a:s.example.test$' "$WORK/sec.log")"
 check "profile a reads share-tunnel.a:<host>" "1" "$(grep -c '^find-generic-password share-tunnel.a:s.example.test$' "$WORK/sec.log")"
-check "the two profiles never share an item" "2" "$(cut -d' ' -f2 "$WORK/sec.log" | sort -u | wc -l | tr -d ' ')"
+check "the two profiles never share an item" "4" "$(cut -d' ' -f2 "$WORK/sec.log" | sort -u | wc -l | tr -d ' ')"
+: >"$WORK/sec.log"
+SEC_LOG="$WORK/sec.log" PATH="$WORK/fakesec:$PATH" bash "$kc_probe" "" s.example.test handout
+check "a handout-names store writes handout-tunnel and drops the share item" "1 1" \
+  "$(grep -c '^add-generic-password handout-tunnel:s.example.test$' "$WORK/sec.log") $(grep -c '^delete-generic-password share-tunnel:s.example.test$' "$WORK/sec.log")"
 check "no key was built before setup knew the hostname" "0" "$(grep -c ':$' "$WORK/sec.log")"
 check "the token value never reached the stub's argv or log" "0" "$(grep -c 's3cret' "$WORK/sec.log")"
 
 echo "--- two quick profiles serve at once under one HOME, each on its own port ---"
 PHOME="$WORK/home"; mkdir -p "$PHOME"
 psh() { # psh <profile> <verb...>: a profile command under a private HOME with no path or port override
-  env -u SHARE_ROOT -u SHARE_CONFIG_DIR -u SHARE_PORT -u SHARE_HOSTNAME -u SHARE_SERVICE_LABEL -u XDG_CONFIG_HOME \
+  env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME \
     HOME="$PHOME" SHARE_LIVE_CHECK=0 SHARE_TUNNEL=1 PATH="$QPATH" bash "$SH" --profile "$@"
 }
-pcfg() { sed -n "s/^port=//p" "$PHOME/.config/share/profiles/$1/config" 2>/dev/null; }
+pcfg() { sed -n "s/^port=//p" "$PHOME/.config/handout/profiles/$1/config" 2>/dev/null; }
 SHARE_FAKE_QUICK_URL=prof-a psh a setup --quick --no-service >"$WORK/prof-a.setup" 2>&1
 check "profile a sets up" "0" "$?"
 SHARE_FAKE_QUICK_URL=prof-b psh b setup --quick --no-service >"$WORK/prof-b.setup" 2>&1
@@ -1150,15 +1174,15 @@ check "neither port pair overlaps the other or the default's 8787/8788" "1" \
   "$([[ $pa != 8787 && $pa != 8788 && $pb != 8787 && $pb != 8788 && $((pa + 1)) != "$pb" && $((pb + 1)) != "$pa" ]] && echo 1 || echo 0)"
 # a live share of another profile (even a dead dev server) must not become a new profile's port:
 # the default hostname would proxy the new profile's caddy
-mkdir -p "$PHOME/share"; printf 'l1ve01\tlocalhost:%s\thttp://127.0.0.1:%s\t2026-01-01\t0\tlive\n' "$((pb + 2))" "$((pb + 2))" >"$PHOME/share/index.tsv"
+mkdir -p "$PHOME/handout"; printf 'l1ve01\tlocalhost:%s\thttp://127.0.0.1:%s\t2026-01-01\t0\tlive\n' "$((pb + 2))" "$((pb + 2))" >"$PHOME/handout/index.tsv"
 SHARE_FAKE_QUICK_URL=prof-l psh l setup --quick --no-service >/dev/null 2>&1
 check "the pick skips a port another profile live-shares" "1" "$([[ $(pcfg l) != "$((pb + 2))" && $(pcfg l) != "$((pb + 1))" ]] && echo 1 || echo 0)"
-psh l teardown --yes >/dev/null 2>&1; rm -rf "$PHOME/share/profiles/l" "$PHOME/share/index.tsv"
+psh l teardown --yes >/dev/null 2>&1; rm -rf "$PHOME/handout/profiles/l" "$PHOME/handout/index.tsv"
 check "profile a is serving" "1" "$(psh a status | grep -c '^serving')"
 check "profile b is serving" "1" "$(psh b status | grep -c '^serving')"
-check "profile config dirs are where the spec says" "1" "$([[ -d $PHOME/.config/share/profiles/a && -d $PHOME/.config/share/profiles/b ]] && echo 1 || echo 0)"
-check "profile roots are where the spec says" "1" "$([[ -f $PHOME/share/profiles/a/serve.pid && -f $PHOME/share/profiles/b/serve.pid ]] && echo 1 || echo 0)"
-check "the default root under this HOME was never created" "0" "$([[ -e $PHOME/share/pub || -e $PHOME/.config/share/config ]] && echo 1 || echo 0)"
+check "profile config dirs are where the spec says" "1" "$([[ -d $PHOME/.config/handout/profiles/a && -d $PHOME/.config/handout/profiles/b ]] && echo 1 || echo 0)"
+check "profile roots are where the spec says" "1" "$([[ -f $PHOME/handout/profiles/a/serve.pid && -f $PHOME/handout/profiles/b/serve.pid ]] && echo 1 || echo 0)"
+check "the default root under this HOME was never created" "0" "$([[ -e $PHOME/handout/pub || -e $PHOME/.config/handout/config ]] && echo 1 || echo 0)"
 
 pa_url=$(psh a add "$WORK/outside.txt" 2>/dev/null | head -1); pa_id=$(cut -d/ -f4 <<<"$pa_url")
 pb_url=$(psh b add "$WORK/outside.txt" 2>/dev/null | head -1); pb_id=$(cut -d/ -f4 <<<"$pb_url")
@@ -1169,7 +1193,7 @@ check "a's share is absent on b's port" "404" "$(wait_code 404 "http://127.0.0.1
 check "b's share answers on b's port" "200" "$(wait_code 200 "http://127.0.0.1:$pb/$pb_id/outside.txt")"
 check "handout ls under a shows only a" "$pa_id" "$(psh a ls | sed -n 's/.*id=\([0-9a-f]*\).*/\1/p' | tr '\n' ' ' | sed 's/ $//')"
 check "handout ls under b shows only b" "$pb_id" "$(psh b ls | sed -n 's/.*id=\([0-9a-f]*\).*/\1/p' | tr '\n' ' ' | sed 's/ $//')"
-check "SHARE_PROFILE=b from the environment also lists b" "$pb_id" "$(env -u SHARE_ROOT -u SHARE_CONFIG_DIR -u SHARE_PORT -u SHARE_HOSTNAME HOME="$PHOME" SHARE_TUNNEL=1 SHARE_PROFILE=b bash "$SH" ls | sed -n 's/.*id=\([0-9a-f]*\).*/\1/p')"
+check "SHARE_PROFILE=b from the environment also lists b" "$pb_id" "$(env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME HOME="$PHOME" SHARE_TUNNEL=1 SHARE_PROFILE=b bash "$SH" ls | sed -n 's/.*id=\([0-9a-f]*\).*/\1/p')"
 
 echo "--- handout profiles lists every profile with state and host ---"
 psh a profiles >"$WORK/profiles.out"
@@ -1178,19 +1202,19 @@ check "profiles: default first, not set up under this HOME" "default	not_setup	-
 check "profiles: a serving on its host" "a	serving	prof-a.trycloudflare.com" "$(grep '^a	' "$WORK/profiles.out")"
 check "profiles: b serving on its host" "b	serving	prof-b.trycloudflare.com" "$(grep '^b	' "$WORK/profiles.out")"
 # a profile whose state cannot be read (a port that is not a number breaks the script's arithmetic) is one error row, not a dead listing
-mkdir -p "$PHOME/.config/share/profiles/bad" && echo 'port=1e3' >"$PHOME/.config/share/profiles/bad/config"
+mkdir -p "$PHOME/.config/handout/profiles/bad" && echo 'port=1e3' >"$PHOME/.config/handout/profiles/bad/config"
 psh a profiles >"$WORK/profiles-bad.out"
 check "profiles: an unreadable profile is an error row" "bad	error	-" "$(grep '^bad	' "$WORK/profiles-bad.out")"
 check "profiles: the other rows survive the error" "3" "$(grep -c 'not_setup\|serving' "$WORK/profiles-bad.out")"
 out=$(psh a add "$pb" 2>&1 1>/dev/null); rc=$?
 check "another profile's corrupt port= does not break this profile's port refusal" "1" "$([[ $rc == 1 ]] && grep -c 'another share profile' <<<"$out")"
-echo 'port=08789' >"$PHOME/.config/share/profiles/bad/config"   # a leading zero reads as octal in $(( )) and aborts bash
+echo 'port=08789' >"$PHOME/.config/handout/profiles/bad/config"   # a leading zero reads as octal in $(( )) and aborts bash
 out=$(psh a add "$pb" 2>&1 1>/dev/null); rc=$?
 check "another profile's leading-zero port= does not break this profile's port refusal" "1" "$([[ $rc == 1 ]] && grep -c 'another share profile' <<<"$out")"
 check "profiles: a leading-zero port is an error row too" "bad	error	-" "$(psh a profiles | grep '^bad	')"
-rm -rf "$PHOME/.config/share/profiles/bad"
+rm -rf "$PHOME/.config/handout/profiles/bad"
 # an exported SHARE_ROOT must not leak into the per-profile state reads: each row is its own setup
-env -u SHARE_CONFIG_DIR -u SHARE_PORT -u SHARE_HOSTNAME -u SHARE_SERVICE_LABEL -u XDG_CONFIG_HOME HOME="$PHOME" SHARE_ROOT="$WORK/elsewhere" \
+env -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME HOME="$PHOME" SHARE_ROOT="$WORK/elsewhere" \
   SHARE_TUNNEL=1 PATH="$QPATH" bash "$SH" --profile a profiles >"$WORK/profiles-override.out"
 check "profiles under an exported SHARE_ROOT still reads each profile's own state" "a	serving	prof-a.trycloudflare.com b	serving	prof-b.trycloudflare.com" \
   "$(grep '^[ab]	' "$WORK/profiles-override.out" | tr '\n' ' ' | sed 's/ $//')"
@@ -1203,7 +1227,7 @@ check "profiles --json output parses" "0" "$(jq -e . "$WORK/profiles.json" >/dev
 check "profiles --json schema is 1" "1" "$(jq -r .schema "$WORK/profiles.json")"
 check "profiles --json names in listing order" "default a b" "$(jq -r '[.profiles[].name] | join(" ")' "$WORK/profiles.json")"
 for p in default a b; do
-  own="$(env -u SHARE_ROOT -u SHARE_CONFIG_DIR -u SHARE_PORT -u SHARE_HOSTNAME -u SHARE_HOSTS -u SHARE_SERVICE_LABEL -u XDG_CONFIG_HOME \
+  own="$(env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_HOSTS -u HANDOUT_HOSTS -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME \
     HOME="$PHOME" SHARE_LIVE_CHECK=0 SHARE_TUNNEL=1 PATH="$QPATH" SHARE_PROFILE="$p" bash "$SH" state)"
   check "profiles --json: $p's state equals its own handout state" "true" \
     "$(jq --arg name "$p" --argjson own "$own" -r '[.profiles[] | select(.name == $name) | .state == $own][0]' "$WORK/profiles.json")"
@@ -1216,28 +1240,28 @@ out=$(psh a profiles --json --bogus 2>&1); rc=$?
 check "profiles --json plus a second arg exits 1" "1" "$rc"
 check "plain profiles is still the TSV listing" "$(printf 'default\tnot_setup\t-\na\tserving\tprof-a.trycloudflare.com\nb\tserving\tprof-b.trycloudflare.com')" "$(psh a profiles)"
 # an exported SHARE_ROOT must not leak into the JSON children either: the listing is the same
-env -u SHARE_CONFIG_DIR -u SHARE_PORT -u SHARE_HOSTNAME -u SHARE_SERVICE_LABEL -u XDG_CONFIG_HOME HOME="$PHOME" SHARE_ROOT="$WORK/elsewhere" \
+env -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME HOME="$PHOME" SHARE_ROOT="$WORK/elsewhere" \
   SHARE_LIVE_CHECK=0 SHARE_TUNNEL=1 PATH="$QPATH" bash "$SH" --profile a profiles --json >"$WORK/profiles-root.json"
 check "profiles --json ignores an exported SHARE_ROOT" "$(jq -Sc . "$WORK/profiles.json")" "$(jq -Sc . "$WORK/profiles-root.json")"
 
 echo "--- profiles --json: a bad slug, a quote in a name, and profiles/default are error entries ---"
-mkdir -p "$PHOME/.config/share/profiles/Bad" "$PHOME/.config/share/profiles/default" "$PHOME/.config/share/profiles/a\"b"
+mkdir -p "$PHOME/.config/handout/profiles/Bad" "$PHOME/.config/handout/profiles/default" "$PHOME/.config/handout/profiles/a\"b"
 psh a profiles --json >"$WORK/profiles-badnames.json"
 check "profiles --json with bad names exits 0 and parses" "0" "$(jq -e . "$WORK/profiles-badnames.json" >/dev/null 2>&1; echo $?)"
 check "profiles --json: Bad is an error entry" "handout: bad profile name 'Bad' (a-z, 0-9, -; 32 chars max)" \
   "$(jq -r '.profiles[] | select(.name == "Bad") | .error' "$WORK/profiles-badnames.json")"
 check "profiles --json: a quote in a name stays one escaped entry" "handout: bad profile name 'a\"b' (a-z, 0-9, -; 32 chars max)" \
   "$(jq -r '.profiles[] | select(.name == "a\"b") | .error' "$WORK/profiles-badnames.json")"
-check "profiles --json: profiles/default is the reserved-name entry" "reserved name; rename or remove $PHOME/.config/share/profiles/default" \
+check "profiles --json: profiles/default is the reserved-name entry" "reserved name; rename or remove $PHOME/.config/handout/profiles/default" \
   "$(jq -r '.profiles[] | select(.name == "profiles/default") | .error' "$WORK/profiles-badnames.json")"
 check "profiles --json: exactly one entry is named default" "1" "$(jq '[.profiles[] | select(.name == "default")] | length' "$WORK/profiles-badnames.json")"
 check "profiles --json: the good profiles still carry state" "3" "$(jq '[.profiles[] | select(.state != null)] | length' "$WORK/profiles-badnames.json")"
-rmdir "$PHOME/.config/share/profiles/Bad" "$PHOME/.config/share/profiles/default" "$PHOME/.config/share/profiles/a\"b"
+rmdir "$PHOME/.config/handout/profiles/Bad" "$PHOME/.config/handout/profiles/default" "$PHOME/.config/handout/profiles/a\"b"
 
 echo "--- the child-env strip lists agree between bash and Swift ---"
 MAC_CLI="$(cd "$(dirname "$0")/.." && pwd)/mac/Sources/ShareBarCore/CLI.swift"
 bash_list="$(sed -n '/^profiles_child_env()/,/^}/p' "$SH" | grep -o '\-u [A-Z_]*' | awk '{print $2}' | sort -u | tr '\n' ' ' | sed 's/ $//')"
-swift_list="$(sed -n '/static let strippedEnvironmentKeys/,/^ *\]$/p' "$MAC_CLI" | grep -o '"SHARE_[A-Z_]*"' | tr -d '"' | grep -v '^SHARE_PROFILE$' | sort -u | tr '\n' ' ' | sed 's/ $//')"
+swift_list="$(sed -n '/static let strippedEnvironmentKeys/,/^ *\]$/p' "$MAC_CLI" | grep -oE '"(SHARE|HANDOUT)_[A-Z_]*"' | tr -d '"' | grep -v '_PROFILE$' | sort -u | tr '\n' ' ' | sed 's/ $//')"
 check "the env -u list and the Swift strip list name the same overrides" "$bash_list" "$swift_list"
 
 echo "--- rerun setup keeps the port; rm, refresh, hits, state act on one profile ---"
@@ -1256,24 +1280,24 @@ echo "--- the service file of a profile carries SHARE_PROFILE (stubbed launchctl
 # profile c never serves: install writes the file, then the 10s wait for a server dies (exit 1), which is expected here
 psh c service install >/dev/null 2>&1
 svc_file=""
-for f in "$PHOME/Library/LaunchAgents/foundation.d.share.c.plist" "$PHOME/.config/systemd/user/foundation.d.share.c.service"; do [[ -f $f ]] && svc_file="$f"; done
+for f in "$PHOME/Library/LaunchAgents/so.console.handout.c.plist" "$PHOME/.config/systemd/user/so.console.handout.c.service"; do [[ -f $f ]] && svc_file="$f"; done
 check "profile c's service file uses the suffixed label" "1" "$([[ -n $svc_file ]] && echo 1 || echo 0)"
-check "profile c's service file carries SHARE_PROFILE=c" "1" "$(grep -c 'SHARE_PROFILE' "$svc_file")"
-check "profile c's service file pins its own config dir and root" "1" "$({ grep -qF "SHARE_CONFIG_DIR</key><string>$PHOME/.config/share/profiles/c<" "$svc_file" || grep -qF "SHARE_CONFIG_DIR=$PHOME/.config/share/profiles/c\"" "$svc_file"; } && { grep -qF "SHARE_ROOT</key><string>$PHOME/share/profiles/c<" "$svc_file" || grep -qF "SHARE_ROOT=$PHOME/share/profiles/c\"" "$svc_file"; } && echo 1 || echo 0)"
-rmdir "$PHOME/share/profiles/c" 2>/dev/null; rm -rf "$PHOME/.config/share/profiles/c"
+check "profile c's service file carries both PROFILE spellings" "1 1" "$(grep -c 'SHARE_PROFILE' "$svc_file") $(grep -c 'HANDOUT_PROFILE' "$svc_file")"
+check "profile c's service file pins its own config dir and root" "1" "$({ grep -qF "SHARE_CONFIG_DIR</key><string>$PHOME/.config/handout/profiles/c<" "$svc_file" || grep -qF "SHARE_CONFIG_DIR=$PHOME/.config/handout/profiles/c\"" "$svc_file"; } && { grep -qF "SHARE_ROOT</key><string>$PHOME/handout/profiles/c<" "$svc_file" || grep -qF "SHARE_ROOT=$PHOME/handout/profiles/c\"" "$svc_file"; } && echo 1 || echo 0)"
+rmdir "$PHOME/handout/profiles/c" 2>/dev/null; rm -rf "$PHOME/.config/handout/profiles/c"
 
 echo "--- the service PATH keeps the caller's own precedence (a stub ahead of /usr/bin must stay ahead) ---"
 mkdir -p "$WORK/svcpath-stub"
 printf '#!/bin/bash\nexit 0\n' >"$WORK/svcpath-stub/security"
 chmod +x "$WORK/svcpath-stub/security"
-env -u SHARE_ROOT -u SHARE_CONFIG_DIR -u SHARE_PORT -u SHARE_HOSTNAME -u SHARE_SERVICE_LABEL -u XDG_CONFIG_HOME \
+env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME \
   HOME="$PHOME" SHARE_LIVE_CHECK=0 SHARE_TUNNEL=1 PATH="$WORK/svcpath-stub:$QPATH" bash "$SH" --profile c service install >/dev/null 2>&1
 svc_file=""
-for f in "$PHOME/Library/LaunchAgents/foundation.d.share.c.plist" "$PHOME/.config/systemd/user/foundation.d.share.c.service"; do [[ -f $f ]] && svc_file="$f"; done
+for f in "$PHOME/Library/LaunchAgents/so.console.handout.c.plist" "$PHOME/.config/systemd/user/so.console.handout.c.service"; do [[ -f $f ]] && svc_file="$f"; done
 pathval="$(grep -oE 'PATH</key><string>[^<]*|PATH=[^ "]*' "$svc_file" 2>/dev/null | head -1)"
 check "the baked service PATH keeps a caller stub dir ahead of /usr/bin, never the fixed tool-list order" "1" \
   "$([[ $pathval == *"$WORK/svcpath-stub"*"/usr/bin"* ]] && echo 1 || echo 0)"
-rmdir "$PHOME/share/profiles/c" 2>/dev/null; rm -rf "$PHOME/.config/share/profiles/c"
+rmdir "$PHOME/handout/profiles/c" 2>/dev/null; rm -rf "$PHOME/.config/handout/profiles/c"
 
 echo "--- collisions between profiles are refused, never silent ---"
 out=$(psh a add "$pb" 2>&1 1>/dev/null); rc=$?
@@ -1284,42 +1308,299 @@ check "add of another profile's metrics port is refused" "1" "$rc"
 out=$(psh a add 8787 2>&1 1>/dev/null); rc=$?
 check "add of the default's 8787 is refused even before the default is set up" "1" "$rc"
 check "the 8787 refusal names the other profile" "1" "$(grep -c 'another share profile' <<<"$out")"
-mkdir -p "$PHOME/.config/share/profiles/d"; printf 'hostname=taken.example.test\nport=8999\n' >"$PHOME/.config/share/profiles/d/config"
+mkdir -p "$PHOME/.config/handout/profiles/d"; printf 'hostname=taken.example.test\nport=8999\n' >"$PHOME/.config/handout/profiles/d/config"
 out=$(psh e setup taken.example.test 2>&1 1>/dev/null); rc=$?
 check "setup on another profile's hostname is refused" "1" "$rc"
 check "the refusal names the other profile" "1" "$(grep -c 'already the hostname of another profile' <<<"$out")"
-check "the refused setup wrote no config" "0" "$([[ -e $PHOME/.config/share/profiles/e ]] && echo 1 || echo 0)"
-printf 'hostname=taken.example.test\ntunnel_name=share-taken-example-test\nport=8999\n' >"$PHOME/.config/share/profiles/d/config"
+check "the refused setup wrote no config" "0" "$([[ -e $PHOME/.config/handout/profiles/e ]] && echo 1 || echo 0)"
+printf 'hostname=taken.example.test\ntunnel_name=share-taken-example-test\nport=8999\n' >"$PHOME/.config/handout/profiles/d/config"
 out=$(psh e setup other.example.test --tunnel-name share-taken-example-test 2>&1 1>/dev/null); rc=$?
 check "setup on another profile's tunnel name is refused" "1" "$rc"
 check "the refusal names the tunnel" "1" "$(grep -c 'share-taken-example-test already belongs to another profile' <<<"$out")"
-rm -rf "$PHOME/.config/share/profiles/d"
-check "a profile root's parents under ~/share are 700" "700 700" "$(perm "$PHOME/share" "$PHOME/share/profiles" | tr '\n' ' ' | sed 's/ $//')"
+rm -rf "$PHOME/.config/handout/profiles/d"
+check "a profile root's parents under ~/handout are 700" "700 700" "$(perm "$PHOME/handout" "$PHOME/handout/profiles" | tr '\n' ' ' | sed 's/ $//')"
 # a's serve on b's live port: the runtime guard, since a hand-edited port= bypasses the setup-time pick
 psh a stop >/dev/null
-sed -i.bak "s/^port=.*/port=$pb/" "$PHOME/.config/share/profiles/a/config" && rm -f "$PHOME/.config/share/profiles/a/config.bak"
+sed -i.bak "s/^port=.*/port=$pb/" "$PHOME/.config/handout/profiles/a/config" && rm -f "$PHOME/.config/handout/profiles/a/config.bak"
 out=$(psh a serve 2>&1 1>/dev/null); rc=$?
 check "serve on a port another profile listens on dies" "1" "$rc"
 check "the die names the port" "1" "$(grep -c "127.0.0.1:$pb is already in use" <<<"$out")"
 check "the recovery hint names this profile's own setup" "1" "$(grep -c 'rerun handout --profile a setup' <<<"$out")"
 check "b still answers alone on its port" "200" "$(code "http://127.0.0.1:$pb/$pb_id/outside.txt")"
 # only the metrics port collides: a's port one below b's, so a's metrics port is b's caddy port
-sed -i.bak "s/^port=.*/port=$((pb - 1))/" "$PHOME/.config/share/profiles/a/config" && rm -f "$PHOME/.config/share/profiles/a/config.bak"
+sed -i.bak "s/^port=.*/port=$((pb - 1))/" "$PHOME/.config/handout/profiles/a/config" && rm -f "$PHOME/.config/handout/profiles/a/config.bak"
 out=$(psh a serve 2>&1 1>/dev/null); rc=$?
 check "serve whose metrics port another profile listens on dies" "1" "$rc"
 check "the die names the metrics port" "1" "$(grep -c "127.0.0.1:$pb (metrics) is already in use" <<<"$out")"
-sed -i.bak "s/^port=.*/port=$pa/" "$PHOME/.config/share/profiles/a/config" && rm -f "$PHOME/.config/share/profiles/a/config.bak"
+sed -i.bak "s/^port=.*/port=$pa/" "$PHOME/.config/handout/profiles/a/config" && rm -f "$PHOME/.config/handout/profiles/a/config.bak"
 SHARE_FAKE_QUICK_URL=prof-a psh a start >/dev/null 2>&1
 check "a serves again on its own port" "1" "$(psh a status | grep -c '^serving')"
 
 echo "--- teardown of one profile leaves the other serving and no empty profile dir ---"
 psh a teardown --yes >/dev/null
 check "profile a teardown exits 0" "0" "$?"
-check "profile a config dir is gone" "0" "$([[ -e $PHOME/.config/share/profiles/a ]] && echo 1 || echo 0)"
+check "profile a config dir is gone" "0" "$([[ -e $PHOME/.config/handout/profiles/a ]] && echo 1 || echo 0)"
 check "profile a is no longer listed" "0" "$(psh b profiles | grep -c '^a	')"
 check "profile b still serves after a's teardown" "1" "$(psh b status | grep -c '^serving')"
 psh b stop >/dev/null
-check "profile b stops" "0" "$([[ -f $PHOME/share/profiles/b/serve.pid ]] && echo 1 || echo 0)"
+check "profile b stops" "0" "$([[ -f $PHOME/handout/profiles/b/serve.pid ]] && echo 1 || echo 0)"
+fi
+
+section_always "names: SPEC-012 R1a shared resolution probe"
+names_probe="$WORK/names-probe.sh"
+{
+  sed -n '/^for v in ${!SHARE_@}; do/,/^done/p' "$SH"
+  sed -n '/^die() {/p' "$SH"
+  sed -n '/^die_code() {/,/^}/p' "$SH"
+  sed -n '/^names="" /p;/^config_base="" /p' "$SH"
+  sed -n '/^names_has_install() {/,/^}/p;/^names_links() {/,/^}/p;/^names_serving() {/,/^}/p;/^tilde_path() {/,/^}/p;/^names_other_root_note() {/,/^}/p' "$SH"
+  sed -n '/^names_resolve() {/,/^}/p' "$SH"
+  sed -n '/^profile=/,/^root=/p' "$SH"
+  sed -n '/^svc_label_default() {/,/^}/p;/^svc_label=/p' "$SH"
+  # shellcheck disable=SC2016,SC2028 # literal code for the probe script, not this shell's expansion
+  echo 'printf "%s|%s|%s|%s\n" "$names" "$config_dir" "$root" "$svc_label"'
+} >"$names_probe"
+NH="$WORK/names-home"
+pn() { # pn <home> [VAR=value...] [probe argv...]: the top block under a private HOME
+  local h=$1; shift; local e=()
+  while [[ ${1:-} == *=* ]]; do e+=("$1"); shift; done
+  env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE HOME="$h" ${e[@]+"${e[@]}"} bash "$names_probe" "$@"
+}
+mx_seed() { # mx_seed <home> <markers>: empty install markers under a fresh home (nc oc nr orr; ncl/orl add a compat symlink)
+  local h=$1; shift; local s
+  rm -rf "$h"; mkdir -p "$h"
+  for s in "$@"; do
+    case $s in
+      nc)  mkdir -p "$h/.config/handout"; : >"$h/.config/handout/config" ;;
+      oc)  mkdir -p "$h/.config/share"; : >"$h/.config/share/config" ;;
+      nr)  mkdir -p "$h/handout"; : >"$h/handout/index.tsv" ;;
+      orr) mkdir -p "$h/share"; : >"$h/share/index.tsv" ;;
+      ncl) ln -sfn "$h/.config/handout" "$h/.config/share" ;;
+      orl) ln -sfn "$h/handout" "$h/share" ;;
+    esac
+  done
+}
+nhd() { echo "handout|$NH/.config/handout|$NH/handout|so.console.handout"; }
+nhs() { echo "share|$NH/.config/share|$NH/share|foundation.d.share"; }
+
+if section "names: SPEC-012 R1a resolution (TS, EN, FR, MX)"; then
+echo "--- TS-01/TS-02: the suite guards watch both eras, the header clears both prefixes ---"
+check "TS-01: real_jobs watches so.console.handout* too" "2" "$(sed -n '/^real_jobs() {/,/^}/p' "$0" | grep -c 'so\.console\.handout')"
+check "TS-01: real_keychain_share watches handout-* too" "1" "$(sed -n '/^real_keychain_share() {/,/^}/p' "$0" | grep -c '(share|handout)')"
+# shellcheck disable=SC2016 # literal source text the check greps for, not an expansion
+check "TS-02: the header maps SHARE_ to HANDOUT_ like the CLI does" "1" "$(sed -n '1,30p' "$0" | grep -c 'for v in \${!SHARE_@}; do')"
+# shellcheck disable=SC2016 # literal source text the check greps for, not an expansion
+check "TS-02: the header clears both prefixes before its own exports" "1" "$(grep -c 'for v in \${!SHARE_@} \${!HANDOUT_@}; do unset' "$0")"
+
+echo "--- EN: HANDOUT_* wins over SHARE_*, set-but-empty wins, only SHARE_ works ---"
+mx_seed "$NH"
+check "EN-01: HANDOUT_ location vars win over SHARE_" "custom|$NH/x|$NH/y|so.console.handout" "$(pn "$NH" HANDOUT_CONFIG_DIR="$NH/x" HANDOUT_ROOT="$NH/y" SHARE_CONFIG_DIR="$NH/a" SHARE_ROOT="$NH/b")"
+check "EN-01: HANDOUT_PROFILE wins over SHARE_PROFILE" "handout|$NH/.config/handout/profiles/t|$NH/handout/profiles/t|so.console.handout.t" "$(pn "$NH" HANDOUT_PROFILE=t SHARE_PROFILE=w)"
+check "EN-02: only SHARE_PROFILE set still works" "handout|$NH/.config/handout/profiles/w|$NH/handout/profiles/w|so.console.handout.w" "$(pn "$NH" SHARE_PROFILE=w)"
+check "EN-03: a set-but-empty HANDOUT_PROFILE is the default, not SHARE_PROFILE" "handout|$NH/.config/handout|$NH/handout|so.console.handout" "$(pn "$NH" HANDOUT_PROFILE= SHARE_PROFILE=w)"
+check "EN-02: only SHARE_ location vars pin custom paths" "custom|$NH/a|$NH/b|so.console.handout" "$(pn "$NH" SHARE_CONFIG_DIR="$NH/a" SHARE_ROOT="$NH/b")"
+mkdir -p "$NH/e4/.config/share/profiles/p4"
+printf 'hostname=p4.example.test\nport=8799\n' >"$NH/e4/.config/share/profiles/p4/config"
+en4() { env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE HOME="$NH/e4" "$@" bash "$SH" profiles --json 2>/dev/null | jq -r '[.profiles[].name] | join(" ")'; }
+check "EN-04: profiles --json reads the HANDOUT_-pinned install" "default p4" "$(en4 HANDOUT_CONFIG_DIR="$NH/e4/.config/share" HANDOUT_ROOT="$NH/e4/share")"
+check "EN-04: profiles --json reads the SHARE_-pinned install" "default p4" "$(en4 SHARE_CONFIG_DIR="$NH/e4/.config/share" SHARE_ROOT="$NH/e4/share")"
+check "EN-05: the minter token is dropped from a start child under both names" "1" "$(grep -c 'u HANDOUT_MINTER_TOKEN -u SHARE_MINTER_TOKEN' "$SH")"
+check "EN-05: the member loop un-exports both R2 token names" "1" "$(grep -c 'export -n HANDOUT_R2_TOKEN SHARE_R2_TOKEN' "$SH")"
+# shellcheck disable=SC2016 # literal pattern the check greps the CLI source for
+check "EN-06: no code line reads a SHARE_* variable after the normalization loop" "0" "$(grep -cE '\$SHARE_|\$\{SHARE_' "$SH")"
+
+echo "--- FR/MX: the folder table (spec section 2, rows 1-11 + compat links) ---"
+mx_seed "$NH";        check "MX-01: neither install -> handout (fresh)" "$(nhd)" "$(pn "$NH")"
+mx_seed "$NH" orr;    check "MX-02: old root only -> share" "$(nhs)" "$(pn "$NH")"
+mx_seed "$NH" nr;     check "MX-03: new root only -> handout" "$(nhd)" "$(pn "$NH")"
+mx_seed "$NH" nr orr; check "MX-04: both roots, no config -> names_mixed" "1" "$(pn "$NH" >/dev/null 2>&1; echo $?)"
+mx_seed "$NH" nc;     check "MX-05: new config only -> handout" "$(nhd)" "$(pn "$NH")"
+mx_seed "$NH" nc ncl; check "MX-05b: new config, old config a compat link -> handout, not mixed" "$(nhd)" "$(pn "$NH")"
+mx_seed "$NH" nc orr; check "MX-06: new config + old root -> names_mixed (split)" "1" "$(pn "$NH" >/dev/null 2>&1; echo $?)"
+mx_seed "$NH" nc nr orr; check "MX-07: new config + both roots -> handout" "$(nhd)" "$(pn "$NH")"
+mx_seed "$NH" oc;     check "MX-08: old config only -> share" "$(nhs)" "$(pn "$NH")"
+mx_seed "$NH" oc nr;  check "MX-09: old config + new root -> names_mixed (split)" "1" "$(pn "$NH" >/dev/null 2>&1; echo $?)"
+mx_seed "$NH" oc nr orr; check "MX-10: old config + both roots -> share" "$(nhs)" "$(pn "$NH")"
+mx_seed "$NH" oc nc;  check "MX-11: both configs -> names_mixed" "1" "$(pn "$NH" >/dev/null 2>&1; echo $?)"
+mx_seed "$NH" oc orl; check "MX-11b: old config, old root a dangling compat link -> share" "$(nhs)" "$(pn "$NH")"
+mx_seed "$NH" oc nr
+out=$(pn "$NH" 2>&1 >/dev/null); rc=$?
+jout=$(HANDOUT_ERROR_JSON=1 pn "$NH" 2>&1 >/dev/null)
+check "names_mixed prints the code" "1" "$(grep -c '"code":"names_mixed"' <<<"$jout")"
+check "names_mixed lists both install folders" "2" "$(grep -c '^  \(config\|links\):' <<<"$out")"
+check "names_mixed prints the mv fixes, never runs them" "2 1" "$(grep -c 'mv .*\.off' <<<"$out") $([[ -d $NH/.config/share && -d $NH/handout ]] && echo 1 || echo 0)"
+check "names_mixed names the pinned emergency stop" "1" "$(grep -c 'HANDOUT_CONFIG_DIR=.*HANDOUT_ROOT=' <<<"$jout")"
+
+echo "--- MX-13: both paths set, the config dir decides the names ---"
+mx_seed "$NH"; mkdir -p "$NH/else" "$NH/.config/handout" "$NH/handout"
+check "MX-13: config in the new base -> handout" "handout|$NH/.config/handout|$NH/handout|so.console.handout" "$(pn "$NH" HANDOUT_CONFIG_DIR="$NH/.config/handout" HANDOUT_ROOT="$NH/handout")"
+ln -sfn "$NH/.config/handout" "$NH/.config/share"
+check "MX-13: config in the old base through a compat link -> handout" "handout|$NH/.config/share|$NH/handout|so.console.handout" "$(pn "$NH" HANDOUT_CONFIG_DIR="$NH/.config/share" HANDOUT_ROOT="$NH/handout")"
+rm -f "$NH/.config/share"; mkdir -p "$NH/.config/share"
+check "MX-13: config in the old base, a real folder -> share" "share|$NH/.config/share|$NH/share|foundation.d.share" "$(pn "$NH" HANDOUT_CONFIG_DIR="$NH/.config/share" HANDOUT_ROOT="$NH/share")"
+check "MX-13: config anywhere else -> custom (new label)" "custom|$NH/else|$NH/else|so.console.handout" "$(pn "$NH" HANDOUT_CONFIG_DIR="$NH/else" HANDOUT_ROOT="$NH/else")"
+check "MX-13: the label env pin wins under either name" "custom|$NH/else|$NH/else|pinned.selftest" "$(pn "$NH" HANDOUT_CONFIG_DIR="$NH/else" HANDOUT_ROOT="$NH/else" SHARE_SERVICE_LABEL=pinned.selftest)"
+
+echo "--- FR-02: a checkout at ~/handout is refused, nothing written in it ---"
+F2H="$WORK/fr2home"; mkdir -p "$F2H/handout/.git"
+out=$(env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE \
+  HOME="$F2H" SHARE_TUNNEL=1 SHARE_FAKE_QUICK_URL=f2q PATH="$QPATH" bash "$SH" setup --quick --no-service 2>&1); rc=$?
+check "FR-02: setup refuses names_target_taken" "1" "$rc"
+check "FR-02: the refusal names the checkout" "1" "$(grep -c 'holds a checkout' <<<"$out")"
+# shellcheck disable=SC2012 # the fixture holds exactly the names this check controls
+check "FR-02: nothing but .git inside the root" ".git" "$(ls -A "$F2H/handout" | tr '\n' ' ' | sed 's/ $//')"
+
+echo "--- FR-01: a fresh install lands on the new names ---"
+F1H="$WORK/fr1home"; mkdir -p "$F1H"
+env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE \
+  HOME="$F1H" SHARE_TUNNEL=1 SHARE_FAKE_QUICK_URL=f1q SHARE_LIVE_CHECK=0 SHARE_CLIPBOARD=0 PATH="$QPATH" bash "$SH" setup --quick >/dev/null 2>&1
+check "FR-01: config lands under .config/handout" "1" "$([[ -f $F1H/.config/handout/config ]] && echo 1 || echo 0)"
+check "FR-01: the root is ~/handout" "1" "$([[ -d $F1H/handout ]] && echo 1 || echo 0)"
+check "FR-01: the service label is so.console.handout" "1" "$({ [[ -f $F1H/Library/LaunchAgents/so.console.handout.plist ]] || [[ -f $F1H/.config/systemd/user/so.console.handout.service ]]; } && echo 1 || echo 0)"
+env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE \
+  HOME="$F1H" SHARE_TUNNEL=1 SHARE_CLIPBOARD=0 PATH="$QPATH" SHARE_TEST_IDS=f1f1f1 bash "$SH" add --ttl never "$WORK/wt/one.md" >/dev/null 2>&1
+check "FR-01: an add serves from ~/handout" "1" "$([[ -f $F1H/handout/index.tsv && -d $F1H/handout/pub/f1f1f1 ]] && echo 1 || echo 0)"
+env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE \
+  HOME="$F1H" SHARE_TUNNEL=1 PATH="$QPATH" bash "$SH" stop >/dev/null 2>&1
+fi
+
+if section "names: SPEC-012 R1a legacy, Keychain, mixed-live, Worker (LG, KC, MX-12, HR-02)"; then
+echo "--- LG-01: an existing share-era install keeps its names ---"
+LH="$WORK/legacy-home"; mkdir -p "$LH/.config/share" "$LH/share" "$LH/Library/LaunchAgents"
+printf 'mode=quick\nhosts=%s\nport=%s\n' "${h%%.*}" $((base + 345)) >"$LH/.config/share/config"
+printf '1ea001\tleg.txt\t/src/leg.txt\t2026-01-01\t0\t\n' >"$LH/share/index.tsv"
+mkdir -p "$LH/share/pub/1ea001"; printf 'x\n' >"$LH/share/pub/1ea001/leg.txt"
+lg_env() { env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE \
+  HOME="$LH" SHARE_TUNNEL=1 SHARE_FAKE_QUICK_URL=leg-q SHARE_LIVE_CHECK=0 SHARE_CLIPBOARD=0 PATH="$QPATH" bash "$SH" "$@"; }
+lg_env start >/dev/null 2>&1
+lg_files() { (cd "$LH" && find .config/share share -type f ! -name serve.pid ! -name '*.log' ! -name Caddyfile ! -name quick.url ! -name admin.sock ! -name '.serve-exit' -exec cksum {} + | LC_ALL=C sort -k3); }
+lg_before="$(lg_files)"
+check "LG-01: the legacy install serves under the old root" "1" "$([[ -f $LH/share/serve.pid ]] && kill -0 "$(cat "$LH/share/serve.pid")" 2>/dev/null && echo 1 || echo 0)"
+check "LG-01: state.paths names the share era" "share" "$(lg_env state 2>/dev/null | jq -r '.paths.names')"
+# shellcheck disable=SC2088 # the expected value is the literal tilde path tilde_path emits
+check "LG-01: state.paths shortens the home paths" "~/share|~/.config/share" "$(lg_env state 2>/dev/null | jq -r '.paths.root + "|" + .paths.config_dir')"
+lg_env ls >&2 || true
+check "LG-01: ls reads the old tree" "1ea001" "$(lg_env ls 2>/dev/null | grep -o '1ea001' | head -1)"
+check "LG-01: status keeps serving" "1" "$(lg_env status 2>/dev/null | grep -c '^serving')"
+check "LG-01: state, ls and status wrote nothing under either tree" "$lg_before" "$(lg_files)"
+check "LG-01: the old label resolves for status/stop" "foundation.d.share" "$(pn "$LH" | cut -d'|' -f4)"
+lg_env stop >/dev/null 2>&1
+
+echo "--- LG-02: a new profile on the share-era install gets old paths and the old label ---"
+lg_env --profile team setup --quick --no-service >/dev/null 2>&1
+check "LG-02: team config under .config/share/profiles" "1" "$([[ -f $LH/.config/share/profiles/team/config ]] && echo 1 || echo 0)"
+check "LG-02: team root under share/profiles" "1" "$([[ -d $LH/share/profiles/team ]] && echo 1 || echo 0)"
+check "LG-02: team's label is the old era" "foundation.d.share.team" "$(pn "$LH" --profile team ls 2>/dev/null | cut -d'|' -f4)"
+
+echo "--- LG-03: a token store under share names writes share-* and drops handout-* ---"
+printf 'hostname=leg.example.test\ntunnel_id=tid-leg\ntunnel_name=share-leg-example-test\nhosts=%s\nport=%s\n' "${h%%.*}" $((base + 345)) >"$LH/.config/share/config"
+mkdir -p "$WORK/fakesec-r1a"
+cat >"$WORK/fakesec-r1a/security" <<'EOF'
+#!/bin/bash
+log="${SEC_LOG:?}"
+if [[ $1 == -i ]]; then
+  while IFS= read -r line; do svc="${line#*-s \"}"; echo "${line%% *} ${svc%%\"*}" >>"$log"; done
+  exit 0
+fi
+prev=""; svc=""; for a in "$@"; do [[ $prev == -s ]] && { svc="$a"; echo "$1 $a" >>"$log"; }; prev="$a"; done
+[[ $1 == find-* && $svc == handout-* ]] && exit 44
+echo faketoken
+EOF
+chmod +x "$WORK/fakesec-r1a/security"
+: >"$WORK/sec.log"
+printf 'admintoken\n' | env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE \
+  HOME="$LH" SHARE_TUNNEL=1 SHARE_LIVE_CHECK=0 SHARE_CLIPBOARD=0 SEC_LOG="$WORK/sec.log" PATH="$WORK/fakesec-r1a:$QPATH" SHARE_ACCESS_DRY=1 SHARE_ACCESS_POLL=0 bash "$SH" api-token >/dev/null 2>&1
+check "LG-03: the API token stored under share-api:" "1" "$(grep -c '^add-generic-password share-api:' "$WORK/sec.log")"
+check "LG-03: the other era's item dropped" "1" "$(grep -c '^delete-generic-password handout-api:' "$WORK/sec.log")"
+main_bin_r1a="$WORK/share-main-r1a"
+git -C "$(dirname "$SH")/.." show origin/main:bin/handout >"$main_bin_r1a" 2>/dev/null || git -C "$(dirname "$SH")/.." show origin/main:bin/share >"$main_bin_r1a" 2>/dev/null || : >"$main_bin_r1a"
+if [[ -s $main_bin_r1a ]]; then
+  out=$(env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u XDG_CONFIG_HOME HOME="$LH" SHARE_TUNNEL=1 SHARE_CLIPBOARD=0 PATH="$QPATH" bash "$main_bin_r1a" ls 2>/dev/null | grep -o '1ea001' | head -1)
+  check "LG-03: the last shipped CLI still reads the share-era install" "1ea001" "$out"
+else echo "  SKIP  tag binary not fetched; LG-03 old-CLI read skipped"; fi
+
+echo "--- MX-12: mixed while the old service keeps serving ---"
+MXH="$WORK/mx12-home"; mkdir -p "$MXH/.config/share" "$MXH/share/pub" "$MXH/Library/LaunchAgents"
+printf 'mode=quick\nhosts=%s\nport=%s\n' "${h%%.*}" $((base + 347)) >"$MXH/.config/share/config"
+mx_env() { env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE \
+  HOME="$MXH" SHARE_TUNNEL=1 SHARE_FAKE_QUICK_URL=mx12 SHARE_LIVE_CHECK=0 SHARE_CLIPBOARD=0 PATH="$QPATH" bash "$SH" "$@"; }
+mx_env start >/dev/null 2>&1
+mx_port=$(sed -n 's/^port=//p' "$MXH/.config/share/config")
+SHARE_TEST_IDS=a12001 mx_env add --ttl never "$WORK/wt/one.md" >/dev/null 2>&1
+check "MX-12 fixture: the share-era link answers" "200" "$(wait_code 200 "http://127.0.0.1:$mx_port/a12001/one.md")"
+mx_before="$(cd "$MXH" && find .config/share share -type f -exec cksum {} + | LC_ALL=C sort -k3)"
+mkdir -p "$MXH/.config/handout"; : >"$MXH/.config/handout/config"   # the second era appears
+out=$(SHARE_TEST_IDS=a12002 HANDOUT_ERROR_JSON=1 mx_env add --ttl never "$WORK/wt/one.md" 2>&1); rc=$?
+check "MX-12: add under both configs exits 1 with names_mixed" "1 1" "$rc $(grep -c '"code":"names_mixed"' <<<"$out")"
+check "MX-12: the refusal lists both configs, the live root, and the fixes" "2 1 3" "$(grep -c '^  config: ' <<<"$out") $(grep -c '^  links: ' <<<"$out") $(grep -c '^  mv .*\.off' <<<"$out")"
+check "MX-12: neither tree changed" "$mx_before" "$(cd "$MXH" && find .config/share share -type f -exec cksum {} + | LC_ALL=C sort -k3)"
+check "MX-12: the running link still answers" "200" "$(wait_code 200 "http://127.0.0.1:$mx_port/a12001/one.md")"
+check "MX-12: ls under mixed also refuses" "1" "$(mx_env ls >/dev/null 2>&1; echo $?)"
+check "MX-12: a pinned-paths emergency stop bypasses the refusal" "0" "$(env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE HOME="$MXH" HANDOUT_CONFIG_DIR="$MXH/.config/share" HANDOUT_ROOT="$MXH/share" SHARE_TUNNEL=1 PATH="$QPATH" bash "$SH" stop >/dev/null 2>&1; echo $?)"
+check "MX-12: profiles --json emits the one error row, exit 0" "0 1" "$(mx_env profiles --json >/dev/null 2>&1; echo $?) $(mx_env profiles --json 2>/dev/null | jq '[.profiles[] | select(.error | test("two installs"))] | length' 2>/dev/null)"
+
+echo "--- KC: dual-era Keychain under a file-backed stub ---"
+NK="$WORK/namekv"; mkdir -p "$NK/bin" "$NK/kv" "$NK/home/.config/share" "$NK/home/share"
+cat >"$NK/bin/security" <<'EOF'
+#!/bin/bash
+kv="${MX_KV:?}"; log="${NKV_LOG:-/dev/null}"; mkdir -p "$kv"
+svc=""; val=""; prev=""; for a in "$@"; do case $prev in -s) svc="$a" ;; -w) val="$a" ;; esac; prev="$a"; done
+[[ -n $svc ]] && echo "$1 $svc" >>"$log"
+case $1 in
+  -i) line="$(cat)"; svc="$(sed -n 's/.* -s "\([^"]*\)".*/\1/p' <<<"$line")"; val="$(sed -n 's/.* -w "\([^"]*\)".*/\1/p' <<<"$line")"; [[ -n $svc ]] && { echo "-i $svc" >>"$log"; printf '%s' "$val" >"$kv/$svc"; }; exit 0 ;;
+  add-generic-password) printf '%s' "$val" >"$kv/$svc"; exit 0 ;;
+  find-generic-password) [[ -f $kv/$svc ]] || exit 44; [[ " $* " == *" -w "* ]] && cat "$kv/$svc"; exit 0 ;;
+  delete-generic-password) rm -f "$kv/$svc"; exit 0 ;;
+esac
+exit 0
+EOF
+chmod +x "$NK/bin/security"
+KCH="$NK/home"
+printf 'hostname=kc.example.test\ntunnel_id=tid-kc\nhosts=%s\nport=%s\n' "${h%%.*}" $((base + 349)) >"$KCH/.config/share/config"
+: >"$KCH/share/index.tsv"; : >"$KCH/share/index.migrated"   # an install moved before the migrated= key: the stored token is what keeps it an origin
+: >"$NK/sec.log"
+kch() { env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE \
+  HOME="$KCH" MX_KV="$NK/kv" NKV_LOG="$NK/sec.log" PATH="$NK/bin:$QPATH" SHARE_TUNNEL=0 SHARE_ACCESS_DRY=1 SHARE_ACCESS_POLL=0 ${KCH_ENV[@]+"${KCH_ENV[@]}"} bash "$SH" "$@"; }
+check "KC fixture: the share-era install resolves share" "share" "$(pn "$KCH" | cut -d'|' -f1)"
+
+echo "--- KC-01: only the old item exists: found, the role stays origin ---"
+printf 'oldtun\n' >"$NK/kv/share-tunnel:kc.example.test"
+check "KC-01: state-fn role stays origin with only the share item" "origin" "$(kch state-fn role | cut -d' ' -f1)"
+check "KC-01: the existence check tried handout- first, then found share-" "handout-tunnel:kc.example.test share-tunnel:kc.example.test" \
+  "$(grep '^find-generic-password ' "$NK/sec.log" | cut -d' ' -f2 | tr '\n' ' ' | sed 's/ $//')"
+
+echo "--- KC-02: both eras exist: the new value wins; teardown deletes both ---"
+printf 'newapi\n' >"$NK/kv/handout-api:kc.example.test"; printf 'oldapi\n' >"$NK/kv/share-api:kc.example.test"
+out=$(kch api-token --check 2>&1)
+check "KC-02: the new-era item wins the read" "1" "$(grep -c 'token found (keychain handout-api:kc.example.test)' <<<"$out")"
+KCRH="$NK/homer"; mkdir -p "$KCRH/.config/share/profiles/kcr" "$KCRH/share/profiles/kcr"
+printf 'backend=r2\nhostname=kcr.example.test\nzone=example.test\nbucket=ok-bucket\nport=r2\n' >"$KCRH/.config/share/profiles/kcr/config"
+printf 'newapi\n' >"$NK/kv/handout-api.kcr:kcr.example.test"; printf 'oldapi\n' >"$NK/kv/share-api.kcr:kcr.example.test"
+env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE \
+  HOME="$KCRH" MX_KV="$NK/kv" NKV_LOG="$NK/sec.log" PATH="$NK/bin:$QPATH" SHARE_TUNNEL=0 SHARE_ACCESS_DRY=1 bash "$SH" --profile kcr teardown --yes >/dev/null 2>&1
+check "KC-02: teardown deleted both eras of the api item" "0" "$(find "$NK/kv" -type f -name '*kcr*' | grep -c .)"
+
+echo "--- KC-03: the keychain probe item is handout-era and touches nothing real ---"
+: >"$NK/sec.log"
+kch migrate-probe >/dev/null 2>&1
+check "KC-03: the probe item is handout-migrate-check, added and deleted" "1 1" "$(grep -c 'add-generic-password handout-migrate-check' "$NK/sec.log") $(grep -c 'delete-generic-password handout-migrate-check' "$NK/sec.log")"
+check "KC-03: no share-era probe item and no real item written or deleted" "0" "$(grep -c 'share-migrate-check\|add-generic-password share-\|delete-generic-password share-\|-i share-' "$NK/sec.log")"
+
+echo "--- HR-02: the embedded Worker source is byte-identical to main's ---"
+git show origin/main:bin/handout >"$WORK/old-handout" 2>/dev/null || git show main:bin/handout >"$WORK/old-handout"
+hr_sha() { { sed -n "/<<'HANDOUT_WORKER_JS'/,/^HANDOUT_WORKER_JS$/p" "$1"; sed -n "/<<'SHARE_WORKER_JS'/,/^SHARE_WORKER_JS$/p" "$1"; } | sed '1d;$d' | shasum -a 256 | cut -d' ' -f1; }
+check "HR-02: Worker source SHA unchanged" "$(hr_sha "$WORK/old-handout")" "$(hr_sha "$SH")"
+fi
+
+if section "names: SPEC-012 R1a state.paths"; then
+check "state.paths: names, root and config_dir on the suite install" "custom|$SHARE_ROOT|$SHARE_CONFIG_DIR" "$(bash "$SH" state | jq -r '.paths.names + "|" + .paths.root + "|" + .paths.config_dir')"
+SPH="$WORK/statepaths-home"; mkdir -p "$SPH"
+out=$(env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE HOME="$SPH" SHARE_TUNNEL=0 bash "$SH" state 2>/dev/null)
+check "state.paths under a fresh HOME names handout and ~ paths" "handout|~/handout|~/.config/handout" "$(jq -r '.paths.names + "|" + .paths.root + "|" + .paths.config_dir' <<<"$out")"
+R2P="$WORK/r2paths-home"; mkdir -p "$R2P/.config/share/profiles/r2x" "$R2P/share/profiles/r2x"
+printf 'backend=r2\nhostname=r2x.example.test\nzone=example.test\nbucket=ok-bucket\nport=r2\n' >"$R2P/.config/share/profiles/r2x/config"
+out=$(env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE HOME="$R2P" SHARE_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$WORK/r2paths-dry" bash "$SH" --profile r2x state 2>/dev/null)
+check "state.paths on an r2 profile names the share era" "share|~/share/profiles/r2x|~/.config/share/profiles/r2x" "$(jq -r '.paths.names + "|" + .paths.root + "|" + .paths.config_dir' <<<"$out")"
 fi
 
 if section "TASK-016 hardening"; then
@@ -1413,7 +1694,7 @@ if section "TASK-005: handout state"; then
 echo "--- not_setup: schema valid, exit 0, nothing written ---"
 mkdir -p "$WORK/state-ns-root" "$WORK/state-ns-config"
 ns_marker="$WORK/state-ns-marker"; touch "$ns_marker"; sleep 1.1
-out=$(env -u SHARE_HOSTNAME -u SHARE_HOSTS SHARE_ROOT="$WORK/state-ns-root" SHARE_CONFIG_DIR="$WORK/state-ns-config" SHARE_TUNNEL=0 bash "$SH" state); rc=$?
+out=$(env -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_HOSTS -u HANDOUT_HOSTS SHARE_ROOT="$WORK/state-ns-root" SHARE_CONFIG_DIR="$WORK/state-ns-config" SHARE_TUNNEL=0 bash "$SH" state); rc=$?
 echo "$out" >"$WORK/state-ns.json"
 check "not_setup: exit 0" "0" "$rc"
 check "not_setup: schema valid" "0" "$(state_schema_ok "$WORK/state-ns.json" not_setup; echo $?)"
@@ -1425,7 +1706,7 @@ check "not_setup: writes nothing" "" "$(find "$WORK/state-ns-root" "$WORK/state-
 echo "--- stopped: host is always the configured hostname in named mode, ready false ---"
 printf 'hostname=stopped.example.test\nhosts=nowhere-host\n' >"$WORK/state-ns-config/config"
 touch "$ns_marker"; sleep 1.1
-out=$(env -u SHARE_HOSTNAME -u SHARE_HOSTS SHARE_ROOT="$WORK/state-ns-root" SHARE_CONFIG_DIR="$WORK/state-ns-config" SHARE_TUNNEL=0 bash "$SH" state); rc=$?
+out=$(env -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_HOSTS -u HANDOUT_HOSTS SHARE_ROOT="$WORK/state-ns-root" SHARE_CONFIG_DIR="$WORK/state-ns-config" SHARE_TUNNEL=0 bash "$SH" state); rc=$?
 echo "$out" >"$WORK/state-stopped.json"
 check "stopped: exit 0" "0" "$rc"
 check "stopped: schema valid" "0" "$(state_schema_ok "$WORK/state-stopped.json" stopped; echo $?)"
@@ -1657,7 +1938,7 @@ out=$(SHARE_ACCESS_DRY=1 SHARE_TUNNEL=1 CLOUDFLARE_API_TOKEN=faketoken bash "$SH
 check "api-token refuses quick mode too" "1" "$([[ $rc == 1 ]] && grep -c 'needs a named tunnel' <<<"$out")"
 rm -f "$SHARE_CONFIG_DIR/config"
 out=$(SHARE_ACCESS_DRY=1 SHARE_TUNNEL=1 CLOUDFLARE_API_TOKEN=faketoken bash "$SH" add "$WORK/gated.txt" --access email:a@x.io 2>&1 1>/dev/null); rc=$?
-check "the dry seam dies with the tunnel on" "1" "$([[ $rc == 1 ]] && grep -c 'SHARE_ACCESS_DRY=1 is a test seam for SHARE_TUNNEL=0 only' <<<"$out")"
+check "the dry seam dies with the tunnel on" "1" "$([[ $rc == 1 ]] && grep -c 'HANDOUT_ACCESS_DRY=1 is a test seam for HANDOUT_TUNNEL=0 only' <<<"$out")"
 check "row 3: nothing logged, no row" "$idx_before" "$([[ ! -s $alog ]] && cksum <"$SHARE_ROOT/index.tsv")"
 
 echo "--- rows 4 and 27: no token source prints the guided block and leaves no stage ---"
@@ -1791,7 +2072,7 @@ check "prune without a token: exit 0, names the deferred app" "1" "$([[ $rc == 0
 check "prune without a token: row and bytes gone" "1" "$([[ -z $(row_of "$d_id") && ! -e $SHARE_ROOT/pub/$d_id ]] && echo 1 || echo 0)"
 check "prune without a token: the app waits in access-pending" "1" "$(grep -c "^$d_id	$d_app	" "$apending")"
 check "prune without a token: no DELETE" "0" "$(grep -c 'DELETE app' "$alog")"
-check "prune without a token: the Keychain lookup hit the stub, not the real keychain" "1" "$(grep -c "^find-generic-password share-api:$SHARE_HOSTNAME$" "$STUBSEC_LOG")"
+check "prune without a token: the Keychain lookup hit the stub, not the real keychain" "1" "$(grep -c "^find-generic-password handout-api:$SHARE_HOSTNAME$" "$STUBSEC_LOG")"
 check "status prints the pending count" "1" "$(env -u CLOUDFLARE_API_TOKEN bash "$SH" status 2>&1 >/dev/null | grep -c "1 Access app(s) await deletion; run 'handout prune' with a token (the stored one, or CLOUDFLARE_API_TOKEN)")"
 check "state counts it" "1" "$(bash "$SH" state | jq .access_pending)"
 check "ls with a token for another account warns and skips, exit 0" "1" "$(SHARE_ACCESS_DRY=1 SHARE_ACCESS_DRY_ZONES=0 CLOUDFLARE_API_TOKEN=faketoken bash "$SH" ls >/dev/null 2>&1; echo "rc=$?" | grep -c 'rc=0')"
@@ -1937,9 +2218,9 @@ check "--cmd rerun replaces, never duplicates" "1" "$(grep -c '^api_token_cmd=' 
 rm -f "$SHARE_CONFIG_DIR/config"
 : >"$WORK/sec.log"
 out=$(printf 'tok-from-stdin' | SEC_LOG="$WORK/sec.log" PATH="$WORK/fakesec:$PATH" SEC_ITEM=tok-from-stdin acc api-token 2>&1 1>/dev/null); rc=$?
-check "stdin: stored through the Keychain under share-api:<host>" "1" "$(grep -c "^add-generic-password share-api:$SHARE_HOSTNAME$" "$WORK/sec.log")"
+check "stdin: stored through the Keychain under share-api:<host>" "1" "$(grep -c "^add-generic-password handout-api:$SHARE_HOSTNAME$" "$WORK/sec.log")"
 check "stdin: the value never reached the stub's argv or log" "0" "$(grep -c 'tok-from-stdin' "$WORK/sec.log")"
-check "stdin: the preflight ran and read the keychain item" "1" "$([[ $rc == 0 ]] && grep -c "^  ok       token found (keychain share-api:$SHARE_HOSTNAME)$" <<<"$out")"
+check "stdin: the preflight ran and read the keychain item" "1" "$([[ $rc == 0 ]] && grep -c "^  ok       token found (keychain handout-api:$SHARE_HOSTNAME)$" <<<"$out")"
 check "the stored token wins over the environment" "1" "$(SEC_LOG="$WORK/sec.log" PATH="$WORK/fakesec:$PATH" SEC_ITEM=stored acc api-token --check 2>&1 1>/dev/null | grep -c 'token found (keychain')"
 out=$(acc api-token --cmd $'printf a\nprintf b' 2>&1 1>/dev/null); rc=$?
 check "row 37: api-token --cmd with a line break is refused" "1" "$([[ $rc == 1 ]] && grep -c 'usage: handout api-token' <<<"$out")"
@@ -2013,7 +2294,7 @@ EXP
   prompt_count=$(grep -c 'Paste the new token (input hidden):' <<<"$tty_out")
   echo_count=$(grep -c 'tty-token' <<<"$tty_out")
   check "tty: the prompt appeared and the token did not echo" "prompt-seen=1 token-echoed=0" "prompt-seen=$prompt_count token-echoed=$echo_count"
-  check "tty: the token was stored and the preflight ran" "1" "$([[ $(grep -c "^add-generic-password share-api:$SHARE_HOSTNAME$" "$WORK/sec.log") == 1 ]] && grep -c 'token found (keychain' <<<"$tty_out")"
+  check "tty: the token was stored and the preflight ran" "1" "$([[ $(grep -c "^add-generic-password handout-api:$SHARE_HOSTNAME$" "$WORK/sec.log") == 1 ]] && grep -c 'token found (keychain' <<<"$tty_out")"
   : >"$WORK/open.log"
   tty_out=$(tty_run SSH_CONNECTION="1.2.3.4 1 5.6.7.8 22")
   check "tty over ssh: the URL is printed, the opener is not called, the prompt still appears" "1" "$([[ ! -s $WORK/open.log && $(grep -c 'https://dash.cloudflare.com/' <<<"$tty_out") -ge 1 ]] && grep -c 'Paste the new token (input hidden):' <<<"$tty_out")"
@@ -2130,7 +2411,7 @@ echo "--- SHARE_ACCESS_DRY=1 with the tunnel on never fakes a Cloudflare answer 
 areset
 g9_url=$(acc add "$WORK/gated.txt" --access email:a@x.io 2>/dev/null | head -1); g9_id=$(cut -d/ -f4 <<<"$g9_url")
 out=$(SHARE_TUNNEL=1 SHARE_ACCESS_DRY=1 CLOUDFLARE_API_TOKEN=faketoken bash "$SH" rm "$g9_id" 2>&1 1>/dev/null); rc=$?
-check "dry seam, tunnel on: rm refuses, row and app intact, no DELETE" "1" "$([[ $rc == 1 && -n $(row_of "$g9_id") && -e $adry/$(app_of "$g9_id").json && $(grep -c 'DELETE app' "$alog") == 0 ]] && grep -c 'SHARE_ACCESS_DRY=1 is a test seam for SHARE_TUNNEL=0 only' <<<"$out")"
+check "dry seam, tunnel on: rm refuses, row and app intact, no DELETE" "1" "$([[ $rc == 1 && -n $(row_of "$g9_id") && -e $adry/$(app_of "$g9_id").json && $(grep -c 'DELETE app' "$alog") == 0 ]] && grep -c 'HANDOUT_ACCESS_DRY=1 is a test seam for HANDOUT_TUNNEL=0 only' <<<"$out")"
 acc rm "$g9_id" >/dev/null 2>&1
 
 echo "--- a token file wider than 600 is tightened on store (no security binary) ---"
@@ -2185,15 +2466,15 @@ check "skill teaches the r2 backend" "1" "$(bash "$SH" skill | grep -c -- 'setup
 SHARE_SKILL_DIR="$WORK/skilldir" bash "$SH" skill --install >/dev/null
 check "skill --install writes SKILL.md" "handout" "$(sed -n 's/^name: //p' "$WORK/skilldir/SKILL.md")"
 mkdir -p "$WORK/skillhome/.claude/skills/share" && printf -- '---\nname: share\n---\n' >"$WORK/skillhome/.claude/skills/share/SKILL.md"
-skill_note="$(env -u SHARE_SKILL_DIR HOME="$WORK/skillhome" bash "$SH" skill --install 2>&1 >/dev/null)"
+skill_note="$(env -u SHARE_SKILL_DIR -u HANDOUT_SKILL_DIR HOME="$WORK/skillhome" bash "$SH" skill --install 2>&1 >/dev/null)"
 check "skill --install names a leftover share skill and keeps it" "1 1" "$([[ $skill_note == *"old share skill"* ]] && echo 1 || echo 0) $([[ -f $WORK/skillhome/.claude/skills/share/SKILL.md ]] && echo 1 || echo 0)"
-check "skill --install with no leftover prints no note" "" "$(env -u SHARE_SKILL_DIR HOME="$WORK/skillhome2" bash "$SH" skill --install 2>&1 >/dev/null)"
+check "skill --install with no leftover prints no note" "" "$(env -u SHARE_SKILL_DIR -u HANDOUT_SKILL_DIR HOME="$WORK/skillhome2" bash "$SH" skill --install 2>&1 >/dev/null)"
 fi
 
 if section "r2 backend: setup argument refusals"; then
 R2H="$WORK/r2home"; mkdir -p "$R2H"
 r2p() { # r2p <verb...>: the r2 test profile under its own HOME, no SHARE_* path or port overrides
-  env -u SHARE_ROOT -u SHARE_CONFIG_DIR -u SHARE_PORT -u SHARE_HOSTNAME -u SHARE_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u SHARE_BACKEND \
+  env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND \
     HOME="$R2H" SHARE_TUNNEL=0 bash "$SH" --profile r2x "$@"
 }
 r2conf="$R2H/.config/share/profiles/r2x/config"
@@ -2265,7 +2546,7 @@ if git -C "$(dirname "$SH")/.." show v0.7.1:bin/share >"$old_bin" 2>/dev/null; t
   R22="$WORK/r22home"; mkdir -p "$R22/.config/share/profiles/r2x"
   printf 'backend=r2\nhostname=r2x.example.test\nzone=example.test\nbucket=ok-bucket\nport=r2\n' >"$R22/.config/share/profiles/r2x/config"
   r22() { # r22 <verb...>: v0.7.1's share against the r2 profile
-    env -u SHARE_ROOT -u SHARE_CONFIG_DIR -u SHARE_PORT -u SHARE_HOSTNAME -u SHARE_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u SHARE_BACKEND \
+    env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND \
       HOME="$R22" SHARE_TUNNEL=0 bash "$old_bin" --profile r2x "$@"
   }
   for verb in "add" "ls" "gated" "setup"; do
@@ -2291,8 +2572,11 @@ if [[ -s $main_bin ]]; then
   compat_run() { # compat_run <bin> <tag>: one install's whole verb set under one HOME, artifacts into $WORK/compat-<tag>
     local bin=$1 out="$WORK/compat-$2"
     rm -rf "$CHOME" "$out" 2>/dev/null; mkdir -p "$CHOME" "$out"
+    # R1a: "new" runs on an existing share-era install (SPEC-012 LG-03), so it resolves the same
+    # names and must produce the same artifacts byte for byte, modulo the renamed messages
+    [[ $2 == new ]] && { mkdir -p "$CHOME/.config/share"; : >"$CHOME/.config/share/config"; }
     local envs=(
-      -u SHARE_ROOT -u SHARE_CONFIG_DIR -u SHARE_PORT -u SHARE_HOSTNAME -u SHARE_PROFILE -u SHARE_BACKEND -u XDG_CONFIG_HOME
+      -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND -u XDG_CONFIG_HOME
       "HOME=$CHOME" SHARE_TUNNEL=1 SHARE_LIVE_CHECK=0 SHARE_CLIPBOARD=0
       "SHARE_TEST_PORT_BASE=$base" SHARE_FAKE_QUICK_URL=compat-q "SHARE_SERVICE_LABEL=share-selftest-$$" "SHARE_HOSTS=${h%%.*}"
       "PATH=$QPATH"
@@ -2348,8 +2632,11 @@ if [[ -s $main_bin ]]; then
     sed -i.bak -E 's/ size=[0-9.]+[BKMGT]? / size=N /' "$WORK/compat-$c/ls.out"
     # add now reports the expiry on stderr (#93): an allowed addition, normalized out like the listing ones
     find "$WORK/compat-$c" -name 'add-*.err' -exec sed -i.bak -E '/^handout: expires /d' {} + 2>/dev/null
-    jq -S 'del(.r2, .storage_default, .cloud_error, .cloud_more, .codes_v, .role, .tier, .ops, .serve, .access_inflight, .access_bad, .token, .compat) | .shares |= map(del(.storage, .type, .by, .link_state, .reason))' "$WORK/compat-$c/state.out" >"$WORK/compat-$c/state.tmp" && mv -f "$WORK/compat-$c/state.tmp" "$WORK/compat-$c/state.out"
-    jq -S '.profiles |= map(if .state then .state |= (del(.r2, .storage_default, .cloud_error, .cloud_more, .codes_v, .role, .tier, .ops, .serve, .access_inflight, .access_bad, .token, .compat) | .shares |= map(del(.storage, .type, .by, .link_state, .reason))) else . end)' "$WORK/compat-$c/profiles.out" >"$WORK/compat-$c/p.tmp" && mv -f "$WORK/compat-$c/p.tmp" "$WORK/compat-$c/profiles.out"
+    jq -S 'del(.r2, .storage_default, .cloud_error, .cloud_more, .codes_v, .role, .tier, .ops, .serve, .access_inflight, .access_bad, .token, .compat, .paths) | .shares |= map(del(.storage, .type, .by, .link_state, .reason))' "$WORK/compat-$c/state.out" >"$WORK/compat-$c/state.tmp" && mv -f "$WORK/compat-$c/state.tmp" "$WORK/compat-$c/state.out"
+    jq -S '.profiles |= map(if .state then .state |= (del(.r2, .storage_default, .cloud_error, .cloud_more, .codes_v, .role, .tier, .ops, .serve, .access_inflight, .access_bad, .token, .compat, .paths) | .shares |= map(del(.storage, .type, .by, .link_state, .reason))) else . end)' "$WORK/compat-$c/profiles.out" >"$WORK/compat-$c/p.tmp" && mv -f "$WORK/compat-$c/p.tmp" "$WORK/compat-$c/profiles.out"
+    if [[ $c == new ]]; then   # R1a: new service files carry BOTH env spellings (SHARE_* and HANDOUT_*); the extra HANDOUT_ keys are the one allowed addition
+      find "$WORK/compat-new" -type f -exec sed -i.bak -e '/<key>HANDOUT_[A-Z_]*<\/key>/d' -e 's/ "HANDOUT_[A-Z_0-9]*=[^"]*"//g' {} + 2>/dev/null
+    fi
     # another allowed difference: svc_path (TASK-7b) now walks the caller's own PATH directories in
     # their own order instead of resolving each tool from a fixed list, so a plist's baked PATH value
     # reorders even though the directory set is the same; normalize it like the binary's own path above
@@ -2366,7 +2653,7 @@ fi
 if section "r2 backend: dry seam and r2_call"; then
 DRYD="$WORK/r2-dry-bucket"; mkdir -p "$DRYD"
 r2d() { # r2d <verb...>: the r2 profile with the dry bucket seam
-  env -u SHARE_ROOT -u SHARE_CONFIG_DIR -u SHARE_PORT -u SHARE_HOSTNAME -u SHARE_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u SHARE_BACKEND \
+  env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND \
     HOME="$R2H" SHARE_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$DRYD" bash "$SH" --profile r2x "$@"
 }
 printf 'backend=r2\nhostname=r2x.example.test\nzone=example.test\nbucket=ok-bucket\nport=r2\nr2_endpoint=https://acct.example.r2.cloudflarestorage.com\nr2_key_id=keyid42\n' >"$r2conf"
@@ -2433,19 +2720,19 @@ check "dry PAUSE knob holds the call" "0" "$([[ -f $DRYD/m/paused ]] && echo 1 |
 sleep 0.6; : >"$DRYD/.resume"; wait "$ppid"
 check "dry PAUSE resumes on the file" "1" "$([[ -f $DRYD/m/paused ]] && echo 1 || echo 0)"
 rm -f "$DRYD/.resume"
-out=$(env -u SHARE_R2_DRY -u SHARE_ROOT -u SHARE_CONFIG_DIR -u SHARE_PORT -u SHARE_HOSTNAME -u SHARE_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u SHARE_BACKEND \
+out=$(env -u SHARE_R2_DRY -u HANDOUT_R2_DRY -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND \
     HOME="$R2H" SHARE_TUNNEL=0 SHARE_R2_DRY_DIR="$DRYD" bash "$SH" --profile r2x r2-call GET m/x 2>&1); rc=$?
 check "no dry seam means the live path" "1" "$rc"
 check "live path names the missing token" "1" "$(grep -c 'no r2 publisher token' <<<"$out")"
-out=$(env -u SHARE_ROOT -u SHARE_CONFIG_DIR -u SHARE_PORT -u SHARE_HOSTNAME -u SHARE_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u SHARE_BACKEND \
+out=$(env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND \
     HOME="$R2H" SHARE_TUNNEL=1 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$DRYD" bash "$SH" --profile r2x r2-call GET m/x 2>&1); rc=$?
 check "dry seam refuses with the tunnel on" "1" "$rc"
-check "the refusal names the seam" "1" "$(grep -c 'SHARE_R2_DRY=1 is a test seam' <<<"$out")"
+check "the refusal names the seam" "1" "$(grep -c 'HANDOUT_R2_DRY=1 is a test seam' <<<"$out")"
 out=$(r2d r2-call FROBNICATE m/x 2>&1); rc=$?
 check "unknown dry method 400" "code=400" "$(head -1 <<<"$out" | cut -d' ' -f1)"
 mkdir -p "$R2H/.config/share/profiles/tun"
 printf 'hostname=tun.example.test\nport=8788\n' >"$R2H/.config/share/profiles/tun/config"
-out=$(env -u SHARE_ROOT -u SHARE_CONFIG_DIR -u SHARE_PORT -u SHARE_HOSTNAME -u SHARE_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u SHARE_BACKEND \
+out=$(env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND \
     HOME="$R2H" SHARE_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$DRYD" bash "$SH" --profile tun r2-call GET m/x 2>&1); rc=$?
 check "r2-call refuses on a non-r2 profile" "1" "$rc"
 fi
@@ -2466,7 +2753,7 @@ else printf 'body-ok\n200'; fi
 SHIM
 chmod +x "$shimd/curl"
 r2l() { # r2l <verb...>: the r2 profile through the curl shim, sentinel token in the environment only
-  env -u SHARE_R2_DRY -u XDG_CONFIG_HOME -u SHARE_ROOT -u SHARE_CONFIG_DIR -u SHARE_PORT -u SHARE_HOSTNAME -u SHARE_SERVICE_LABEL -u SHARE_PROFILE -u SHARE_BACKEND \
+  env -u SHARE_R2_DRY -u HANDOUT_R2_DRY -u XDG_CONFIG_HOME -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND \
     HOME="$R2H" SHARE_TUNNEL=0 SHARE_R2_TOKEN='SentInelT0ken_zzz' SHIM_LOG="$WORK/shim.log" PATH="$shimd:$PATH" bash "$SH" --profile r2x "$@"
 }
 : >"$WORK/shim.log"; rm -f "$WORK/shim.log.count"
@@ -2574,7 +2861,7 @@ fi
 if section "r2 backend: add (rows 5, 6)"; then
 DRYA="$WORK/r2-add-bucket"; mkdir -p "$DRYA"
 r2a() { # r2a <verb...>: the r2x profile on its own dry bucket with a publisher token source
-  env -u SHARE_ROOT -u SHARE_CONFIG_DIR -u SHARE_PORT -u SHARE_HOSTNAME -u SHARE_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u SHARE_BACKEND \
+  env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND \
     HOME="$R2H" SHARE_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$DRYA" SHARE_R2_TOKEN="${R2_TOK-drytoken}" bash "$SH" --profile r2x "$@"
 }
 r2root="$R2H/share/profiles/r2x"
@@ -2677,7 +2964,7 @@ http.createServer((q, r) => {
 for _ in $(seq 1 100); do [[ -s $RC/port ]] && break; sleep 0.05; done
 printf 'backend=r2\nhostname=r2c.example.test\nzone=example.test\nbucket=ok-bucket\nport=r2\nr2_endpoint=http://127.0.0.1:%s\nr2_key_id=keyid42\n' "$(cat "$RC/port")" \
   >"$RC/home/.config/share/profiles/r2c/config"
-out=$(env -u SHARE_R2_DRY -u SHARE_ROOT -u SHARE_CONFIG_DIR -u SHARE_PORT -u SHARE_HOSTNAME -u SHARE_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u SHARE_BACKEND \
+out=$(env -u SHARE_R2_DRY -u HANDOUT_R2_DRY -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND \
   HOME="$RC/home" SHARE_TUNNEL=0 SHARE_R2_TOKEN=curltoken bash "$SH" --profile r2c r2-put-tree "$RCS" 'o/c0c0c0.deadbeef/' 2>&1); rc=$?
 kill "$rc_srv" 2>/dev/null; wait "$rc_srv" 2>/dev/null
 check "real curl: put_tree exits 0" "0" "$rc"
@@ -2691,7 +2978,7 @@ fi
 if section "r2 backend: two publishers, ls, refresh, rm (rows 7, 8, 9, 25a)"; then
 R2B="$WORK/r2b"; mkdir -p "$R2B/.config/share/profiles/r2x"; cp "$r2conf" "$R2B/.config/share/profiles/r2x/config"
 r2b() { # r2b <verb...>: a second install (its own HOME) publishing to the same dry bucket as r2a
-  env -u SHARE_ROOT -u SHARE_CONFIG_DIR -u SHARE_PORT -u SHARE_HOSTNAME -u SHARE_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u SHARE_BACKEND \
+  env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND \
     HOME="$R2B" SHARE_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$DRYA" SHARE_R2_TOKEN=drytoken bash "$SH" --profile r2x "$@"
 }
 blog="$R2B/share/profiles/r2x/r2-calls.log"
@@ -3096,7 +3383,7 @@ expect {
 expect eof
 EXP
   : >"$WORK/r2sec.log"
-  out=$(env -u SHARE_ROOT -u SHARE_CONFIG_DIR -u SHARE_PORT -u SHARE_HOSTNAME -u SHARE_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u SHARE_BACKEND \
+  out=$(env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND \
     HOME="$R2H" SHARE_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$DRYA" SHARE_R2_DRY_ROLE=deny SHARE_ACCESS_DRY=1 SSH_CONNECTION="1.2.3.4 1 5.6.7.8 22" \
     R2SEC_LOG="$WORK/r2sec.log" PATH="$WORK/r2sec:$PATH" expect -f "$WORK/tty-r2.exp" "$SH" 2>&1 | tr -d '\r')
   p_url=$(grep -o 'https://dash.cloudflare.com/[^ ]*' <<<"$out" | head -1)
@@ -3135,7 +3422,7 @@ out=$(tsec r2a teardown --yes 2>&1); rc=$?
 check "row 15: plain teardown exits 0" "0" "$rc"
 check "row 15: plain: the config and r2-own are gone" "0 0" "$([[ -e $r2conf ]] && echo 1 || echo 0) $([[ -e $r2root/r2-own ]] && echo 1 || echo 0)"
 check "row 15: plain: the bucket is unchanged and no call was logged" "$before 0" "$(bsum) $(grep -c . "$rlog" || true)"
-check "row 15: plain: the stored token went, and it says what stays" "1 1" "$(grep -c '^delete-generic-password$' "$WORK/r2sec.log") $(grep -c 'bucket ok-bucket, the Worker, and every share on r2x.example.test stay for the other publishers' <<<"$out")"
+check "row 15: plain: the stored token went, and it says what stays" "3 1" "$(grep -c '^delete-generic-password$' "$WORK/r2sec.log") $(grep -c 'bucket ok-bucket, the Worker, and every share on r2x.example.test stay for the other publishers' <<<"$out")"
 mkdir -p "${r2conf%/*}"; command cp "$WORK/r2x.config.keep" "$r2conf"
 out=$(r2a teardown 2>&1 </dev/null); rc=$?
 check "row 15: teardown without --yes and no terminal refuses" "1 1" "$rc $(grep -c "rerun 'handout --profile r2x teardown --yes' to confirm" <<<"$out")"
@@ -3181,7 +3468,7 @@ wv="$(sed -n 's/^WORKER_VERSION=\([0-9]*\).*/\1/p' "$SH")"; wsha="$(sed -n 's/^W
 DRYS="$WORK/r2-setup-bucket"
 s2conf="$R2H/.config/share/profiles/r2s/config"; slog="$R2H/share/profiles/r2s/r2-calls.log"
 r2s() { # r2s <setup args...>: dry admin setup of profile r2s against $DRYS
-  env -u SHARE_ROOT -u SHARE_CONFIG_DIR -u SHARE_PORT -u SHARE_HOSTNAME -u SHARE_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u SHARE_BACKEND \
+  env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND \
     HOME="$R2H" SHARE_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$DRYS" CLOUDFLARE_API_TOKEN="${S_TOKEN-faketoken}" SHARE_R2_WAIT="${SHARE_R2_WAIT:-2}" \
     bash "$SH" --profile r2s setup r2s.example.test --backend r2 --bucket ok-bucket "$@"
 }
@@ -3309,9 +3596,9 @@ fi
 
 if section "r2 backend: join as publisher (row 23)"; then
 R2J="$WORK/r2join"; mkdir -p "$R2J"
-jconf="$R2J/.config/share/profiles/r2s/config"; jlog="$R2J/share/profiles/r2s/r2-calls.log"
+jconf="$R2J/.config/handout/profiles/r2s/config"; jlog="$R2J/handout/profiles/r2s/r2-calls.log"
 r2j() { # r2j [env...]: a second HOME joins r2s.example.test with a publisher token (script and bucket reads answer 403)
-  env -u SHARE_ROOT -u SHARE_CONFIG_DIR -u SHARE_PORT -u SHARE_HOSTNAME -u SHARE_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u SHARE_BACKEND \
+  env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND \
     HOME="$R2J" SHARE_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$DRYS" CLOUDFLARE_API_TOKEN=pubtoken SHARE_R2_WAIT="${SHARE_R2_WAIT:-2}" \
     SHARE_R2_DRY_ROLE=deny SHARE_R2_DRY_BUCKETDOM=deny "$@" bash "$SH" --profile r2s setup r2s.example.test --backend r2 --bucket ok-bucket
 }
@@ -3356,7 +3643,7 @@ printf 'hostname=org.example.test\ntunnel_id=tid-org\ntunnel_name=share-org-exam
 printf 'hostname=off.example.test\ntunnel_id=tid-off\ntunnel_name=share-off-example-test\nhosts=not-this-host\nport=%s\n' $((base + 42)) >"$T2H/.config/share/profiles/off/config"
 tn() { # tn <profile> <verb...>: a tunnel origin under its own HOME on a dry bucket, Access dry; hosts names no machine, so nothing serves
   local p=$1; shift
-  env -u SHARE_ROOT -u SHARE_CONFIG_DIR -u SHARE_PORT -u SHARE_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u SHARE_BACKEND -u SHARE_HOSTS \
+  env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND -u SHARE_HOSTS -u HANDOUT_HOSTS \
     HOME="$T2H" SHARE_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$DRYT" SHARE_R2_TOKEN="${TN_TOK-drytoken}" \
     SHARE_ACCESS_DRY=1 SHARE_ACCESS_POLL=0 CLOUDFLARE_API_TOKEN="${TN_CF-faketoken}" bash "$SH" --profile "$p" "$@"
 }
@@ -3451,7 +3738,7 @@ rm -rf "$DRYT" "$troot"; mkdir -p "$DRYT" "$troot"; : >"$tlog"
 TMH="$WORK/tenant-member"; mkdir -p "$TMH/.config/share/profiles/org"
 printf 'backend=r2\nhostname=org.example.test\nzone=example.test\nbucket=ok-bucket\nport=r2\nr2_endpoint=https://acct.example.r2.cloudflarestorage.com\nr2_key_id=keyid42\n' >"$TMH/.config/share/profiles/org/config"
 tm() { # tm <verb...>: a member of the same tenant, an r2 profile on the origin's dry bucket
-  env -u SHARE_ROOT -u SHARE_CONFIG_DIR -u SHARE_PORT -u SHARE_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u SHARE_BACKEND -u SHARE_HOSTS \
+  env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND -u SHARE_HOSTS -u HANDOUT_HOSTS \
     HOME="$TMH" SHARE_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$DRYT" SHARE_R2_TOKEN=drytoken \
     SHARE_ACCESS_DRY=1 SHARE_ACCESS_POLL=0 CLOUDFLARE_API_TOKEN=faketoken bash "$SH" --profile org "$@"
 }
@@ -3621,7 +3908,7 @@ if section "tenant: setup --r2 and --no-r2 on the origin (rows 11, 12, 13, 32)";
 T5H="$WORK/tenant-admin"; DRYV="$WORK/tenant-admin-bucket"
 vdir="$T5H/.config/share/profiles/ten"; vconf="$vdir/config"; vroot="$T5H/share/profiles/ten"; vlog="$vroot/r2-calls.log"
 tv() { # tv <verb...>: the tunnel origin of ten.example.test with the admin token; hosts names this machine only through SHARE_HOSTS (TV_HOSTS=nobody for adds, so nothing serves)
-  env -u SHARE_ROOT -u SHARE_CONFIG_DIR -u SHARE_PORT -u SHARE_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u SHARE_BACKEND \
+  env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND \
     HOME="$T5H" SHARE_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$DRYV" SHARE_R2_TOKEN=drytoken SHARE_ACCESS_DRY=1 SHARE_ACCESS_POLL=0 \
     CLOUDFLARE_API_TOKEN="${TV_TOK-admintoken}" SHARE_R2_WAIT="${SHARE_R2_WAIT:-2}" SHARE_HOSTS="${TV_HOSTS-$SHARE_HOSTS}" bash "$SH" --profile ten "$@"
 }
@@ -3669,15 +3956,15 @@ check "rerun: exit 0, no script PUT, no pointer PUT, no route POST" "0 0 0 0" "$
 check "rerun: the config is the same" "$(cat "$WORK/ten.config.on")" "$(cat "$vconf")"
 # a member's join sees the tenant Worker; the version hint names the tenant command; a member purge is refused
 TVM="$WORK/tenant-admin-member"; mkdir -p "$TVM"
-tvm() { env -u SHARE_ROOT -u SHARE_CONFIG_DIR -u SHARE_PORT -u SHARE_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u SHARE_BACKEND -u SHARE_HOSTS \
+tvm() { env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND -u SHARE_HOSTS -u HANDOUT_HOSTS \
   HOME="$TVM" SHARE_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$DRYV" CLOUDFLARE_API_TOKEN="${TVM_TOK-pubtoken}" SHARE_R2_WAIT=2 ${TVM_ENV[@]+"${TVM_ENV[@]}"} bash "$SH" --profile ten "$@"; }
 jq -c '(.bindings[] | select(.name == "SHA")).text = "000000000000"' "$DRYV/.cf/script.json" >"$DRYV/.cf/s.tmp" && cp "$DRYV/.cf/script.json" "$WORK/ten.script" && mv -f "$DRYV/.cf/s.tmp" "$DRYV/.cf/script.json"
 TVM_ENV=(SHARE_R2_DRY_ROLE=deny SHARE_R2_DRY_BUCKETDOM=deny)
 out=$(tvm setup ten.example.test --backend r2 --bucket ok-bucket 2>&1); rc=$?
 check "join: a member joins a tenant; the hint names --r2 on the origin" "0 1" "$rc $(grep -c "runs '.* setup ten.example.test --r2 --bucket ok-bucket' on the tenant's origin" <<<"$out")"
-cp "$WORK/ten.script" "$DRYV/.cf/script.json"; TVM_ENV=(); : >"$TVM/share/profiles/ten/r2-calls.log"
+cp "$WORK/ten.script" "$DRYV/.cf/script.json"; TVM_ENV=(); : >"$TVM/handout/profiles/ten/r2-calls.log"
 out=$(TVM_TOK=admintoken tvm teardown --yes --purge 2>&1); rc=$?
-check "purge: a member purge of a tenant is refused before any write" "1 1 0" "$rc $(grep -c "its origin runs 'handout --profile ten setup ten.example.test --no-r2' first" <<<"$out") $(grep -cE '^(API (PUT|POST|DELETE) |PUT |DELETE )' "$TVM/share/profiles/ten/r2-calls.log" || true)"
+check "purge: a member purge of a tenant is refused before any write" "1 1 0" "$rc $(grep -c "its origin runs 'handout --profile ten setup ten.example.test --no-r2' first" <<<"$out") $(grep -cE '^(API (PUT|POST|DELETE) |PUT |DELETE )' "$TVM/handout/profiles/ten/r2-calls.log" || true)"
 # row 13: --no-r2 is the rollback without an alias
 : >"$vlog"
 out=$(tv setup ten.example.test --no-r2 2>&1); rc=$?
@@ -3784,16 +4071,16 @@ check "row 14: rm of a folded gated link on the tenant deletes its app" "0 1 0 0
 rm -rf "$TVM"; mkdir -p "$TVM"
 TVM_ENV=(SHARE_R2_DRY_ROLE=deny SHARE_R2_DRY_BUCKETDOM=deny)
 out=$(tvm setup ten.example.test --backend r2 --bucket ok-bucket 2>&1); rc=$?
-check "row 14 (member): the join keeps the alias the 301 confirms" "0 aliases=f.example.test 0" "$rc $(grep '^aliases=' "$TVM/.config/share/profiles/ten/config") $(grep -c 'not kept' <<<"$out")"
-mkdir -p "$TVM/share/profiles/ten/.access-dry"; cp "$vroot/.access-dry/$fu2.json" "$TVM/share/profiles/ten/.access-dry/"
-TVM_ENV=(SHARE_ACCESS_DRY=1 SHARE_ACCESS_POLL=0 SHARE_R2_TOKEN=drytoken); : >"$TVM/share/profiles/ten/r2-calls.log"
+check "row 14 (member): the join keeps the alias the 301 confirms" "0 aliases=f.example.test 0" "$rc $(grep '^aliases=' "$TVM/.config/handout/profiles/ten/config") $(grep -c 'not kept' <<<"$out")"
+mkdir -p "$TVM/handout/profiles/ten/.access-dry"; cp "$vroot/.access-dry/$fu2.json" "$TVM/handout/profiles/ten/.access-dry/"
+TVM_ENV=(SHARE_ACCESS_DRY=1 SHARE_ACCESS_POLL=0 SHARE_R2_TOKEN=drytoken); : >"$TVM/handout/profiles/ten/r2-calls.log"
 out=$(tvm rm 0c0002 2>&1); rc=$?
-check "row 14 (member): rm of a folded gated link deletes its app" "0 1 0" "$rc $(grep -c "^DELETE app $fu2\$" "$TVM/share/profiles/ten/r2-calls.log") $([[ -f $TVM/share/profiles/ten/.access-dry/$fu2.json ]] && echo 1 || echo 0)"
+check "row 14 (member): rm of a folded gated link deletes its app" "0 1 0" "$rc $(grep -c "^DELETE app $fu2\$" "$TVM/handout/profiles/ten/r2-calls.log") $([[ -f $TVM/handout/profiles/ten/.access-dry/$fu2.json ]] && echo 1 || echo 0)"
 TVM_ENV=()
 printf '{"v":1,"host":"ten.example.test","aliases":["g.example.test"]}\n' >"$DRYV/share.json"; rm -rf "$TVM"; mkdir -p "$TVM"
 TVM_ENV=(SHARE_R2_DRY_ROLE=deny SHARE_R2_DRY_BUCKETDOM=deny)
 out=$(tvm setup ten.example.test --backend r2 --bucket ok-bucket 2>&1); rc=$?
-check "row 14 (member): a marker alias that does not 301 here is not kept" "0 0 1" "$rc $(grep -c '^aliases=' "$TVM/.config/share/profiles/ten/config") $(grep -c 'alias g.example.test: .* not kept' <<<"$out")"
+check "row 14 (member): a marker alias that does not 301 here is not kept" "0 0 1" "$rc $(grep -c '^aliases=' "$TVM/.config/handout/profiles/ten/config") $(grep -c 'alias g.example.test: .* not kept' <<<"$out")"
 TVM_ENV=()
 # refusals, each before any write
 arefuse() { # arefuse <label> <message> <alias> <env...>
@@ -3881,12 +4168,12 @@ printf 'hostname=off6.example.test\ntunnel_id=tid-off6\ntunnel_name=share-off6-e
 printf 'backend=r2\nhostname=lst.example.test\nzone=example.test\nbucket=ok-bucket\nport=r2\nr2_endpoint=https://acct.example.r2.cloudflarestorage.com\nr2_key_id=keyid42\n' >"$LMH/.config/share/profiles/lst/config"
 printf '{"v":1,"host":"lst.example.test"}\n' >"$DRYL/share.json"
 tl() { # tl <verb...>: the origin of lst.example.test (R2 on) on its own dry bucket; TLP=off picks the R2-off profile
-  env -u SHARE_ROOT -u SHARE_CONFIG_DIR -u SHARE_PORT -u SHARE_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u SHARE_BACKEND -u SHARE_HOSTS \
+  env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND -u SHARE_HOSTS -u HANDOUT_HOSTS \
     HOME="$L6H" SHARE_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$DRYL" SHARE_R2_TOKEN="${TL_TOK-drytoken}" \
     SHARE_ACCESS_DRY=1 SHARE_ACCESS_POLL=0 CLOUDFLARE_API_TOKEN="${TL_CF-faketoken}" bash "$SH" --profile "${TLP:-lst}" "$@"
 }
 tml() { # tml <verb...>: a member of the same tenant
-  env -u SHARE_ROOT -u SHARE_CONFIG_DIR -u SHARE_PORT -u SHARE_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u SHARE_BACKEND -u SHARE_HOSTS \
+  env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND -u SHARE_HOSTS -u HANDOUT_HOSTS \
     HOME="$LMH" SHARE_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$DRYL" SHARE_R2_TOKEN=drytoken CLOUDFLARE_API_TOKEN=faketoken bash "$SH" --profile lst "$@"
 }
 lforge() { printf '%s\n' "$2" >"$DRYL/m/$1"; }
@@ -3978,10 +4265,10 @@ fi
 if section "import: one share moved in by migrate, its tar on stdin (row 18)"; then
 IMH="$WORK/import-home"; mkdir -p "$IMH" "$WORK/imp"
 imp() { # imp <args...>: handout import into the default profile of a HOME with no setup (not_setup), stdin passed through
-  env -u SHARE_ROOT -u SHARE_CONFIG_DIR -u SHARE_PORT -u SHARE_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u SHARE_BACKEND -u SHARE_HOSTS \
+  env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND -u SHARE_HOSTS -u HANDOUT_HOSTS \
     HOME="$IMH" SHARE_TUNNEL=0 bash "$SH" import "$@"
 }
-iroot="$IMH/share"
+iroot="$IMH/handout"
 b64() { printf '%s' "$1" | base64 | tr -d '\n'; }
 mktar() { # mktar <out.tar> <type:name[:link]>...: a ustar archive with exactly these members (f file "x", d dir, l symlink, h hardlink), built byte by byte so no tar tidies it
   node -e '
@@ -4042,7 +4329,7 @@ for bad in "zz0001 0 air 2026-09-01" "3c0010 1e5 air 2026-09-01" "3c0010 0 Air 2
 done
 out=$(imp 3c0011 0 air 2026-09-01 "$(b64 doc)" "$(b64 $'/a/\tdoc')" "" <"$WORK/imp/good.tar" 2>&1); rc=$?
 check "row 18: a source with a tab is refused" "1 0" "$rc $([[ -e $iroot/pub/3c0011 ]] && echo 1 || echo 0)"
-out=$(env -u SHARE_ROOT -u SHARE_CONFIG_DIR -u SHARE_PORT -u SHARE_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u SHARE_BACKEND HOME="$IMH" SHARE_TUNNEL=0 bash "$SH" refresh 3c0001 2>&1); rc=$?
+out=$(env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND HOME="$IMH" SHARE_TUNNEL=0 bash "$SH" refresh 3c0001 2>&1); rc=$?
 check "row 18: refresh of a moved row names where it came from" "1 1" "$rc $(grep -c '3c0001 was moved from air; re-add it from a source on this machine' <<<"$out")"
 # setup --token-stdin: the token arrives on stdin, never argv
 vfresh
@@ -4139,14 +4426,14 @@ for a in "\$@"; do joined="\$joined \$a"; done
 case "\$joined" in *" migrate-tunnel-id"*) [ -z "\${MIG_EMPTY_TID:-}" ] || exit 0 ;; esac
 case "\$joined" in *" migrate-probe"*) [ -z "\${MIG_PROBE_SERVING:-}" ] || { printf 'serving\t$MHOST\t0\t0\t1\t1\n'; exit 0; } ;; esac
 sh=sh; command -v fish >/dev/null 2>&1 && sh=fish
-exec env -u SHARE_ROOT -u SHARE_CONFIG_DIR -u SHARE_PORT -u SHARE_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u SHARE_BACKEND -u SHARE_HOSTS -u SHARE_TUNNEL \\
+exec env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND -u SHARE_HOSTS -u HANDOUT_HOSTS -u SHARE_TUNNEL -u HANDOUT_TUNNEL \\
   HOME="\$MIG_B_HOME" PATH="$MW/remotebin:\$PATH" CURL_LOG="\$MIG_CURL_LOG" "\$sh" -c "\$joined"
 EOF
 chmod +x "$MW/mssh"
 
 mig_a() { # mig_a <HOME> <B_HOME> <curl.log> <verb...>: share against the given A HOME, wired to migrate to B_HOME
   local ahome=$1 bhome=$2 clog=$3; shift 3
-  env -u SHARE_ROOT -u SHARE_CONFIG_DIR -u SHARE_PORT -u SHARE_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u SHARE_BACKEND -u SHARE_HOSTS -u SHARE_TUNNEL \
+  env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND -u SHARE_HOSTS -u HANDOUT_HOSTS -u SHARE_TUNNEL -u HANDOUT_TUNNEL \
     HOME="$ahome" PATH="$MW/stubsvc:$MW/remotebin:$PATH" CURL_LOG="$clog" CLOUDFLARE_API_TOKEN=migtoken \
     MIG_B_HOME="$bhome" MIG_CURL_LOG="$clog" SHARE_MIGRATE_SSH="$MW/mssh" \
     bash "$SH" "$@"
@@ -4401,7 +4688,7 @@ echo '{"success":false,"errors":[{"code":0}]}'
 EOF
 chmod +x "$MW/nocurl-oh/curl"
 : > "$MW/clogoh"
-out=$(env -u SHARE_ROOT -u SHARE_CONFIG_DIR -u SHARE_PORT -u SHARE_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u SHARE_BACKEND -u SHARE_HOSTS -u SHARE_TUNNEL \
+out=$(env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND -u SHARE_HOSTS -u HANDOUT_HOSTS -u SHARE_TUNNEL -u HANDOUT_TUNNEL \
   HOME="$OH" PATH="$MW/nocurl-oh:$PATH" CLOUDFLARE_API_TOKEN=faketoken OH_CURL_LOG="$MW/clogoh" bash "$SH" setup other.example.test --no-service 2>&1); rc=$?
 check "setup on a not_setup profile already holding a gated row is refused" "1" "$rc"
 check "the refusal names the gated row, not a Cloudflare error" "1" "$(grep -c 'already holds gated shares' <<<"$out")"
@@ -4512,9 +4799,9 @@ esac
 if [[ $fmt == *http_code* ]]; then printf '%s\n%s' "$body" "$code"; else printf '%s' "$body"; fi
 EOF
 chmod +x "$GW/sec/security" "$GW/cfbin/trash" "$GW/cfbin/cloudflared" "$GW/cfbin/curl"
-GU="$GW/tunnel"; GU_HOME="$GU/home"; GU_CF="$GU/cf"; GU_ROOT="$GU_HOME/share"; GU_CONF="$GU_HOME/.config/share/config"
+GU="$GW/tunnel"; GU_HOME="$GU/home"; GU_CF="$GU/cf"; GU_ROOT="$GU_HOME/handout"; GU_CONF="$GU_HOME/.config/handout/config"
 gwu() { # gwu <verb...>: the default profile of gu.example.test under its own HOME against the fake Cloudflare; SHARE_TUNNEL=0 (caddy only) unless GU_TUNNEL=1
-  env -u SHARE_ROOT -u SHARE_CONFIG_DIR -u SHARE_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u SHARE_BACKEND -u CLOUDFLARE_API_TOKEN \
+  env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND -u CLOUDFLARE_API_TOKEN \
     HOME="$GU_HOME" PATH="$GW/sec:$GW/cfbin:$PATH" GWCF="$GU_CF" SHARE_TUNNEL="${GU_TUNNEL:-0}" SHARE_PORT="${GU_PORT:-$((base + 320))}" \
     SHARE_HOSTS="${GU_HOSTS:-$gw_this}" ${GU_TOK+CLOUDFLARE_API_TOKEN="$GU_TOK"} bash "${GU_SH:-$SH}" "$@"
 }
@@ -4532,7 +4819,7 @@ gu_torn() { # 1 when teardown finished: no config, every tunnel deleted, no DNS 
 }
 GT="$GW/tenant"; GT_HOME="$GT/home"; GT_DRY="$GT/bucket"; GT_ROOT="$GT_HOME/share/profiles/ten"; GT_CONF="$GT_HOME/.config/share/profiles/ten/config"
 gwt() { # gwt <verb...>: the tunnel origin of ten.example.test with R2 and Access dry; the admin token from CLOUDFLARE_API_TOKEN unless GT_TOK is set
-  env -u SHARE_ROOT -u SHARE_CONFIG_DIR -u SHARE_PORT -u SHARE_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u SHARE_BACKEND -u CLOUDFLARE_API_TOKEN \
+  env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND -u CLOUDFLARE_API_TOKEN \
     HOME="$GT_HOME" PATH="$GW/cfbin:$PATH" SHARE_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$GT_DRY" SHARE_R2_TOKEN=drytoken SHARE_ACCESS_DRY=1 SHARE_ACCESS_POLL=0 \
     SHARE_R2_WAIT=2 SHARE_HOSTS="$gw_this" CLOUDFLARE_API_TOKEN="${GT_TOK-admintoken}" bash "${GT_SH:-$SH}" --profile ten "$@"
 }
@@ -4550,9 +4837,9 @@ gt_off() { # 1 when R2 is off as a clean --no-r2 leaves it: no tenant key, no ro
   [[ "$(grep -cE '^(bucket|r2_endpoint|storage_default|aliases)=' "$GT_CONF" 2>/dev/null)" == 0 && "$(jq length "$GT_DRY/.cf/routes.json" 2>/dev/null)" == 0 &&
     -z "$(gw_ops "$GT_ROOT")" ]] && echo 1 || echo 0
 }
-GP="$GW/purge"; GP_HOME="$GP/home"; GP_DRY="$GP/bucket"; GP_ROOT="$GP_HOME/share/profiles/pg"; GP_CONF="$GP_HOME/.config/share/profiles/pg/config"
+GP="$GW/purge"; GP_HOME="$GP/home"; GP_DRY="$GP/bucket"; GP_ROOT="$GP_HOME/handout/profiles/pg"; GP_CONF="$GP_HOME/.config/handout/profiles/pg/config"
 gwp() { # gwp <verb...>: the r2 profile pg.example.test on a dry bucket; the admin token from CLOUDFLARE_API_TOKEN, the publisher from SHARE_R2_TOKEN
-  env -u SHARE_ROOT -u SHARE_CONFIG_DIR -u SHARE_PORT -u SHARE_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u SHARE_BACKEND -u CLOUDFLARE_API_TOKEN \
+  env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND -u CLOUDFLARE_API_TOKEN \
     HOME="$GP_HOME" PATH="$GW/cfbin:$PATH" SHARE_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$GP_DRY" SHARE_R2_TOKEN=drytoken SHARE_ACCESS_DRY=1 SHARE_ACCESS_POLL=0 \
     SHARE_R2_WAIT=2 ${GP_TOK+CLOUDFLARE_API_TOKEN="$GP_TOK"} bash "${GP_SH:-$SH}" --profile pg "$@"
 }
@@ -4563,7 +4850,7 @@ gc_fx() { # gc_fx <config line>...: a fresh profile root and config at the one p
   rm -rf "$GC"; mkdir -p "$GC/root" "$GC/config"
   [[ $# == 0 ]] || printf '%s\n' "$@" >"$GC/config/config"
 }
-gc_run() { env -u SHARE_HOSTNAME -u SHARE_HOSTS -u SHARE_PORT -u CLOUDFLARE_API_TOKEN SHARE_ROOT="$GC/root" SHARE_CONFIG_DIR="$GC/config" ${GCE[@]+"${GCE[@]}"} bash "$@"; }
+gc_run() { env -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_HOSTS -u HANDOUT_HOSTS -u SHARE_PORT -u HANDOUT_PORT -u CLOUDFLARE_API_TOKEN SHARE_ROOT="$GC/root" SHARE_CONFIG_DIR="$GC/config" ${GCE[@]+"${GCE[@]}"} bash "$@"; }
 gc_guard() { # gc_guard <label> <code> <verb...>: GCE (env) and GCX (config lines) for both runs; HEAD's stderr and exit equal the new ones (CD-01); with SHARE_ERROR_JSON=1 the same line, then the code, last (CD-02)
   local label=$1 code=$2 o n j orc nrc jrc; shift 2
   gc_fx ${GCX[@]+"${GCX[@]}"}; o="$(gc_run "$GW_OLD" "$@" 2>&1 >/dev/null)"; orc=$?
@@ -4584,7 +4871,7 @@ GCX=("hostname=gc.example.test" "tunnel_id=tid-gc")
 GCE=(SHARE_HOSTS="$gw_this" SHARE_TUNNEL=0 SHARE_PORT="$base"); gc_guard "start whose serve never answers" server_not_started start
 GCE=(SHARE_TUNNEL=0); gc_guard "setup --quick on a named tunnel" quick_has_named_tunnel setup --quick
 # shellcheck disable=SC2016 # the $ is the literal source line the mutation matches
-sed 's/^  if \[\[ \${SHARE_ERROR_JSON:-} == 1 \]\]; then$/  if true; then/' "$SH" >"$GW/share-json-always"
+sed 's/^  if \[\[ \${HANDOUT_ERROR_JSON:-} == 1 \]\]; then$/  if true; then/' "$SH" >"$GW/share-json-always"
 GCX=("hostname=gc.example.test" "tunnel_id=tid-gc"); GCE=(SHARE_HOSTS=not-this-host SHARE_TUNNEL=0)
 gc_fx "${GCX[@]}"; o="$(gc_run "$GW_OLD" start 2>&1 >/dev/null)"; gc_fx "${GCX[@]}"; n="$(gc_run "$GW/share-json-always" start 2>&1 >/dev/null)"
 check "negative control NC-G1: a JSON line printed without SHARE_ERROR_JSON breaks CD-01 (stderr differs from HEAD's)" "1 2" "$([[ $o != "$n" ]] && echo 1 || echo 0) $(grep -c . <<<"$n")"
@@ -4625,7 +4912,7 @@ fi
 if section "state groundwork: G1b"; then
 GS="$GW/serve"; GS_PORT=$((base + 310))
 gs_fx() { rm -rf "$GS"; mkdir -p "$GS/root" "$GS/config" "$GS/bin"; printf '%s\n' "hostname=gs.example.test" "tunnel_id=tid-gs" "token_cmd=echo gstok" >"$GS/config/config"; }
-gs() { env -u SHARE_HOSTNAME SHARE_ROOT="$GS/root" SHARE_CONFIG_DIR="$GS/config" SHARE_HOSTS="$gw_this" SHARE_PORT="$GS_PORT" PATH="$GW/cfbin:$PATH" "$@"; }
+gs() { env -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME SHARE_ROOT="$GS/root" SHARE_CONFIG_DIR="$GS/config" SHARE_HOSTS="$gw_this" SHARE_PORT="$GS_PORT" PATH="$GW/cfbin:$PATH" "$@"; }
 gs_code() { jq -r .code "$GS/root/.serve-exit" 2>/dev/null || echo none; }
 gs_wait_up() { local _; for _ in $(seq 1 50); do [[ -f $GS/root/serve.pid ]] && curl -s -o /dev/null "http://127.0.0.1:$GS_PORT/" && return 0; sleep 0.1; done; return 1; }
 gs_fx; chmod 555 "$GS/root"
@@ -4642,7 +4929,7 @@ gs_cd05() { # gs_cd05 <script>: serve with an exported SHARE_EXIT_FILE and a pru
 check "CD-05 the hourly prune dies while serve runs: serve's record stays unwritten" "none" "$(gs_cd05 "$SH")"
 check "CD-05 the prune did die with its code (serve.log)" "1" "$([[ $(grep -c 'prune died' "$GS/root/serve.log") -ge 1 ]] && echo 1 || echo 0)"
 check "stop records stopped after the serve pid is gone" "stopped" "$(gs_code)"
-sed 's/(unset SHARE_EXIT_FILE; trap /(trap /' "$SH" >"$GW/share-no-unset"
+sed 's/(unset HANDOUT_EXIT_FILE SHARE_EXIT_FILE; trap /(trap /' "$SH" >"$GW/share-no-unset"
 check "negative control: the mutation removed the loop's unset" "1" "$(cmp -s "$SH" "$GW/share-no-unset" && echo 0 || echo 1)"
 check "negative control: without the loop's unset, the prune's code lands in serve's record" "cloudflared_died" "$(gs_cd05 "$GW/share-no-unset")"
 gs_fx
@@ -4659,7 +4946,7 @@ check "CD-07 then stop records stopped" "stopped" "$(gs_code)"
 fi
 if section "state groundwork: G2a"; then
 GA="$GW/journal"; GA_ROOT="$GA/root"; mkdir -p "$GA_ROOT" "$GA/config"
-ga() { env -u SHARE_HOSTNAME SHARE_ROOT="$GA_ROOT" SHARE_CONFIG_DIR="$GA/config" SHARE_TUNNEL=0 bash "${GA_SH:-$SH}" "$@"; }
+ga() { env -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME SHARE_ROOT="$GA_ROOT" SHARE_CONFIG_DIR="$GA/config" SHARE_TUNNEL=0 bash "${GA_SH:-$SH}" "$@"; }
 ga_hold() { # ga_hold <verb> <step> <of> [args...]: an op-run held at <step> in the background; prints its pid
   local v=$1 n=$2 of=$3; shift 3
   (SHARE_OP_PAUSE="$v:$n" ga state-fn op-run "$v" "$of" "$@" >/dev/null 2>&1 &)
@@ -4900,7 +5187,7 @@ check "G2c die-point loop: teardown --purge killed at each of its 7 steps conver
 # migrate, its loop under /bin/bash 3.2 (a rerun after the rows moved has an empty id list)
 gm() { # gm <A HOME> <B HOME> <curl log> <verb...>: mig_a, with bin/share run by /bin/bash
   local ahome=$1 bhome=$2 clog=$3; shift 3
-  env -u SHARE_ROOT -u SHARE_CONFIG_DIR -u SHARE_PORT -u SHARE_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u SHARE_BACKEND -u SHARE_HOSTS -u SHARE_TUNNEL \
+  env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND -u SHARE_HOSTS -u HANDOUT_HOSTS -u SHARE_TUNNEL -u HANDOUT_TUNNEL \
     HOME="$ahome" PATH="$MW/stubsvc:$MW/remotebin:$PATH" CURL_LOG="$clog" CLOUDFLARE_API_TOKEN=migtoken \
     MIG_B_HOME="$bhome" MIG_CURL_LOG="$clog" SHARE_MIGRATE_SSH="$MW/mssh" /bin/bash "$SH" "$@"
 }
@@ -4921,7 +5208,7 @@ if section "state groundwork: G3"; then
 GR="$GW/role"
 gr() { # gr <dir> <verb...>: a fixture profile under its own HOME, R2 dry, hosts= naming no machine
   local d=$1; shift
-  env -u SHARE_HOSTNAME -u CLOUDFLARE_API_TOKEN HOME="$d" SHARE_ROOT="$d/root" SHARE_CONFIG_DIR="$d/config" SHARE_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$d/dry" \
+  env -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u CLOUDFLARE_API_TOKEN HOME="$d" SHARE_ROOT="$d/root" SHARE_CONFIG_DIR="$d/config" SHARE_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$d/dry" \
     SHARE_HOSTS=nobody bash "${GR_SH:-$SH}" "$@"
 }
 gr_fx() { local d="$GR/$1"; shift; rm -rf "$d"; mkdir -p "$d/root" "$d/config" "$d/dry"; [[ $# == 0 ]] || printf '%s\n' "$@" >"$d/config/config"; echo "$d"; }
@@ -4975,9 +5262,10 @@ check "CF-01 setup <host> rerun keeps ttl=, r2_token_cmd=, r2_key_id=, x_future=
 sed 's/^        print }$/        next }/' "$SH" >"$GW/share-drop-unowned"
 gu_restore; printf 'x_future=1\n' >>"$GU_CONF"; GU_SH="$GW/share-drop-unowned" gwu setup gu.example.test --no-service >/dev/null 2>&1
 check "negative control NC-G4: a writer that drops unowned keys loses x_future=1" "0" "$(grep -c '^x_future=1$' "$GU_CONF")"
-cf02() { # cf02 <label> <fixture fn> <conf> <run fn>: HEAD's writer and this one, each on a fresh fixture, leave byte-identical configs
-  local a b
-  "$2"; RUN_SH="$GW_OLD" "$4" >/dev/null 2>&1; a="$(cat "$3" 2>/dev/null)"
+cf02() { # cf02 <label> <fixture fn> <conf> <run fn>: HEAD's writer and this one, each on a fresh fixture, leave byte-identical configs; HEAD writes the share era, so a handout-era fixture is mirrored there first
+  local a b home="${3%%/.config/*}" oc="${3/.config\/handout/.config\/share}"
+  "$2"; [[ ! -d $home/.config/handout || -e $home/.config/share ]] || cp -R "$home/.config/handout" "$home/.config/share"
+  RUN_SH="$GW_OLD" "$4" >/dev/null 2>&1; a="$(cat "$oc" 2>/dev/null)"
   "$2"; RUN_SH="$SH" "$4" >/dev/null 2>&1; b="$(cat "$3" 2>/dev/null)"
   check "CF-02 $1: the config is byte-identical to HEAD's writer" "1|$a" "$([[ -n $a ]] && echo 1 || echo 0)|$b"
 }
@@ -4996,7 +5284,7 @@ gp_fresh() { rm -rf "$GP_HOME" "$GP_DRY"; mkdir -p "$GP_HOME" "$GP_DRY"; }
 cf_r2p() { GP_SH="$RUN_SH" GP_TOK=admintoken gwp setup pg.example.test --backend r2 --bucket ok-bucket; }
 cf02 "write_config_r2 (setup --backend r2)" gp_fresh "$GP_CONF" cf_r2p
 GF="$GW/cfput"; mkdir -p "$GF/root" "$GF/config"; gf_conf="$GF/config/config"
-gf() { env -u SHARE_HOSTNAME SHARE_ROOT="$GF/root" SHARE_CONFIG_DIR="$GF/config" SHARE_STATE_FN_WRITE=1 bash "$SH" state-fn config-put "$@"; }
+gf() { env -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME SHARE_ROOT="$GF/root" SHARE_CONFIG_DIR="$GF/config" SHARE_STATE_FN_WRITE=1 bash "$SH" state-fn config-put "$@"; }
 printf 'hostname=a.example.test\nport=1\nx=1\nport=2\n' >"$gf_conf"; gf port port=9
 check "CF-03 a duplicate port=: the first rewritten in place, the second dropped" "hostname=a.example.test|port=9|x=1|" "$(tr '\n' '|' <"$gf_conf")"
 gt_fresh; printf 'members=on\n' >>"$GT_CONF"; SHARE_ACCESS_DRY=1 gwt api-token --cmd 'echo t' >/dev/null 2>&1
@@ -5007,14 +5295,14 @@ gf auth 'auth=a=b c  d'
 check "CF-06 a value holding = and spaces is written verbatim" "auth=a=b c  d" "$(grep '^auth=' "$gf_conf")"
 c0="$(cksum <"$gf_conf")"; chmod 555 "$GF/config"; out="$(gf port port=5 2>&1)"; rc=$?; chmod 755 "$GF/config"
 check "CF-07 an unwritable config dir: dies, the config untouched, no tmp left" "1|$c0|0" "$rc|$(cksum <"$gf_conf")|$(find "$GF/config" -name '.config.*' | grep -c .)"
-c0="$(cksum <"$gf_conf")"; out="$(SHARE_ERROR_JSON=1 env -u SHARE_HOSTNAME SHARE_ROOT="$GF/root" SHARE_CONFIG_DIR="$GF/config" bash "$SH" admin-token --cmd $'x\ntoken_cmd=y' 2>&1)"; rc=$?
+c0="$(cksum <"$gf_conf")"; out="$(SHARE_ERROR_JSON=1 env -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME SHARE_ROOT="$GF/root" SHARE_CONFIG_DIR="$GF/config" bash "$SH" admin-token --cmd $'x\ntoken_cmd=y' 2>&1)"; rc=$?
 check "CF-08 admin-token --cmd with a newline dies config_value_bad, the config untouched" "1|config_value_bad|$c0" "$rc|$(tail -1 <<<"$out" | jq -r .error.code)|$(cksum <"$gf_conf")"
 out="$(SHARE_ERROR_JSON=1 gf port $'port=7\r' 2>&1)"; rc=$?
 check "CF-08 a value ending in a carriage return dies config_value_bad, the config untouched" "1|config_value_bad|$c0" "$rc|$(tail -1 <<<"$out" | jq -r .error.code)|$(cksum <"$gf_conf")"
 printf 'hostname=a.example.test\nx_last=1' >"$gf_conf"; chmod 600 "$gf_conf"; gf port port=2
 check "CF-08 a last line with no newline is kept; the file mode is kept" "1 1 1" "$(grep -c '^x_last=1$' "$gf_conf") $(grep -c '^port=2$' "$gf_conf") $(find "$gf_conf" -perm 600 | grep -c .)"
-out="$(env -u SHARE_HOSTNAME SHARE_ROOT="$GF/root" SHARE_CONFIG_DIR="$GF/config" bash "$SH" state-fn config-put port port=3 2>&1)"; rc=$?
-check "state-fn config-put writes only under its test seam" "1 1" "$rc $(grep -c 'SHARE_STATE_FN_WRITE=1' <<<"$out")"
+out="$(env -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME SHARE_ROOT="$GF/root" SHARE_CONFIG_DIR="$GF/config" bash "$SH" state-fn config-put port port=3 2>&1)"; rc=$?
+check "state-fn config-put writes only under its test seam" "1 1" "$rc $(grep -c 'HANDOUT_STATE_FN_WRITE=1' <<<"$out")"
 fi
 
 if section "state groundwork: G13"; then
@@ -5121,7 +5409,7 @@ gv_fx() { # gv_fx <name> <config line>...: a fresh HOME, root and config for one
   [[ $# == 0 ]] || printf '%s\n' "$@" >"$GVD/config/config"
 }
 gv() { # gv <verb...>: the fixture profile; hosts= names this machine unless GV_HOSTS is set; GV_TUNNEL=1 runs the cloudflared stub (GW_CFD_MODE); GV_R2=1 the dry bucket
-  env -u SHARE_HOSTNAME -u CLOUDFLARE_API_TOKEN -u SHARE_R2_TOKEN HOME="$GVD/home" SHARE_ROOT="$GVD/root" SHARE_CONFIG_DIR="$GVD/config" SHARE_HOSTS="${GV_HOSTS-$gw_this}" \
+  env -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u CLOUDFLARE_API_TOKEN -u SHARE_R2_TOKEN -u HANDOUT_R2_TOKEN HOME="$GVD/home" SHARE_ROOT="$GVD/root" SHARE_CONFIG_DIR="$GVD/config" SHARE_HOSTS="${GV_HOSTS-$gw_this}" \
     SHARE_PORT="${GV_PORT_USE:-$GV_PORT}" SHARE_TUNNEL="${GV_TUNNEL:-0}" PATH="$GW/cfd:$PATH" ${GV_R2:+SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$GVD/dry" SHARE_R2_TOKEN=drytoken SHARE_ACCESS_DRY=1 SHARE_ACCESS_POLL=0} ${GV_ACCESS:+SHARE_ACCESS_DRY=1} ${GV_TOK:+CLOUDFLARE_API_TOKEN=$GV_TOK} \
     bash "${GV_SH:-$SH}" "$@"
 }
@@ -5229,11 +5517,11 @@ out="$(SHARE_ACCESS_DRY=1 GU_TOK=faketoken gwu ls 2>&1)"
 check "LS-04 ls with an exported token finds the gone app and says the link is PUBLIC" "1 0" "$(grep -c 'Access app for a1a1a1 is gone; the link is PUBLIC' <<<"$out") $(grep -c 'Access app for b2b2b2 is gone' <<<"$out")"
 st="$(gwu state 2>/dev/null)"
 check "LS-04 state then reads gate_missing for it, and live for the gated row whose app exists" "gate_missing/access_app_gone live/-" "$(lsf "$st" a1a1a1) $(lsf "$st" b2b2b2)"
-check "LS-04 the check is cached in .health under gates, with no secret" "a1a1a1 0" "$(jq -r '.gates.missing | join(" ")' "$GU_HOME/.config/share/.health") $(grep -c 'faketoken' "$GU_HOME/.config/share/.health")"
-jq '.gates.at = 1' "$GU_HOME/.config/share/.health" >"$GU_HOME/.config/share/.health.new" && mv "$GU_HOME/.config/share/.health.new" "$GU_HOME/.config/share/.health"
+check "LS-04 the check is cached in .health under gates, with no secret" "a1a1a1 0" "$(jq -r '.gates.missing | join(" ")' "$GU_HOME/.config/handout/.health") $(grep -c 'faketoken' "$GU_HOME/.config/handout/.health")"
+jq '.gates.at = 1' "$GU_HOME/.config/handout/.health" >"$GU_HOME/.config/handout/.health.new" && mv "$GU_HOME/.config/handout/.health.new" "$GU_HOME/.config/handout/.health"
 check "LS-04 a check older than a week no longer says gate_missing" "live/-" "$(lsf "$(gwu state 2>/dev/null)" a1a1a1)"
 # LS-06: the bare prune verb runs the same check, from an exported token only
-gh_file="$GU_HOME/.config/share/.health"; rm -f "$gh_file"
+gh_file="$GU_HOME/.config/handout/.health"; rm -f "$gh_file"
 out="$(SHARE_ACCESS_DRY=1 GU_TOK=faketoken gwu prune 2>&1)"
 check "LS-06 prune with an exported token finds the gone app, stores it under gates, and keeps the token out of .health" "1 a1a1a1 0" \
   "$(grep -c 'Access app for a1a1a1 is gone; the link is PUBLIC' <<<"$out") $(jq -r '.gates.missing | join(" ")' "$gh_file" 2>/dev/null) $(grep -c 'faketoken' "$gh_file" 2>/dev/null || true)"
@@ -5391,15 +5679,15 @@ gv_fx tkf "${tk_cfg[@]}"
 check "TK state-fn token and compat print their owners' values" "1 1" "$(gv state-fn token | grep -c '^- missing -$') $(gv state-fn compat | grep -c '^unknown|-|-$')"
 # TK-06: every teardown removes .health, so the profile dir goes and profiles --json never lists a ghost
 GU_TOK=cftoken; gu_fresh
-tkq="$GU_HOME/.config/share/profiles/tkq"; mkdir -p "$tkq" "$GU_HOME/share/profiles/tkq"; printf 'mode=quick\nhosts=%s\nport=%s\n' "$gw_this" $((base + 366)) >"$tkq/config"; echo '{"token":{}}' >"$tkq/.health"
+tkq="$GU_HOME/.config/handout/profiles/tkq"; mkdir -p "$tkq" "$GU_HOME/handout/profiles/tkq"; printf 'mode=quick\nhosts=%s\nport=%s\n' "$gw_this" $((base + 366)) >"$tkq/config"; echo '{"token":{}}' >"$tkq/.health"
 gwu --profile tkq teardown --yes >/dev/null 2>&1
 check "TK-06 the quick teardown of a named profile: the dir is gone, profiles --json does not list it" "0 0" "$([[ -e $tkq ]] && echo 1 || echo 0) $(gwu profiles --json 2>/dev/null | jq '[.profiles[]? | select(.name == "tkq")] | length')"
-gwu --profile tkt setup gu.example.test --no-service >/dev/null 2>&1; tkt="$GU_HOME/.config/share/profiles/tkt"; echo '{"token":{}}' >"$tkt/.health"
+gwu --profile tkt setup gu.example.test --no-service >/dev/null 2>&1; tkt="$GU_HOME/.config/handout/profiles/tkt"; echo '{"token":{}}' >"$tkt/.health"
 check "TK-06 fixture: the named tunnel profile is set up, its cache present" "1 1" "$([[ -f $tkt/config ]] && echo 1 || echo 0) $([[ -f $tkt/.health ]] && echo 1 || echo 0)"
 gwu --profile tkt teardown --yes >/dev/null 2>&1
 check "TK-06 the tunnel teardown of a named profile: the dir is gone, profiles --json does not list it" "0 0" "$([[ -e $tkt ]] && echo 1 || echo 0) $(gwu profiles --json 2>/dev/null | jq '[.profiles[]? | select(.name == "tkt")] | length')"
 rm -rf "$GP_HOME" "$GP_DRY"; mkdir -p "$GP_HOME" "$GP_DRY"; GP_TOK=admintoken gwp setup pg.example.test --backend r2 --bucket ok-bucket >/dev/null 2>&1
-tkp="$GP_HOME/.config/share/profiles/pg"; echo '{"token":{}}' >"$tkp/.health"
+tkp="$GP_HOME/.config/handout/profiles/pg"; echo '{"token":{}}' >"$tkp/.health"
 check "TK-06 fixture: the r2 profile is set up, its cache present" "1 1" "$([[ -f $tkp/config ]] && echo 1 || echo 0) $([[ -f $tkp/.health ]] && echo 1 || echo 0)"
 gwp teardown --yes >/dev/null 2>&1
 check "TK-06 the r2 teardown of a named profile: the dir is gone" "0" "$([[ -e $tkp ]] && echo 1 || echo 0)"
@@ -5411,7 +5699,7 @@ tk7_run() { # tk7_run <label> <fail glob> <code>: a fresh r2 profile, one failin
   local rc vv
   rm -rf "$GP_HOME" "$GP_DRY"; mkdir -p "$GP_HOME" "$GP_DRY"; GP_TOK=admintoken gwp setup pg.example.test --backend r2 --bucket ok-bucket >/dev/null 2>&1
   SHARE_R2_DRY_FAIL="$2" SHARE_R2_DRY_FAIL_CODE="$3" gwp add "$GW/f.txt" >/dev/null 2>&1; rc=$?
-  vv="$(jq -r '.token.verify // empty' "$GP_HOME/.config/share/profiles/pg/.health" 2>/dev/null || true)"
+  vv="$(jq -r '.token.verify // empty' "$GP_HOME/.config/handout/profiles/pg/.health" 2>/dev/null || true)"
   echo "$rc ${vv:-none} $(gwp state 2>/dev/null | jq -r '.token.status // "none"')"
 }
 check "TK-07 the upload answers 401: the add fails, .health token.verify invalid, state token.status invalid" "1 invalid invalid" "$(tk7_run upload 'PUT o/*' 401)"
@@ -5420,9 +5708,9 @@ check "TK-07 the record PUT m/<id> answers 401: the same" "1 invalid invalid" "$
 check "TK-07 the record PUT answers 500: the add fails and .health gains no token verdict" "1 none unchecked" "$(tk7_run record 'PUT m/*' 500)"
 gt_fresh; gwt setup ten.example.test --r2 --bucket ok-bucket >/dev/null 2>&1; SHARE_R2_DRY_FAIL='PUT m/*' SHARE_R2_DRY_FAIL_CODE=401 gwt add "$GW/f.txt" >/dev/null 2>&1; rc=$?
 check "TK-07 a local add on an origin with R2 on whose pointer PUT answers 401: the add fails, token.verify invalid" "1 invalid invalid" "$rc $(jq -r '.token.verify // empty' "$GT_HOME/.config/share/profiles/ten/.health" 2>/dev/null) $(gwt state 2>/dev/null | jq -r '.token.status // "none"')"
-tk7_keep() { jq -r '.token.expires_on // empty' "$GP_HOME/.config/share/profiles/pg/.health" 2>/dev/null; }
+tk7_keep() { jq -r '.token.expires_on // empty' "$GP_HOME/.config/handout/profiles/pg/.health" 2>/dev/null; }
 rm -rf "$GP_HOME" "$GP_DRY"; mkdir -p "$GP_HOME" "$GP_DRY"; GP_TOK=admintoken gwp setup pg.example.test --backend r2 --bucket ok-bucket >/dev/null 2>&1
-exp="$(tk_iso 40)"; jq -nc --arg e "$exp" --argjson t "$(date +%s)" '{token: {source: "env", verified_at: $t, verify: "ok", expires_on: $e}}' >"$GP_HOME/.config/share/profiles/pg/.health"
+exp="$(tk_iso 40)"; jq -nc --arg e "$exp" --argjson t "$(date +%s)" '{token: {source: "env", verified_at: $t, verify: "ok", expires_on: $e}}' >"$GP_HOME/.config/handout/profiles/pg/.health"
 SHARE_R2_DRY_FAIL='PUT o/*' SHARE_R2_DRY_FAIL_CODE=401 gwp add "$GW/f.txt" >/dev/null 2>&1
 check "TK-07 the verdict keeps the expires_on the cache already held" "$exp" "$(tk7_keep)"
 fi

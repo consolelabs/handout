@@ -11,7 +11,9 @@ set -euo pipefail
 
 repo="$(cd "$(dirname "$0")" && pwd)"
 bindir="${PREFIX:-$HOME/.local/bin}"
-raw="${SHARE_RAW_URL:-https://raw.githubusercontent.com/consolelabs/handout/main/bin/handout}"
+# HANDOUT_RAW_URL wins (set-but-empty means the default); SHARE_RAW_URL is the old name
+if [[ -z ${HANDOUT_RAW_URL+x} ]]; then HANDOUT_RAW_URL="${SHARE_RAW_URL:-}"; fi
+raw="${HANDOUT_RAW_URL:-https://raw.githubusercontent.com/consolelabs/handout/main/bin/handout}"
 required="caddy cloudflared jq curl"
 extras="pandoc gh"
 

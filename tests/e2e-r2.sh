@@ -84,7 +84,7 @@ s3() { # s3 METHOD <path after the bucket>: the admin token's own S3 pair, as sh
 }
 leftovers() { # the by-name fallback: whatever the purge left, deleted by exact name; each thing it could not delete is printed
   local ids id c k
-  if [[ -f $A/.config/share/config ]]; then SHARE_R2_TOKEN="$admin" as_a r2-delete-prefix "" >/dev/null 2>&1
+  if [[ -f $A/.config/handout/config ]]; then SHARE_R2_TOKEN="$admin" as_a r2-delete-prefix "" >/dev/null 2>&1
   else   # a setup that died before its config: the keys straight from the listing (url-encoded, so any name is one path)
     S3_OUT="$WORK/keys.xml" s3 GET "?list-type=2&encoding-type=url" >/dev/null
     grep -o '<Key>[^<]*</Key>' "$WORK/keys.xml" 2>/dev/null | sed 's:</*Key>::g' | while IFS= read -r k; do s3 DELETE "/$k" >/dev/null; done
@@ -108,7 +108,7 @@ leftovers() { # the by-name fallback: whatever the purge left, deleted by exact 
   return 0
 }
 cleanup() {
-  [[ -f $A/.config/share/config ]] && admin_as "$A" teardown --yes --purge >/dev/null 2>&1
+  [[ -f $A/.config/handout/config ]] && admin_as "$A" teardown --yes --purge >/dev/null 2>&1
   leftovers
   rm -rf "$WORK"
 }
@@ -135,7 +135,7 @@ check "workers.dev and previews off" "false,false" "$(api "/accounts/$acct/worke
 sub="$(api "/accounts/$acct/workers/subdomain" | jq -r '.result.subdomain // empty')"
 check "the workers.dev URL does not answer 200" 1 "$(c=$(code "https://$worker.$sub.workers.dev/healthz"); [[ $c != 200 ]] && echo 1 || echo "0 ($c)")"
 check "the bucket has no r2.dev URL" false "$(api "/accounts/$acct/r2/buckets/$bucket/domains/managed" | jq -r '.result.enabled')"
-check "config: backend r2, port sentinel" "r2 r2" "$(awk -F= '$1 == "backend" {b = $2} $1 == "port" {p = $2} END {print b " " p}' "$A/.config/share/config" 2>/dev/null)"
+check "config: backend r2, port sentinel" "r2 r2" "$(awk -F= '$1 == "backend" {b = $2} $1 == "port" {p = $2} END {print b " " p}' "$A/.config/handout/config" 2>/dev/null)"
 [[ $fails == 0 ]] || { echo "L1 failed: stopping here; the EXIT trap removes what setup created"; exit 1; }
 
 echo "=== L2 rerun setup (no redeploy) ==="
@@ -191,7 +191,7 @@ check "api-token stores B's bucket token" "0 1" "$rc $(grep -c 'not an admin tok
 out="$(as_a api-token --cmd 'printf %s "$SHARE_E2E_TOK_A"' 2>&1)"; rc=$?
 indent <<<"$out"
 check "api-token stores A's publisher token" 0 "$rc"
-check "no token value in either config" 0 "$(cat "$A/.config/share/config" "$B/.config/share/config" | grep -c -F -f <(printf '%s\n' "$SHARE_E2E_TOK_A" "$SHARE_E2E_TOK_B" "$admin"))"   # patterns through a pipe, never argv
+check "no token value in either config" 0 "$(cat "$A/.config/handout/config" "$B/.config/handout/config" | grep -c -F -f <(printf '%s\n' "$SHARE_E2E_TOK_A" "$SHARE_E2E_TOK_B" "$admin"))"   # patterns through a pipe, never argv
 check "B's ls is empty" "no shares" "$(as_b ls 2>&1)"
 
 echo "=== L4 A publishes a folder ==="
@@ -250,7 +250,7 @@ if [[ -n $rule ]]; then
   mkdir -p "$WORK/gated" && echo "gated r2" >"$WORK/gated/index.html"
   rm -f "$WORK/gate.seen" "$WORK/gate.done"
   ( gid=""
-    while [[ -z $gid && ! -f $WORK/gate.done ]]; do gid="$(cut -f1 "$A/share/access-pending" 2>/dev/null | head -1)"; sleep 0.2; done
+    while [[ -z $gid && ! -f $WORK/gate.done ]]; do gid="$(cut -f1 "$A/handout/access-pending" 2>/dev/null | head -1)"; sleep 0.2; done
     while [[ ! -f $WORK/gate.done ]]; do
       c="$(code "https://$host/$gid/gated/")"; [[ $c == 200 ]] && echo "$c" >>"$WORK/gate.seen"
       echo "$c" >>"$WORK/gate.polls"; sleep 1
@@ -281,7 +281,7 @@ if [[ -n $rule ]]; then
   check "gated rm exits 0" 0 "${PIPESTATUS[0]}"
   check "GET access/apps/<app> is 404" 404 "$(api "/accounts/$acct/access/apps/$gapp" -o /dev/null -w '%{http_code}')"
   check "the gated link never answers 200 after rm" 1 "$(c=$(code "https://$host/$gid/gated/"); [[ $c != 200 ]] && echo 1 || echo "0 ($c)")"
-  check "access-pending is empty" 0 "$(awk 'NF' "$A/share/access-pending" 2>/dev/null | wc -l | tr -d ' ')"
+  check "access-pending is empty" 0 "$(awk 'NF' "$A/handout/access-pending" 2>/dev/null | wc -l | tr -d ' ')"
 else
   echo "=== L9 gated link: SKIP (no SHARE_E2E_ACCESS_RULE or SHARE_E2E_ACCESS_EMAIL, or no gated token) ==="
 fi
@@ -301,7 +301,7 @@ echo "=== L10 B's local teardown ==="
 keys_before="$(as_a r2-list "" | sort | shasum)"
 as_b teardown --yes 2>&1 | indent
 check "B's teardown exits 0" 0 "${PIPESTATUS[0]}"
-check "B's config is gone" 1 "$([[ ! -f $B/.config/share/config ]] && echo 1 || echo 0)"
+check "B's config is gone" 1 "$([[ ! -f $B/.config/handout/config ]] && echo 1 || echo 0)"
 check "the bucket listing is unchanged" "$keys_before" "$(as_a r2-list "" | sort | shasum)"
 check "A's link still answers" "keep me" "$(fetch "$keep")"
 check "B's link still answers" "from b" "$(fetch "$blink")"
@@ -309,7 +309,7 @@ check "B's link still answers" "from b" "$(fetch "$blink")"
 echo "=== L11 admin teardown --purge ==="
 admin_as "$A" teardown --yes --purge 2>&1 | indent
 check "purge exits 0" 0 "${PIPESTATUS[0]}"
-check "A's config is gone" 1 "$([[ ! -f $A/.config/share/config ]] && echo 1 || echo 0)"
+check "A's config is gone" 1 "$([[ ! -f $A/.config/handout/config ]] && echo 1 || echo 0)"
 check "the links are down" 1 "$(c1=$(code "$keep"); c2=$(code "$blink"); [[ $c1 != 200 && $c2 != 200 ]] && echo 1 || echo "0 ($c1 $c2)")"
 
 echo "=== cleanup, asserted through the API ==="
