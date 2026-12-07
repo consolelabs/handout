@@ -1903,8 +1903,8 @@ mn_preflight() { # mn_preflight <dry>: every refusal of spec section 3 before th
     cdir="$(mn_pcd "$p" "$mn_ocb")"; rdir="$(mn_pcd "$p" "$mn_orb")"
     [[ $(mn_cfg "$cdir" mode || true) == quick ]] || continue
     mn_live "$rdir" || continue
-    local qstop="handout stop"; [[ $p == default ]] || qstop="handout --profile $p stop"
-    die_code names_quick_live "$p is a quick profile and serving; a restart renames its URL and kills its links" "$qstop, then rerun"
+    local qpre="handout"; [[ $p == default ]] || qpre="handout --profile $p"
+    die_code names_quick_live "$p is a quick profile and serving; a restart renames its URL and kills its links" "$qpre stop, then rerun"
   done
   for f in "$mn_orb"/ops/*.json "$mn_orb"/profiles/*/ops/*.json "$mn_nrb"/ops/*.json "$mn_nrb"/profiles/*/ops/*.json; do
     [[ -e $f ]] || continue
@@ -2222,7 +2222,7 @@ mn_undo() { # the rollback, in reverse order and idempotent; it may run after an
 mn_rollback() { # mn_rollback <yes>: handout migrate --names --rollback
   local yes=$1
   if [[ -f $mn_cleaned ]]; then
-    die_code names_no_rollback "the migration is cleaned up: the compat links and old Keychain items it would restore are gone" "the old names cannot come back; set up again with handout setup"
+    die_code names_no_rollback "the migration is cleaned up: the compat links and old Keychain items it would restore are gone" "the old names cannot come back; set up again with $me setup"
   fi
   [[ -f $mn_plan || -f $mn_done ]] || { echo "nothing to roll back to"; return 0; }
   if [[ $yes != 1 ]]; then
