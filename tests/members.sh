@@ -1689,10 +1689,11 @@ mx_load t2; mxm_fresh
 SHARE_TEST_MEMBER_IDS=m-an-aaaaaaa1 SHARE_TEST_CODE=$MXC1 mxa member add an --port "$MP" >/dev/null 2>&1; mx_save edj
 sed "s/v:-8787}/v:-$MP}/" "$SH" >"$MX/share-dflt"   # the default profile's port becomes the invite's: a real server on this machine may hold 8787
 check "the fixture moved the default profile's port" "1" "$(cmp -s "$SH" "$MX/share-dflt" && echo 0 || echo 1)"
+mxm_env=(SHARE_ROOT="$MX/tr")   # a short root: a named profile's own path is too long for the admin socket under a macOS temp dir
 out=$(MXM_SH="$MX/share-dflt"; mxm --profile team join mx.example.test "$MXC1" 2>&1); rc=$?
 check "join into a named profile works when the default profile is not set up and the invite names its port" "0 active $MP" \
   "$rc $(jq -r .status "$MX_DRY/u/m-an-aaaaaaa1.json") $(sed -n 's/^port=//p' "$MXM_HOME/.config/share/profiles/team/config" 2>/dev/null)"
-mxm --profile team stop >/dev/null 2>&1
+mxm --profile team stop >/dev/null 2>&1; mxm_env=()
 mx_load edj; mxm_fresh; mkdir -p "$MXM_HOME/.config/share"; printf 'hostname=other.example.test\ntunnel_id=tid-o\n' >"$MXM_CONF"
 out=$(MXM_SH="$MX/share-dflt"; mxm_env=(SHARE_ERROR_JSON=1); mxm --profile team join mx.example.test "$MXC1" 2>&1); rc=$?
 check "a default profile that is set up, with no port line, still claims its port" "1 port_busy" "$rc $(mx_jcode "$out")"
