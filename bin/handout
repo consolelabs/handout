@@ -59,7 +59,7 @@ profile_migrated|this profile moved to another machine (handout migrate); nothin
 op_running|another run of the same multi-step verb is still alive|wait for it, then {me} state
 quick_has_named_tunnel|setup --quick on a profile that already has a named tunnel|{me} teardown, then {me} setup --quick
 tenant_rollback|setup --r2 died after its config write; the message names the rollback|rerun the same setup, or the rollback it names
-op_interrupted|a dead setup --r2 sits at its config or marker step; a cloud link waits for its rerun|the rerun line of the dead setup (the message names it)
+op_interrupted|a dead setup --r2 sits at its config, marker or route step; a cloud link waits for its rerun|the rerun line of the dead setup (the message names it)
 config_value_bad|a config value holds a line break, or is not a value the key takes; nothing was written|fix the value, then rerun
 cloud_token_missing|the menu reads cloud links only with a stored publisher token|{me} api-token
 admin_token_missing|an admin path found neither CLOUDFLARE_API_TOKEN nor admin_token_cmd|{me} admin-token --cmd '"'"'<command>'"'"'
@@ -186,11 +186,11 @@ config_put() { # config_put "<owned keys>" key=value...: owned keys rewritten at
 
 # The one kind a profile is (first match wins), and an origin's tier. Reads the config and file existence only:
 # never a secret, never token_cmd, never the network, so state can call it on every poll.
-role="" tier="" migrated_to="" tier_drift=0
+role="" tier="" migrated_to="" tier_drift=0 cloud_member=0   # cloud_member: a member with no tunnel (member_mode=cloud); nothing runs here
 profile_role() {
-  local c_role="" c_mid="" c_mig="" c_tid="" c_bucket="" c_members="" c_tcmd="" stored=0
+  local c_role="" c_mid="" c_mig="" c_tid="" c_bucket="" c_members="" c_tcmd="" c_mmode="" stored=0
   if [[ -f $config ]]; then
-    IFS=$'\037' read -r c_role c_mid c_mig c_tid c_bucket c_members c_tcmd < <(awk -v keys="role member_id migrated tunnel_id bucket members token_cmd" '
+    IFS=$'\037' read -r c_role c_mid c_mig c_tid c_bucket c_members c_tcmd c_mmode < <(awk -v keys="role member_id migrated tunnel_id bucket members token_cmd member_mode" '
       BEGIN { n = split(keys, K, " ") }
       { for (i = 1; i <= n; i++) if (!(K[i] in v) && index($0, K[i] "=") == 1) v[K[i]] = substr($0, length(K[i]) + 2) }
       END { for (i = 1; i <= n; i++) printf "%s%s", v[K[i]], (i < n ? "\037" : "\n") }' "$config") || true
@@ -209,6 +209,7 @@ profile_role() {
   elif [[ -n $c_tid && -n $c_bucket ]]; then role=tenant_origin
   elif [[ -n $c_tid ]]; then role=origin
   fi
+  cloud_member=0; [[ $role != member || $c_mmode != cloud ]] || cloud_member=1
   tier_drift=0
   case $role in origin|tenant_origin)
     tier=t0; [[ -z $c_bucket ]] || tier=t1; [[ -z $c_bucket || $c_members != on ]] || tier=t2
@@ -858,6 +859,10 @@ cmd_add() {
   if [[ $role == member ]]; then   # a member machine (R7): snapshots on this machine (v:3) or --cloud; every refusal before any write
     [[ -z $access ]] || die "gated links are added by the admin of $host_name; nothing was published"
     [[ -z $host_fqdn ]] || die "--host needs DNS and an ingress rule, which members do not hold; nothing was published"
+    if [[ $cloud_member == 1 ]]; then   # no tunnel and no binding: a link kept on this machine would answer 404
+      [[ $storage != local && "$(parse_target "$target" || true)" != live* ]] || die "a cloud member publishes files and folders to the cloud only; nothing was published"
+      storage=cloud
+    fi
     [[ -n $storage ]] || storage=local   # storage_default is the origin's knob, never a member's
     member_add_check
   fi
@@ -1702,8 +1707,10 @@ caddy_reload() { # apply Caddyfile changes over the admin socket; a failure warn
 }
 
 serve_child_alive() { kill -0 "$1" 2>/dev/null && [[ $(ps -o stat= -p "$1" 2>/dev/null) != Z* ]]; }   # kill -0 alone answers yes for an unreaped child
-serve_ready() { # serve_ready: the links answer: /ready with the tunnel, the quick URL in quick mode, caddy alone without a tunnel
+serve_up() { serve_child_alive "$caddy_pid" && { [[ -z $tunnel_pid ]] || serve_child_alive "$tunnel_pid"; }; }   # every child serve needs
+serve_ready() { # serve_ready: the links answer: Caddy's port with /ready of the tunnel, or with the quick URL in quick mode; nothing is asked without a tunnel
   [[ $tunnel == 1 ]] || return 0
+  listening "$port" || return 1   # a connect, not a GET: state polls this, and each GET would be a line in access.log
   if [[ $mode == quick ]]; then [[ -s $root/quick.url ]]; return; fi
   curl -sf -m 1 -o /dev/null "http://127.0.0.1:$metrics_port/ready" 2>/dev/null
 }
@@ -1721,7 +1728,7 @@ serve_phase="" serve_reason="" serve_state_val="" serve_ready_val=""
 serve_state() { # serve_state [healthz seconds]
   local now m code
   serve_ready_val=false serve_reason=""
-  if [[ $backend == r2 ]]; then   # nothing runs here: the Worker serves while the account does
+  if [[ $backend == r2 || $cloud_member == 1 ]]; then   # nothing runs here: the Worker serves while the account does
     if [[ -z $host_name ]]; then serve_phase=not_setup serve_state_val=not_setup
     else
       serve_state_val=serving
@@ -1766,7 +1773,7 @@ cmd_serve() {
   local token=""
   # pids stay global: the EXIT trap must still see them when cmd_serve returns
   # normally (e.g. cloudflared dies, wait returns) and locals unbind first.
-  caddy_pid="" loop_pid="" tunnel_pid=""
+  caddy_pid="" loop_pid="" tunnel_pid="" nap_pid=""
   if [[ $tunnel == 1 && $mode != quick ]]; then
     need_host
     token="$(token_read || true)"
@@ -1793,7 +1800,7 @@ cmd_serve() {
   # pkill first: the loop's current sleep is a grandchild kill(1) can't reach.
   # every step is non-fatal: the trap runs under set -e, and a pkill that finds no child (the loop between two
   # prunes) would otherwise end it before caddy is killed and the pidfile removed
-  trap 'release_locks; [[ -z ${loop_pid:-} ]] || pkill -P "$loop_pid" 2>/dev/null || true; kill ${caddy_pid:-} ${loop_pid:-} ${tunnel_pid:-} 2>/dev/null || true; wait 2>/dev/null; rm -f "$pidfile" "$root/quick.url"' EXIT
+  trap 'release_locks; [[ -z ${loop_pid:-} ]] || pkill -P "$loop_pid" 2>/dev/null || true; kill ${caddy_pid:-} ${loop_pid:-} ${tunnel_pid:-} ${nap_pid:-} 2>/dev/null || true; wait 2>/dev/null; rm -f "$pidfile" "$root/quick.url"' EXIT
   trap 'exit 0' INT TERM
   if [[ $tunnel == 1 && $mode == quick ]]; then
     # quick tunnel: no token, no DNS; cloudflared prints a random trycloudflare URL.
@@ -1826,14 +1833,17 @@ cmd_serve() {
   echo "serving $pub on $display (pid $$)"
   if [[ -f $root/.serve-exit ]]; then   # a stale record goes only once this serve really answers, never at start (DEC-26)
     local polls=0
-    while serve_child_alive "${tunnel_pid:-$caddy_pid}"; do
+    while serve_up; do
       if serve_ready; then rm -f "$root/.serve-exit"; break; fi
       polls=$((polls + 1)); if [[ $polls -lt 20 ]]; then sleep 0.5; else sleep 5; fi   # a tunnel still down after 10 s is polled less often
     done
   fi
-  wait "${tunnel_pid:-$caddy_pid}" || wrc=$?
+  while serve_up; do sleep 2 >/dev/null 2>&1 & nap_pid=$!; wait "$nap_pid" || true; done   # bash 3.2 has no wait -n; a sleep waited on as a job lets stop's TERM in at once
+  nap_pid=""
   # a child's death is not a die: record which one went (stop's TERM exits through the trap and never reaches here)
-  if serve_child_alive "$caddy_pid"; then serve_exit_write cloudflared_died; else serve_exit_write caddy_failed; fi
+  if serve_child_alive "$caddy_pid"; then wait "$tunnel_pid" || wrc=$?; serve_exit_write cloudflared_died
+  else wait "$caddy_pid" || wrc=$?; serve_exit_write caddy_failed; fi
+  [[ $wrc != 0 ]] || wrc=1   # a child that ends by itself with 0 still took the links down, and the service restarts only a failed serve
   return "$wrc"
 }
 
@@ -2041,8 +2051,10 @@ cmd_status() {
   [[ $backend != r2 ]] || { cmd_status_r2; return; }
   cmd_prune quiet
   serve_state
-  case $serve_phase in
-    serving|starting|tunnel_down)
+  case $cloud_member$serve_phase in
+    1serving) echo "serving from Cloudflare on $host_name: links are live; nothing runs on this machine" ;;
+    1*) echo "not serving: the Worker at $host_name does not answer; nothing on this machine fixes it" ;;
+    0serving|0starting|0tunnel_down)
       local where="$host_name"; [[ $mode != quick ]] || where="$(serving_host)"
       case $serve_phase in
         serving)
@@ -2051,11 +2063,11 @@ cmd_status() {
         starting) echo "starting (pid $(cat "$pidfile")): the tunnel is connecting; links answer in a few seconds" ;;
         *) echo "serving (pid $(cat "$pidfile")) but the tunnel does not answer: links are down; see $root/cloudflared.log, then: $me stop; $me start" ;;
       esac ;;
-    not_setup)
+    0not_setup)
       if [[ $role == migrated ]]; then echo "not serving: this profile moved${migrated_to:+ to $migrated_to}; nothing serves here"
       else echo "not set up: $me setup <hostname>, or $me setup --quick"; fi ;;
-    elsewhere) echo "not serving here: this machine is not in hosts=$hosts; links work while a machine in hosts= serves" ;;
-    failed) echo "not serving: the last run ended with $serve_reason; see $root/serve.log, then: $me start" ;;
+    0elsewhere) echo "not serving here: this machine is not in hosts=$hosts; links work while a machine in hosts= serves" ;;
+    0failed) echo "not serving: the last run ended with $serve_reason; see $root/serve.log, then: $me start" ;;
     *) echo "not serving: $me start" ;;
   esac
   [[ $role != member ]] || member_status_check   # one read of the own record, before role_line prints what .health holds
@@ -2092,7 +2104,7 @@ cmd_state() { # read-only JSON snapshot for the menu bar app: never prunes, writ
   serve_state; state_val=$serve_state_val ready_val=$serve_ready_val
   if [[ $mode_val == named ]]; then host_val="$host_name"
   elif [[ $state_val == serving ]]; then host_val="$(cat "$root/quick.url" 2>/dev/null || true)"; fi
-  host_ok && serves_val="true"
+  [[ $cloud_member == 1 ]] || ! host_ok || serves_val="true"
   svc_installed && service_val="true"
   # skipped_n is computed here, not inside the pipeline below: a `{ } | jq` pipeline
   # forks the left side, so an assignment made there never reaches this shell's copy
@@ -2104,14 +2116,14 @@ cmd_state() { # read-only JSON snapshot for the menu bar app: never prunes, writ
     --arg state "$state_val" --argjson ready "$ready_val" --arg mode "$mode_val" \
     --arg host "$host_val" --arg hosts "$hosts" --argjson serves_here "$serves_val" \
     --argjson service "$service_val" --argjson skipped "$skipped_n" --argjson access_pending "$(pending_count deferred orphan)" --argjson access_inflight "$(pending_count intent bound)" --argjson access_bad "$(pending_count bad)" \
-    --argjson r2 "$([[ $r2on == 1 ]] && echo true || echo false)" --arg sdef "$([[ $r2on == 1 ]] && { cfg storage_default || true; })" \
+    --argjson r2 "$([[ $r2on == 1 ]] && echo true || echo false)" --arg sdef "$(if [[ $cloud_member == 1 ]]; then echo cloud; elif [[ $r2on == 1 ]]; then cfg storage_default || true; fi)" --argjson cm "$cloud_member" \
     --arg cerr "$list_cloud_error" --arg ccode "${list_cloud_error_code:-}" --argjson cmore "$list_cloud_more" \
     --argjson codes_v "$codes_v" --arg role "$role" --arg tier "$tier" --arg sphase "$serve_phase" --arg sreason "$serve_reason" --argjson token "$(token_json)" --argjson compat "$(compat_json)" --argjson tdrift "$([[ $tier_drift == 1 ]] && echo true || echo false)" --argjson member "$(member_json)" --argjson ops "$(ops_json)" "$state_jq_row"'
     {schema: 1, state: $state, ready: $ready, mode: $mode,
      host: (if $host == "" then null else $host end), hosts: $hosts,
      serves_here: $serves_here, service: $service, access_pending: $access_pending, access_inflight: $access_inflight, access_bad: $access_bad,
      shares: [inputs | select(length > 0) | row]}
-    + (if $skipped > 0 then {skipped: $skipped} else {} end)
+    + (if $skipped > 0 then {skipped: $skipped} else {} end) + (if $cm == 1 then {backend: "r2"} else {} end)
     + {r2: $r2} + (if $r2 then {storage_default: (if $sdef == "" then "local" else $sdef end)} else {} end)
     + (if $cerr == "" then {} else {cloud_error: $cerr} end) + (if $ccode == "" then {} else {cloud_error_code: $ccode} end)
     + (if $cmore > 0 then {cloud_more: $cmore} else {} end) + {codes_v: $codes_v, role: $role}
@@ -2202,19 +2214,19 @@ cf_zone() { # API mode: prints "<zone_id> <account_id> <zone_name>" for the zone
 }
 
 listening() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
-other_cfg() { # other_cfg <key>: that key from every OTHER profile's config; the default claims port 8787 even with no config
+other_cfg() { # other_cfg <key> [set]: that key from every OTHER profile's config; the default claims port 8787 even with no config, except under "set"
   local c v dflt="${XDG_CONFIG_HOME:-$HOME/.config}/share/config"
   for c in "$dflt" "$profiles_dir"/*/config; do
     [[ $c != "$config" ]] || continue
     v=""; [[ -f $c ]] && v="$(awk -v k="$1" 'index($0, k "=") == 1 {print substr($0, length(k) + 2); exit}' "$c")"
-    [[ $1 == port && $c == "$dflt" ]] && v="${v:-8787}"
+    [[ $1 == port && $c == "$dflt" && ( -f $c || ${2:-} != set ) ]] && v="${v:-8787}"
     [[ -n $v ]] && echo "$v"
   done
   return 0
 }
-port_claimed() { # port_claimed <p>: p is another profile's port or metrics port
+port_claimed() { # port_claimed <p> [set]: p is another profile's port or metrics port; set: only a profile that has a config claims one
   local q
-  for q in $(other_cfg port); do
+  for q in $(other_cfg port "${2:-}"); do
     [[ $q =~ ^[1-9][0-9]*$ ]] || continue   # another profile's corrupt port= is its own problem, never this command's
     [[ $1 == "$q" || $1 == "$((q + 1))" ]] && return 0
   done
@@ -3201,14 +3213,14 @@ ops_dead() { # ops_dead <verb>: 0 when a dead journal of that verb is on disk
   done
   return 1
 }
-op_interrupted_guard() { # a cloud publish dies op_interrupted while a dead setup-r2 journal sits at step 11 (config) or 12 (marker); next is that journal's rerun line
+op_interrupted_guard() { # a cloud publish dies op_interrupted while a dead setup-r2 journal sits at step 11 (config), 12 (marker) or 13 (route); next is that journal's rerun line
   local f
   for f in "$root/ops/setup-r2".*.json; do
     [[ -e $f ]] || continue
     op_read "$f" || continue
     owner_live "$op_r_pid" "$op_r_start" && continue
-    [[ $op_r_step == 11 || $op_r_step == 12 ]] || continue
-    die_code op_interrupted "setup of ${host_name:-this profile} died at step $op_r_step of $op_r_of ($op_r_name), so its config or marker is not whole; nothing was published; rerun: $op_r_rerun" "$op_r_rerun"
+    [[ $op_r_step -ge 11 && $op_r_step -le 13 ]] || continue   # a step is written before its work: 13 means the route may not be attached
+    die_code op_interrupted "setup of ${host_name:-this profile} died at step $op_r_step of $op_r_of ($op_r_name), so its config, marker or route is not whole; nothing was published; rerun: $op_r_rerun" "$op_r_rerun"
   done
   return 0
 }
@@ -4005,7 +4017,8 @@ SHARE_WORKER_JS
 }
 
 
-r2_no_local() { # an r2 profile has no local server to run or manage
+r2_no_local() { # an r2 profile and a cloud member have no local server to run or manage
+  [[ $cloud_member == 0 ]] || die "a cloud member publishes from Cloudflare; nothing runs on this machine ('$me rm <id>' unpublishes a link)"
   [[ $backend != r2 ]] || die "an r2 profile serves from Cloudflare; nothing runs on this machine ('$me rm <id>' unpublishes a link)"
 }
 
@@ -5148,6 +5161,9 @@ r2_api_dry() { # the account API under SHARE_R2_DRY: state files in $SHARE_R2_DR
       elif [[ -f $d/script-$n.json ]]; then cf_body="{\"success\":true,\"result\":$(cat "$d/script-$n.json")}"   # a second Worker on the account (an alias's)
       elif [[ -f $d/script.json ]]; then cf_body="{\"success\":true,\"result\":$(cat "$d/script.json")}"
       else cf_code=404 cf_body='{"success":false,"errors":[{"code":10007}]}'; fi ;;
+    "PATCH "*/workers/scripts/*/settings)   # the binding list is replaced; an inherit entry keeps the deployed binding of that name
+      jq -c --argjson b "$3" '.bindings as $old | .bindings = [$b.bindings[] | if .type == "inherit" then .name as $n | ($old[] | select(.name == $n)) else . end]' "$d/script.json" >"$d/script.tmp" &&
+        mv -f "$d/script.tmp" "$d/script.json"; cf_body='{"success":true,"result":{}}' ;;
     "PUT "*/workers/scripts/*) cf_body='{"success":true,"result":{}}' ;;   # r2_deploy writes script.json itself
     "POST "*/subdomain) [[ ${SHARE_R2_DRY_SUBDOMAIN:-} == stuck ]] || printf '%s' "$3" >"$d/subdomain.json"; cf_body='{"success":true,"result":{}}' ;;
     "GET "*/subdomain) cf_body="{\"success\":true,\"result\":$(cat "$d/subdomain.json" 2>/dev/null || echo '{"enabled":true,"previews_enabled":true}')}" ;;
@@ -5881,7 +5897,7 @@ cmd_setup_tenant() { # cmd_setup_tenant <bucket> <storage_default> <force> [alia
   # step 12: the marker names this host and its alias, written only over the copy read above
   op_step 12
   if [[ -n $alias ]]; then
-    local want; want="{\"v\":1,\"host\":\"$host_name\",\"aliases\":[\"$alias\"]}"
+    local want; want="$(jq -c --arg h "$host_name" --arg a "$alias" '. + {v: 1, host: $h, aliases: [$a]}' <<<"${marker:-null}")"   # members and min_cli stay
     if [[ "$(jq -c . <<<"${marker:-null}" 2>/dev/null)" != "$want" ]]; then
       local mf2; mf2="$(mktemp "$root/.marker.XXXXXX")"; printf '%s\n' "$want" >"$mf2"
       if [[ -n $marker ]]; then r2_call PUT share.json "$mf2" -H "If-Match: \"$marker_etag\""; else r2_call PUT share.json "$mf2"; fi
@@ -6566,7 +6582,7 @@ r2_purge_apps() { # every Access app named "share <6 hex> <host> <8 hex>", read 
 member_statuses="adding invited joining active pausing paused resuming inviting rotating renewing removing removed left"
 member_verbs="add invite pause resume rotate renew rm purge adopt join leave sync"
 member_cap=20
-member_tenant="" member_minter=0 api_who=""
+member_tenant="" member_minter=0 api_who=""   # member_tenant: the --tenant flag; every op_begin of a member verb puts it back on the rerun line
 mc_worker="" mc_bucket="" mc_marker="" mc_marker_etag="" mc_settings="" mc_t2=0 mc_own=0
 mb_name_ok() { [[ $1 =~ ^[a-z0-9-]{2,24}$ ]]; }
 mb_suffix() { echo "${1##*-}"; }   # m-<name>-<8hex> -> <8hex>
@@ -7029,18 +7045,53 @@ invite_open() { # invite_open <code> <sealed> <mac>: the plaintext on stdout; a 
 
 # --- one deploy for a member verb: settings read under the lease (DEC-62), carry-forward plus this verb's delta only (invariant 2) ---
 r2_carry_force=0
+mb_keep_code=0   # 1: this verb may run on a Worker of another version, whose code its deploy keeps
+mb_pair_guard() { # mb_pair_guard pre|lease|deploy: the deployed Worker is the one this handout ships, else worker_mismatch. The verbs that add or restore
+  # access (a machine add, resume, rotate, sync --rebind) call it before their first write: pre, where a live lease holder may be the setup --r2 that
+  # brings the Worker up to date, so the verb goes on and waits for it; then lease, on settings read again. The verbs that cut access off, or
+  # seldom deploy (rm, pause, invite, sync), run on a Worker of another version and keep its code
+  local pair
+  [[ $1 != lease ]] || mb_settings_reread
+  pair="$(jq -r '[(.result.bindings[] | select(.name == "VERSION") | .text), (.result.bindings[] | select(.name == "SHA") | .text)] | join(" ")' <<<"$mc_settings")"
+  [[ $pair != "$WORKER_VERSION $WORKER_SHA" ]] || { mb_keep_code=0; return 0; }
+  [[ $mb_keep_code == 0 ]] || return 0
+  case $1 in pre) lease_read; ! lease_live || return 0 ;; lease) op_done ;; esac
+  die_code worker_mismatch "Worker $mc_worker is $pair; this handout ships $WORKER_VERSION $WORKER_SHA, and a member verb never changes the Worker's code; nothing $([[ $1 != deploy ]] || echo "more ")was changed" "$me setup $host_name --r2 --bucket $r2_bucket"
+}
+mb_patch() { # the deployed Worker with r2_carry as its member bindings and a new DEPLOY nonce: a settings PATCH, so the code, SALT and every other binding
+  # stay (type inherit; a binding the list leaves out goes)
+  local p="/accounts/$acct/workers/scripts/$mc_worker/settings" body out try nap="${SHARE_CF_RETRY_SLEEP:-2}"
+  r2_deploy_nonce="$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+  body="$(jq -c --argjson c "$r2_carry" --arg n "$r2_deploy_nonce" '{bindings: ([.result.bindings[]
+    | select((.type == "vpc_service" or .name == "MEMBERS" or .name == "PAUSED" or .name == "DEPLOY") | not) | {type: "inherit", name}]
+    + $c + [{type: "plain_text", name: "DEPLOY", text: $n}])}' <<<"$mc_settings")"
+  if [[ ${SHARE_R2_DRY:-0} == 1 ]]; then r2_api_retry PATCH "$p" "$body"
+  else
+    for try in 1 2 3; do   # the whole binding list each time, so a 5xx retry is safe
+      out="$(printf '%s' "$body" | curl -sS --max-time 120 -w '\n%{http_code}' -X PATCH "$api$p" -H @<(printf 'Authorization: Bearer %s\n' "$api_token") -F 'settings=<-;type=application/json' 2>/dev/null)" || true
+      cf_code="${out##*$'\n'}"
+      [[ $cf_code == 5?? && $try -lt 3 ]] || break
+      sleep "$nap"; nap=$((nap * 2))
+    done
+  fi
+  [[ $cf_code == 200 ]] || die "changing Worker $mc_worker's bindings answered HTTP ${cf_code:-000}; rerun the same verb, or first: $me setup $host_name --r2 --bucket $r2_bucket"
+}
 mb_deploy() { # mb_deploy <jq over the carried bindings>: skipped when the delta is already deployed; else one deploy and X-Share-Deploy 3x
-  local team dataset pair
+  local team dataset
   r2_api GET "/accounts/$acct/workers/scripts/$mc_worker/settings"
   [[ $cf_code == 200 ]] || die "reading Worker $mc_worker's settings answered HTTP $cf_code; rerun the same verb"
   mc_settings=$cf_body
-  pair="$(jq -r '[(.result.bindings[] | select(.name == "VERSION") | .text), (.result.bindings[] | select(.name == "SHA") | .text)] | join(" ")' <<<"$cf_body")"
-  [[ $pair == "$WORKER_VERSION $WORKER_SHA" ]] || die_code worker_mismatch "Worker $mc_worker is $pair; this handout ships $WORKER_VERSION $WORKER_SHA, and a member verb never changes the Worker's code; nothing more was changed" "$me setup $host_name --r2 --bucket $r2_bucket"
+  mb_pair_guard deploy
   r2_carry_read "$cf_body"
   r2_carry_force=1; r2_carry_fresh "/accounts/$acct/workers/scripts/$mc_worker/settings"; r2_carry_force=0
   r2_carry_services
   r2_carry="$(jq -c "$1 | sort_by(.name)" <<<"$r2_carry")"
   if [[ $r2_carry == "$r2_carry_dep" ]]; then echo "deploy:     $mc_worker already has it"; return 0; fi
+  if [[ $mb_keep_code == 1 ]]; then
+    mb_patch; mb_wait_deploy
+    echo "deploy:     $mc_worker keeps its older or newer code, with the new member bindings; bring it up to date with: $me setup $host_name --r2 --bucket $r2_bucket"
+    return 0
+  fi
   team="$(jq -r '[.result.bindings[] | select(.name == "TEAM") | .text] | first // ""' <<<"$mc_settings")"
   dataset="$(jq -r '[.result.bindings[] | select(.name == "HITS") | .dataset] | first // ""' <<<"$mc_settings")"
   r2_aliases="$(jq -r '[.result.bindings[] | select(.name == "ALIASES") | .text] | first // ""' <<<"$mc_settings")" r2_pass=1
@@ -7090,7 +7141,8 @@ mb_settings_reread() { # mc_settings again, under the lease
   mc_settings=$cf_body
 }
 cmd_member_add() {
-  local name="" mmode=machine mset=0 port=8787 ittl=7d tttl=90d argv=("$@") isec tsec usage="usage: handout member add <name> [--machine|--cloud] [--port P] [--invite-ttl 7d] [--token-ttl 90d] [--tenant <host>]"
+  # 8785: that pair sits below 8787 and 8789 up, the ports profiles take on their own, so the join meets no other profile of that Mac
+  local name="" mmode=machine mset=0 port=8785 ittl=7d tttl=90d argv=("$@") isec tsec usage="usage: handout member add <name> [--machine|--cloud] [--port P] [--invite-ttl 7d] [--token-ttl 90d] [--tenant <host>]"
   while [[ $# -gt 0 ]]; do
     case $1 in
       --machine|--cloud) mmode="${1#--}" mset=1; shift ;;
@@ -7110,12 +7162,14 @@ cmd_member_add() {
   member_minter=1; member_context add
   local rid="" rst="" want=$mmode
   member_add_guard
+  [[ $mmode != machine ]] || mb_pair_guard pre
   [[ -z $rid ]] || echo "member:     resuming $name ($rid, $rst)"
-  op_begin member-add member add ${argv[@]+"${argv[@]}"}
+  op_begin member-add member add ${argv[@]+"${argv[@]}"} ${member_tenant:+--tenant "$member_tenant"}
   op_step 1
   lease_take add "${rid:-$name}"
   mb_settings_reread; ( member_add_guard ) || { op_done; exit 1; }   # the refusals again on what the lease holder sees now
   member_add_guard
+  [[ $mmode != machine ]] || mb_pair_guard lease
   # step 2: the record, If-None-Match; an adding or invited record of the name resumes with its member_id
   op_step 2
   if [[ -z $rid ]]; then
@@ -7307,9 +7361,11 @@ cmd_member_sync() { # deploy wins for admin-set state, only from active, pausing
   local rebind=0 a l id st sx bound isp add_p="" add_b="" now
   for a in "$@"; do case $a in --rebind) rebind=1 ;; *) die "usage: handout member sync [--rebind] [--tenant <host>]" ;; esac; done
   member_context sync
-  op_begin member-sync member sync "$@"
+  if [[ $rebind == 1 ]]; then mb_pair_guard pre; else mb_keep_code=1; fi
+  op_begin member-sync member sync "$@" ${member_tenant:+--tenant "$member_tenant"}
   op_step 1
   lease_take sync "-"
+  [[ $rebind == 0 ]] || mb_pair_guard lease
   mb_report
   op_step 2
   while IFS=$'\t' read -r id st sx bound isp; do
@@ -7432,14 +7488,14 @@ cmd_member_rm() {
     esac
   done
   mb_name_ok "$name" || [[ $name =~ ^m-[a-z0-9-]{2,24}-[0-9a-f]{8}$ ]] || die "$usage"
-  member_minter=1; member_context rm
+  member_minter=1; member_context rm; mb_keep_code=1
   mb_pick "$name"; rid=$reg_id; name="$(jq -r .name <<<"$reg_rec")"
   if [[ "$(jq -r .status <<<"$reg_rec")" == removed ]]; then   # a removed record with objects still on the account (a forged removed, or an older rm) is cleaned anyway
     mb_leftovers "$rid"
     [[ $mb_left == 1 ]] || die_code member_not_allowed "$name ($rid) is already removed and nothing of it remains; handout member purge $name deletes its record; nothing was changed" "$me member purge $name"
   fi
   sx="$(mb_suffix "$rid")"
-  op_begin member-rm member rm ${argv[@]+"${argv[@]}"}
+  op_begin member-rm member rm ${argv[@]+"${argv[@]}"} ${member_tenant:+--tenant "$member_tenant"}
   op_step 1
   lease_take rm "$rid"
   reg_get "$rid" || die_code member_changed "u/$rid.json went away during handout member rm; nothing more was changed" "$me member ls"
@@ -7541,7 +7597,7 @@ cmd_member_purge() { # REMOVED only: the id goes into u/purged.json first, then 
   member_context purge
   mb_pick "$name"; rid=$reg_id; name="$(jq -r .name <<<"$reg_rec")"
   member_can "$(jq -r .status <<<"$reg_rec")" purge admin || die_code member_not_allowed "$name is $(jq -r .status <<<"$reg_rec"); handout member purge runs only on a removed member (handout member rm $name first); nothing was changed" "$me member rm $name"
-  op_begin member-purge member purge "$@"
+  op_begin member-purge member purge "$@" ${member_tenant:+--tenant "$member_tenant"}
   op_step 1
   lease_take purge "$rid"
   reg_get "$rid" || { lease_release; op_done; echo "purged:     $name ($rid) is already gone"; return 0; }
@@ -7580,7 +7636,7 @@ mb_pre() { # mb_pre <verb> <name|member_id>: the record, then the refusals that 
 }
 mb_take() { # mb_take <verb> [argv...]: the journal, the lease, and the same refusals again on a fresh read under it (another admin may have held it first)
   local verb=$1; shift
-  op_begin "member-$verb" member "$verb" "$@"
+  op_begin "member-$verb" member "$verb" "$@" ${member_tenant:+--tenant "$member_tenant"}
   op_step 1
   lease_take "$verb" "$mb_rid"
   reg_get "$mb_rid" || { op_done; die_code member_changed "u/$mb_rid.json went away before handout member $verb began; nothing was changed" "$me member ls"; }
@@ -7614,8 +7670,10 @@ mb_pause_resume() { # the member's 8-hex suffix into PAUSED (pause) or out of it
   local verb=$1 ing delta; shift
   mb_args "$verb" "usage: handout member $verb <name|member_id> [--tenant <host>]" "$@"
   member_context "$verb"
+  if [[ $verb == pause ]]; then mb_keep_code=1; else mb_pair_guard pre; fi
   mb_pre "$verb" "$mb_who"
   mb_take "$verb" "$@"
+  [[ $verb == pause ]] || mb_pair_guard lease
   ing="$(mb_ing "$verb")"
   # step 2: pausing or resuming (prev_status written from active or paused, never on a rerun: DEC-41)
   reg_step "$verb" "$ing" 2
@@ -7713,7 +7771,7 @@ cmd_member_invite() { # a new code for invited, joining or left; the old token a
   [[ -z $port || ( $port =~ ^[0-9]{4,5}$ && $port -ge 1024 && $port -le 65535 ) ]] || die "--port needs a number from 1024 to 65535; nothing was changed"
   isec="$(mb_dur "$ittl")"
   [[ -n $isec && $isec -gt 0 && $isec -le 2592000 ]] || die_code invite_ttl_bad "--invite-ttl $ittl is not a duration of at most 30 days (the Worker reads an envelope further ahead as forged); nothing was changed" "$me member invite $mb_who --invite-ttl 7d"
-  member_minter=1; member_context invite
+  member_minter=1; member_context invite; mb_keep_code=1
   mb_pre invite "$mb_who"
   [[ -z $port || $mb_mode == machine ]] || die "--port is for a machine member; $mb_name is a cloud member; nothing was changed"
   mb_take invite ${argv[@]+"${argv[@]}"}
@@ -7761,9 +7819,10 @@ cmd_member_rotate() { # a new tunnel and VPC Service of the next rotation, the s
   # ends invited with prev_status kept, so the re-join restores it (DEC-30); a forged rotation hides no old tunnel (every one of the suffix goes)
   local argv=("$@") rot hi tname sid port k id
   mb_args rotate "usage: handout member rotate <name|member_id> [--tenant <host>]" "$@"
-  member_minter=1; member_context rotate
+  member_minter=1; member_context rotate; mb_pair_guard pre
   mb_pre rotate "$mb_who"
   mb_take rotate ${argv[@]+"${argv[@]}"}
+  mb_pair_guard lease
   # step 2: rotating, with the next rotation: above the record's and above every name on the account. Only a rerun of this machine's own dead
   # rotate of this member (its journal) keeps the rotation the record holds: u/ is member-writable, so a forged rotating record would otherwise
   # point it at the live tunnel
@@ -7892,7 +7951,7 @@ cmd_leave() { # cmd_leave [--local]: the service stopped, own pointers deleted, 
   # step 1: the service and the server first, so no loop or reconcile of this machine writes a pointer back while step 2 deletes them
   op_step 1
   svc_uninstall
-  cmd_stop >/dev/null
+  [[ $cloud_member == 1 ]] || cmd_stop >/dev/null
   # step 2: every own pointer the bucket holds (r2_machine: own-origin v:3 only), each proven gone, before any bytes go: a rerun finds the rest by
   # the bucket, never by the rows, so a die part way leaves no orphan pointer. The bytes go with the profile root at step 4. --local makes no bucket call
   op_step 2
@@ -8004,7 +8063,7 @@ cmd_member_adopt() { # adopt <name> --token-id <id> [--by <label>]: an R5 publis
   [[ -z $ad_by || $ad_by =~ ^[a-z0-9.-]{1,64}$ ]] || die "--by needs a record's by label (a-z, 0-9, . and -); nothing was changed"
   member_minter=1; member_context adopt
   ad_guard
-  op_begin member-adopt member adopt ${argv[@]+"${argv[@]}"}
+  op_begin member-adopt member adopt ${argv[@]+"${argv[@]}"} ${member_tenant:+--tenant "$member_tenant"}
   op_step 1
   lease_take adopt "$ad_name"
   ( ad_guard ) || { lease_release; op_done; exit 1; }   # the refusals again on what the lease holder sees now
@@ -8285,7 +8344,7 @@ cmd_join() { # cmd_join [<host> <code>]: the bare form resumes a died join from 
     fi
     if [[ $mmode == machine ]]; then
       for out in caddy cloudflared; do command -v "$out" >/dev/null || { bundle=""; op_done; die "missing: $out (brew install $out); then ask the admin: handout member invite $(sed 's/^m-//; s/-[0-9a-f]*$//' <<<"$mid") (the code is spent)"; }; done
-      if { listening "$jport" && ! { [[ $join_rejoin == 1 && $jport == "$port" ]] && running; }; } || port_claimed "$jport"; then
+      if { listening "$jport" && ! { [[ $join_rejoin == 1 && $jport == "$port" ]] && running; }; } || port_claimed "$jport" set; then   # the invite fixes the port and the code is spent: a default profile not set up here claims nothing
         bundle=""; op_done
         die_code port_busy "port $jport, which the invite names, is busy here; ask the admin: handout member invite $(sed 's/^m-//; s/-[0-9a-f]*$//' <<<"$mid") --port <free port>" "ask the admin: handout member invite <your name> --port <free port>"
       fi
@@ -8442,7 +8501,7 @@ Run `handout state` first and read its JSON: `state` (`not_setup`, `stopped`, `s
 | `stopped` | set up and not running; `handout start` |
 | `starting` | serve runs, the tunnel is still connecting (under 30 s); wait, then read `handout state` again |
 | `tunnel_down` | serve runs but the tunnel does not answer: links are down; `handout stop`, then `handout start` |
-| `worker_down` | an r2 profile whose Worker does not answer `/healthz`; nothing local fixes it |
+| `worker_down` | an r2 profile, or a cloud member, whose Worker does not answer `/healthz`; nothing local fixes it |
 | `serving` | links are up |
 
 Each `shares[]` row has `link_state`: `live`, `expired` (past its expiry, not yet pruned; do not hand the link out), `shadowed` (a cloud link holds the same id and wins), `gate_missing` (a gated link whose Access app is gone: the link is public; tell the user), or `revoked` (an admin revoked it; `reason` names who). Hand out a link only when its `link_state` is `live`.
