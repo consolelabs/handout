@@ -98,6 +98,7 @@ rename_norm() {
 # Sections and the fast loop. Every `if section "<name>"; then ... fi` block here and in tests/members.sh is one section;
 # `section_always` marks setup that every run needs. SHARE_TEST_ONLY=<extended regex> runs only the sections whose name
 # matches (plus the setup); a skipped section prints one `skip <name>` line. Unset, the whole suite runs as before.
+# SHARE_TEST_NOPULL=1 opts out of the group pulls, running exactly the names the filter matches: deps become your own.
 # Every run ends with a timing table, slowest first.
 sec_only="${SHARE_TEST_ONLY:-}"; sec_pulled=""; sec_ran=0; sec_name=""; sec_t0=$SECONDS
 sec_log="$WORK/sections.tsv"; : >"$sec_log"
@@ -128,6 +129,7 @@ sec_init() { # resolve the groups in the header into sec_pulled: the sections th
   names="$(grep -hE '^(if )?section(_always)? "' "$tdir/share.sh" "$tdir/members.sh" | sed -E 's/^(if )?section(_always)? "(.*)"(; then)?$/\3/')"
   hit=0; while IFS= read -r name; do [[ $name =~ $sec_only ]] && { hit=1; break; }; done <<<"$names"
   [[ $hit == 1 ]] || { echo "SHARE_TEST_ONLY=$sec_only matches no section name" >&2; exit 2; }
+  [[ -z ${SHARE_TEST_NOPULL:-} ]] || return 0   # opt out of group pulls: run exactly the names the filter matches
   while IFS= read -r line; do
     gname="${line#\# group }"; gname="${gname%% = *}"; gre="${line#* = }"
     gnames[gn]="$gname"; gres[gn]="$gre"; gon[gn]=0; gpull[gn]=""; hit=0; n=0
@@ -194,6 +196,7 @@ state_schema_ok() { # state_schema_ok <json-file> <expected-state>: the full fie
   ' "$1" >/dev/null
 }
 lock_count() { find "$SHARE_ROOT" -maxdepth 1 -name '.lock-*' | grep -c .; }
+perm() { stat -c '%a' "$@" 2>/dev/null || stat -f '%Lp' "$@"; }   # GNU first: on GNU, -f is filesystem status and would succeed
 wait_code() { # wait_code <expected> <url> [host]: poll the status for 5s, print the last one
   local c="" _
   for _ in $(seq 1 50); do
@@ -218,9 +221,23 @@ printf '# Math\n\nArea %sx^2%s.\n' '$' '$' >"$src/math.md"
 mkdir -p "$WORK/wt/docs" && echo '# Readme' >"$WORK/wt/docs/README.md" && echo '<p>docs</p>' >"$WORK/wt/docs/index.html"
 echo 'single' >"$WORK/wt/one.md"
 
+# A fake cloudflared: prints the banner URL (or dies when SHARE_FAKE_QUICK_URL=none), then idles.
+# Shared so a filtered run that skips "quick tunnel mode" still has QPATH for the sections that use it.
+mkdir -p "$WORK/fakebin"
+cat >"$WORK/fakebin/cloudflared" <<'EOF'
+#!/bin/bash
+u="${SHARE_FAKE_QUICK_URL:-fake-tunnel}"
+[[ $u == none ]] && exit 1
+echo "INF |  https://$u.trycloudflare.com  |" >&2
+exec sleep 600
+EOF
+chmod +x "$WORK/fakebin/cloudflared"
+QPATH="$WORK/fakebin:$PATH"
+
 if section "add + auto-start"; then
 dir_url=$(bash "$SH" add "$src" 2>/dev/null | head -1)
 md_url=$(bash "$SH" add "$WORK/wt/one.md" | head -1)
+md_id=$(cut -d/ -f4 <<<"$md_url")
 docs_url=$(bash "$SH" add --ttl 1h "$WORK/wt/docs" | head -1)
 check "server auto-started" "0" "$([[ -f $SHARE_ROOT/serve.pid ]] && kill -0 "$(cat "$SHARE_ROOT/serve.pid")"; echo $?)"
 check "link carries a 6-hex id" "1" "$(grep -cE "^https://$SHARE_HOSTNAME/[0-9a-f]{6}/guide/\$" <<<"$dir_url")"
@@ -412,6 +429,16 @@ check "B14: the rerun's ingress keeps the --host rule of the row still in the in
   "$(grep -c 'DATA .*\"hostname\":\"live.example.test\",\"service\":\"http://127.0.0.1:'"$hl_port"'\",\"originRequest\":{\"httpHostHeader\":\"live.example.test\"}' "$HL_API")"
 check "B14: the main site rule stays first and the catch-all last" "1" \
   "$(grep -c 'DATA .*\"ingress\":\[{\"hostname\":\"s.example.test\",\"service\":\"http://127.0.0.1:'"$hl_port"'\"}.*{\"service\":\"http_status:404\"}\]' "$HL_API")"
+# a regex grep can match broken JSON (}{ instead of },{): the PUT body must parse, and carry the rules in order
+check "B14: the rerun's ingress PUT body is valid JSON with the site rule first, the --host rule, then the catch-all" "0" \
+  "$(grep '^DATA .*\"ingress\":' "$HL_API" | tail -1 | sed 's/^DATA //' | jq -e '.config.ingress[0].hostname == "s.example.test" and .config.ingress[0].service == "http://127.0.0.1:'"$hl_port"'" and .config.ingress[-1].service == "http_status:404" and (.config.ingress | length) == 3 and .config.ingress[1].hostname == "live.example.test" and .config.ingress[1].originRequest.httpHostHeader == "live.example.test"' >/dev/null; echo $?)"
+# no --host rows: the ingress is the site rule and the catch-all, still valid JSON (the comma bug broke both cases)
+: >"$HL/root/index.tsv"
+: >"$HL_API"
+out=$(hl_cf HOME="$HL/nohome" SHARE_HOSTS=nobody CLOUDFLARE_API_TOKEN=stand-in -- setup s.example.test --no-service 2>&1); rc=$?
+check "B14: a setup rerun with no --host rows exits 0" "0" "$rc"
+check "B14: the two-rule ingress is valid JSON, site rule first and catch-all last" "0" \
+  "$(grep '^DATA .*\"ingress\":' "$HL_API" | tail -1 | sed 's/^DATA //' | jq -e '.config.ingress[0].hostname == "s.example.test" and (.config.ingress | length) == 2 and .config.ingress[1].service == "http_status:404"' >/dev/null; echo $?)"
 hl stop >/dev/null 2>&1
 fi
 
@@ -665,7 +692,6 @@ if section "concurrent writers"; then
 all_ids() { cut -f1 "$SHARE_ROOT/index.tsv" | sort; }
 live_ids() { awk -F'\t' '$6 ~ /(^| )live( |$)/ && $6 !~ /host=/ {print $1}' "$SHARE_ROOT/index.tsv" | sort; }
 caddy_ids() { sed -n 's|^	handle_path /\([0-9a-f]*\)/\* {$|\1|p' "$SHARE_ROOT/Caddyfile" | sort; }
-md_id=$(cut -d/ -f4 <<<"$md_url")
 # Inert rows (no payload, not live, never expire) stretch every render to ~100ms, so the
 # first remover can be caught mid-publish below.
 for n in $(seq 100 159); do printf 'fad%s\tpad\t/nonexistent\t2026-01-01\t0\t\n' "$n"; done >>"$SHARE_ROOT/index.tsv"
@@ -944,17 +970,6 @@ check "row survives reload failure" "1" "$(grep -c 'localhost:19992' "$SHARE_ROO
 fi
 
 if section "quick tunnel mode"; then
-# A fake cloudflared: prints the banner URL (or dies when SHARE_FAKE_QUICK_URL=none), then idles.
-mkdir -p "$WORK/fakebin"
-cat >"$WORK/fakebin/cloudflared" <<'EOF'
-#!/bin/bash
-u="${SHARE_FAKE_QUICK_URL:-fake-tunnel}"
-[[ $u == none ]] && exit 1
-echo "INF |  https://$u.trycloudflare.com  |" >&2
-exec sleep 600
-EOF
-chmod +x "$WORK/fakebin/cloudflared"
-QPATH="$WORK/fakebin:$PATH"
 qurl() { echo "$1" | sed -E "s|https://[^/]+|http://127.0.0.1:$SHARE_PORT|"; }
 qwait() { # qwait <fqdn>: poll quick.url for 5s
   local _; for _ in $(seq 1 50); do [[ $(cat "$SHARE_ROOT/quick.url" 2>/dev/null) == "$1" ]] && return 0; sleep 0.1; done; return 1
@@ -1279,7 +1294,6 @@ out=$(psh e setup other.example.test --tunnel-name share-taken-example-test 2>&1
 check "setup on another profile's tunnel name is refused" "1" "$rc"
 check "the refusal names the tunnel" "1" "$(grep -c 'share-taken-example-test already belongs to another profile' <<<"$out")"
 rm -rf "$PHOME/.config/share/profiles/d"
-perm() { stat -c '%a' "$@" 2>/dev/null || stat -f '%Lp' "$@"; }   # GNU first: on GNU, -f is filesystem status and would succeed
 check "a profile root's parents under ~/share are 700" "700 700" "$(perm "$PHOME/share" "$PHOME/share/profiles" | tr '\n' ' ' | sed 's/ $//')"
 # a's serve on b's live port: the runtime guard, since a hand-edited port= bypasses the setup-time pick
 psh a stop >/dev/null

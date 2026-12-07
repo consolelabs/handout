@@ -6320,7 +6320,7 @@ cmd_setup() {
   while IFS= read -r hj; do
     [[ -z $hj ]] || ig+=",{\"hostname\":\"$hj\",\"service\":\"http://127.0.0.1:$port\",\"originRequest\":{\"httpHostHeader\":\"$hj\"}}"
   done < <(rows | awk -F'\t' '{n = split($6, a, " "); for (i = 1; i <= n; i++) if (substr(a[i], 1, 5) == "host=") print substr(a[i], 6)}' | sort -u)
-  cf PUT "/accounts/$account/cfd_tunnel/$tid/configurations" "$ig{\"service\":\"http_status:404\"}]}}" >/dev/null
+  cf PUT "/accounts/$account/cfd_tunnel/$tid/configurations" "$ig,{\"service\":\"http_status:404\"}]}}" >/dev/null
   echo "route:      $host_name -> 127.0.0.1:$port"
 
   op_step 4
