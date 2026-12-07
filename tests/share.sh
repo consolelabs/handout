@@ -240,6 +240,121 @@ out=$(bash "$SH" add 2>&1 >/dev/null); rc=$?
 check "add with no target keeps the usage line" "1|1" "$rc|$(grep -c '^handout: usage: handout add' <<<"$out")"
 fi
 
+# host links: their own root, config and port, real Caddy; Cloudflare is the dry seam, or a curl stand-in on the prune's PATH only
+HL="$WORK/hl"; hl_port=$((base + 80))
+hl_env=()
+hl() { # hl <verb...>: the host-link profile; hl_env holds extra VAR=value pairs
+  env -u CLOUDFLARE_API_TOKEN SHARE_ROOT="$HL/root" SHARE_CONFIG_DIR="$HL/config" SHARE_PORT=$hl_port ${hl_env[@]+"${hl_env[@]}"} bash "$SH" "$@"
+}
+hl_fresh() {
+  hl stop >/dev/null 2>&1; rm -rf "$HL"; mkdir -p "$HL/root" "$HL/config" "$HL/bin"
+  printf 'hostname=s.example.test\ntunnel_id=tid-hl\nzone=example.test\nport=%s\n' "$hl_port" >"$HL/config/config"
+  echo one >"$HL/one.txt"; echo two >"$HL/two.txt"
+}
+hl_dry() { SHARE_HOST_DRY=1 hl "$@"; }
+hl_get() { # hl_get <host> <path> <expected code>: the code the profile's own Caddy answers for that Host, polled for 5 s
+  local c="" _
+  for _ in $(seq 1 50); do c="$(curl -s -o /dev/null -w '%{http_code}' -H "Host: $1" "http://127.0.0.1:$hl_port$2")"; [[ $c == "$3" ]] && break; sleep 0.1; done
+  echo "$c"
+}
+hl_rows() { grep -c "host=$1" "$HL/root/index.tsv"; }
+hl_id() { awk -F'\t' -v h="host=$1" '$6 ~ h {print $1; exit}' "$HL/root/index.tsv"; }
+hl_calls() { grep -c -- "$1" "$HL/root/host-calls.log" 2>/dev/null || true; }
+hl_locks() { find "$HL/root" -maxdepth 1 -name '.lock-*' | grep -c .; }
+
+if section "host links: one link per name"; then
+# Two rows with one --host once wrote two site blocks for one address: Caddy refused the file and every link of the profile went down.
+hl_fresh
+hl_dry add "$HL/one.txt" --host demo.example.test >/dev/null 2>&1; hl_first="$(hl_id demo.example.test)"
+check "the first link of the name serves" "200" "$(hl_get demo.example.test /one.txt 200)"
+: >"$HL/root/host-calls.log"
+out=$(hl_dry add "$HL/two.txt" --host demo.example.test 2>&1); rc=$?
+check "a second add of the same --host is refused and names the link that holds it" "1|1" "$rc|$(grep -c "^handout: demo.example.test already belongs to link $hl_first; .*handout rm $hl_first" <<<"$out")"
+check "the refusal wrote nothing: one row, one copy, no Cloudflare call, no lock" "1|1|0|0" \
+  "$(hl_rows demo.example.test)|$(find "$HL/root/pub" -mindepth 1 -maxdepth 1 | grep -c .)|$(grep -c . "$HL/root/host-calls.log")|$(hl_locks)"
+check "the Caddyfile is still one Caddy accepts" "0" "$(caddy validate --config "$HL/root/Caddyfile" --adapter caddyfile >/dev/null 2>&1; echo $?)"
+hl_plain="$(hl add "$HL/two.txt" 2>/dev/null | head -1 | sed 's|^https://[^/]*||')"
+check "a later plain add serves" "200" "$(hl_get s.example.test "$hl_plain" 200)"
+hl stop >/dev/null 2>&1; hl start >/dev/null 2>&1
+check "after stop and start both links serve" "200|200" "$(hl_get demo.example.test /one.txt 200)|$(hl_get s.example.test "$hl_plain" 200)"
+
+# two adds of one name at once: one wins, and the loser never removes the winner's DNS record and rule
+: >"$HL/root/host-calls.log"
+hl_dry add "$HL/one.txt" --host race.example.test >/dev/null 2>&1 & p1=$!
+hl_dry add "$HL/two.txt" --host race.example.test >/dev/null 2>&1 & p2=$!
+wait "$p1"; r1=$?; wait "$p2"; r2=$?
+check "two adds of one name at once: one wins, one is refused, the winner's DNS record and rule stay" "1|1|0|0" "$((r1 + r2))|$(hl_rows race.example.test)|$(hl_calls 'DELETE CNAME')|$(hl_calls 'ingress -1')"
+
+# an index an older handout wrote with two rows for one name
+hl stop >/dev/null 2>&1
+mkdir -p "$HL/root/pub/d0d0d1"; echo dup >"$HL/root/pub/d0d0d1/dup.txt"
+printf 'd0d0d1\tdup.txt\t/src/dup.txt\t2026-01-01\t0\thost=demo.example.test\n' >>"$HL/root/index.tsv"
+hl start >/dev/null 2>&1
+check "an old index with two rows for one name starts, and the first row serves" "200|200" "$(hl_get demo.example.test /one.txt 200)|$(hl_get s.example.test "$hl_plain" 200)"
+: >"$HL/root/host-calls.log"; hl_dry rm d0d0d1 >/dev/null 2>&1
+check "rm of the second row keeps the DNS record and rule for the first" "0|0|1|200" "$(hl_calls 'DELETE CNAME')|$(hl_calls 'ingress -1')|$(hl_rows demo.example.test)|$(hl_get demo.example.test /one.txt 200)"
+: >"$HL/root/host-calls.log"; hl_dry rm "$hl_first" >/dev/null 2>&1
+check "rm of the last row of the name removes both" "1|1|404" "$(hl_calls 'DELETE CNAME')|$(hl_calls 'ingress -1')|$(hl_get demo.example.test /one.txt 404)"
+
+# any other row Caddy refuses: the add says so and publishes nothing, and the Caddyfile on disk stays the good one
+printf 'd0d0d2\tlocalhost:99x\thttp://127.0.0.1:99x\t2026-01-01\t0\tlive\n' >>"$HL/root/index.tsv"
+hl_cf_before=$(cksum <"$HL/root/Caddyfile"); hl_ix_before=$(cksum <"$HL/root/index.tsv")
+out=$(hl add "$HL/one.txt" 2>&1); rc=$?
+check "an add Caddy would refuse exits 1, prints no link and says nothing was published" "1|0|1" "$rc|$(grep -c '^https://' <<<"$out")|$(grep -c 'Caddy refuses the new config.*nothing was published' <<<"$out")"
+check "the Caddyfile and the index are unchanged and the old link serves" "$hl_cf_before|$hl_ix_before|200" "$(cksum <"$HL/root/Caddyfile")|$(cksum <"$HL/root/index.tsv")|$(hl_get s.example.test "$hl_plain" 200)"
+hl stop >/dev/null 2>&1
+fi
+
+if section "host links: expiry never waits for Cloudflare"; then
+# An expired --host link once stayed public while Cloudflare refused the DNS delete, which it always does for a login cert.
+hl_fresh
+cat >"$HL/bin/curl" <<'EOF'
+#!/bin/bash
+# a Cloudflare API stand-in with one CNAME per name. HL_DNS=403 refuses the delete, as the API does for a login cert; HL_DNS=get fails the lookup
+m=""; u=""; prev=""; for a in "$@"; do [[ $prev == -X ]] && m="$a"; case $a in https://*) u="${a#https://api.cloudflare.com/client/v4}" ;; esac; prev="$a"; done
+echo "$m $u" >>"${HL_LOG:?}"
+case "$m $u" in
+  "GET /zones?name="*) echo '{"success":true,"result":[{"id":"z1","account":{"id":"a1"}}]}' ;;
+  "GET /zones/z1/dns_records?name="*) [[ ${HL_DNS:-} != get ]] || exit 28; echo '{"success":true,"result":[{"id":"r1","type":"CNAME","content":"tid-hl.cfargotunnel.com"}]}' ;;
+  "DELETE /zones/z1/dns_records/"*) if [[ ${HL_DNS:-} == 403 ]]; then echo '{"success":false,"errors":[{"code":10000,"message":"Authentication error"}]}'; else echo '{"success":true,"result":{"id":"r1"}}'; fi ;;
+  *" /accounts/a1/cfd_tunnel/tid-hl/configurations") echo '{"success":true,"result":{"config":{"ingress":[{"hostname":"s.example.test","service":"http://127.0.0.1:1"},{"service":"http_status:404"}]}}}' ;;
+  *) exit 7 ;;
+esac
+EOF
+chmod +x "$HL/bin/curl"; HL_API="$HL/api.log"; : >"$HL_API"
+hl_cf() { # hl_cf [VAR=value...] -- <verb...>: handout with the stand-in as its curl
+  local e=(PATH="$HL/bin:$PATH" HL_LOG="$HL_API"); while [[ $1 != -- ]]; do e+=("$1"); shift; done; shift
+  ( hl_env=("${e[@]}"); hl "$@" )
+}
+hl_expire() { awk -F'\t' -v OFS='\t' -v h="host=$1" '$6 ~ h {$5 = 1} {print}' "$HL/root/index.tsv" >"$HL/i" && mv "$HL/i" "$HL/root/index.tsv"; }
+hl_wait() { tr '\n' ' ' <"$HL/root/host-pending" 2>/dev/null; }
+{ echo '-----BEGIN ARGO TUNNEL TOKEN-----'; printf '{"zoneID":"z1","accountID":"a1","apiToken":"%s"}' stand-in | base64; echo '-----END ARGO TUNNEL TOKEN-----'; } >"$HL/config/cert.pem"
+hl_dry add "$HL/one.txt" --host old.example.test >/dev/null 2>&1; hl_old="$(hl_id old.example.test)"
+check "the link serves before its expiry" "200" "$(hl_get old.example.test /one.txt 200)"
+hl_expire old.example.test
+out=$(hl_cf HL_DNS=403 -- prune 2>&1)
+check "a login cert, no API token, the DNS delete refused: the expired link is down all the same" "404|0|0" "$(hl_get old.example.test /one.txt 404)|$(hl_rows old.example.test)|$([[ -e $HL/root/pub/$hl_old ]] && echo 1 || echo 0)"
+check "the refused delete was tried once, and the name waits for a token" "1|old.example.test |1" "$(grep -c '^DELETE /zones/z1/dns_records/r1' "$HL_API")|$(hl_wait)|$(grep -c "^handout: old.example.test is unpublished, but its DNS record and tunnel rule stay for now; .*handout prune" <<<"$out")"
+check "no lock is left" "0" "$(hl_locks)"
+: >"$HL_API"; hl_cf -- status >/dev/null 2>&1; hl_cf -- ls >/dev/null 2>&1; hl_cf SHARE_API_TOKEN_OFF=1 -- prune >/dev/null 2>&1
+check "status, ls and the hourly loop make no Cloudflare call for a waiting name" "0|old.example.test " "$(grep -c '^[A-Z]* /' "$HL_API")|$(hl_wait)"
+hl_cf CLOUDFLARE_API_TOKEN=stand-in HL_DNS=get -- prune >/dev/null 2>&1
+check "a DNS lookup that fails keeps the name waiting" "old.example.test " "$(hl_wait)"
+: >"$HL_API"; hl_cf CLOUDFLARE_API_TOKEN=stand-in -- prune >/dev/null 2>&1
+check "the next prune with a token deletes the record and the rule and forgets the name" "1|1|" "$(grep -c '^DELETE /zones' "$HL_API")|$(grep -c '^PUT /accounts' "$HL_API")|$(hl_wait)"
+
+# no credential at all: the record was once forgotten
+rm -f "$HL/config/cert.pem"
+hl_dry add 19994 --host live.example.test >/dev/null 2>&1; hl_expire live.example.test
+hl_cf -- prune >/dev/null 2>&1
+check "no credential: an expired live --host link is down and its name waits" "404|0|live.example.test " "$(hl_get live.example.test / 404)|$(hl_rows live.example.test)|$(hl_wait)"
+# the name shared again before the cleanup ran: the new link owns the record
+hl_dry add "$HL/two.txt" --host live.example.test >/dev/null 2>&1
+: >"$HL_API"; hl_cf CLOUDFLARE_API_TOKEN=stand-in -- prune >/dev/null 2>&1
+check "a waiting name that a new link took is forgotten and its record kept" "0||1|200" "$(grep -c '^DELETE /zones' "$HL_API")|$(hl_wait)|$(hl_rows live.example.test)|$(hl_get live.example.test /two.txt 200)"
+hl stop >/dev/null 2>&1
+fi
+
 if section "compat: a five-column row still lists and removes"; then
 printf 'aa11bb\toldsnap\t%s\t2026-01-01\t0\n' "$WORK" >>"$SHARE_ROOT/index.tsv"
 check "five-column row lists" "1" "$(bash "$SH" ls | grep -c aa11bb)"
