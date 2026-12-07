@@ -2985,7 +2985,7 @@ if [[ -s $main_bin ]]; then
     local envs=(
       -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND -u XDG_CONFIG_HOME
       "HOME=$CHOME" SHARE_TUNNEL=1 HANDOUT_TUNNEL=1 SHARE_LIVE_CHECK=0 SHARE_CLIPBOARD=0 HANDOUT_CLIPBOARD=0
-      "HANDOUT_TEST_PORT_BASE=$base" SHARE_FAKE_QUICK_URL=compat-q "SHARE_SERVICE_LABEL=share-selftest-$$" HANDOUT_SERVICE_LABEL=share-selftest-$$" "SHARE_HOSTS=${h%%.*}" HANDOUT_HOSTS=${h%%.*}"
+      "SHARE_TEST_PORT_BASE=$base" "HANDOUT_TEST_PORT_BASE=$base" SHARE_FAKE_QUICK_URL=compat-q HANDOUT_FAKE_QUICK_URL=compat-q "SHARE_SERVICE_LABEL=share-selftest-$$" "HANDOUT_SERVICE_LABEL=share-selftest-$$" "SHARE_HOSTS=${h%%.*}" "HANDOUT_HOSTS=${h%%.*}"
       "PATH=$QPATH"
     )
     env "${envs[@]}" bash "$bin" setup --quick --no-service >"$out/setup.out" 2>"$out/setup.err"
