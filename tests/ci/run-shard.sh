@@ -5,5 +5,5 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 name="${1:?usage: run-shard.sh <shard name>}"
 re="$(awk -F'\t' -v n="$name" '$1 == n { print $2 }' "$here/shards.txt")"
 [[ -n $re ]] || { echo "run-shard: no shard named $name in tests/ci/shards.txt" >&2; exit 2; }
-echo "shard $name: SHARE_TEST_ONLY=$re"
-SHARE_TEST_ONLY="$re" exec bash "$here/../share.sh"
+echo "shard $name: HANDOUT_TEST_ONLY=$re"
+HANDOUT_TEST_ONLY="$re" exec bash "$here/../handout.sh"

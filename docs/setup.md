@@ -1,5 +1,7 @@
 # Setup, service, teardown, and troubleshooting
 
+> **Names on this page.** Paths, variables and service labels below are the share-era names, which an existing install keeps until `handout migrate --names`. A fresh install uses `~/handout`, `~/.config/handout`, `so.console.handout*` and `HANDOUT_*`; every `SHARE_*` variable has a `HANDOUT_*` twin that wins. The full list is in [development.md](team/development.md#names-kept-from-the-share-era).
+
 ## 1. Authorize: browser login or API token
 
 `handout setup <hostname>` picks the path by itself.
@@ -322,8 +324,8 @@ A member is a named teammate registered in the tenant's bucket. A machine member
 |---|---|
 | A tenant with R2 on (4h) | `handout setup <host> --r2 --bucket <name>` already ran |
 | The admin token | `CLOUDFLARE_API_TOKEN`, or `handout admin-token --cmd '<command>'`; with Cloudflare Tunnel Write and Connectivity Directory Admin added |
-| A minter token | `SHARE_MINTER_TOKEN`, or `handout minter-token --cmd '<command>'`: a user token with API Tokens Read and Write and nothing else, kept apart from the admin token. `handout minter-token --test` probes it |
-| Room for tokens | a user holds at most 50 API tokens, shared with everything they hold; `member ls` shows the free slots when `SHARE_MINTER_TOKEN` is set, and `add` refuses before the limit |
+| A minter token | `HANDOUT_MINTER_TOKEN`, or `handout minter-token --cmd '<command>'`: a user token with API Tokens Read and Write and nothing else, kept apart from the admin token. `handout minter-token --test` probes it |
+| Room for tokens | a user holds at most 50 API tokens, shared with everything they hold; `member ls` shows the free slots when `HANDOUT_MINTER_TOKEN` is set, and `add` refuses before the limit |
 
 Workers VPC is in beta. Members are therefore off until you turn them on, and `--no-members` turns them off again once every member is removed:
 

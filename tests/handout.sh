@@ -1,6 +1,6 @@
 #!/bin/bash
 # Local self-test for share: every behavior except the Cloudflare tunnel and setup.
-# Runs on a spare port with SHARE_TUNNEL=0 and a throwaway config dir, so it
+# Runs on a spare port with HANDOUT_TUNNEL=0 and a throwaway config dir, so it
 # needs no credentials and never touches a live server. Markdown checks run
 # only when pandoc is installed. Ends with the host-guard negative control.
 # HANDOUT_TEST_PORT_BASE overrides the port base (default 18787) so two runs can go at once.
@@ -21,12 +21,15 @@ unset v n
 base=${_tpb:-18787}
 # The highest port the run uses is base+10009 (the live-port share), so the base tops out at 55526.
 (( base > 55526 )) && { echo "HANDOUT_TEST_PORT_BASE=$base clamped to 55526 so base+10009 stays a valid port" >&2; base=55526; }
-export SHARE_ROOT="$WORK/root" SHARE_CONFIG_DIR="$WORK/config" SHARE_PORT=$base
-export SHARE_TUNNEL=0 SHARE_CLIPBOARD=0 SHARE_HOSTNAME=s.example.test
-export SHARE_CF_RETRY_SLEEP=0   # a Cloudflare 5xx retry never sleeps in the suite
+export HANDOUT_ROOT="$WORK/root" HANDOUT_CONFIG_DIR="$WORK/config" HANDOUT_PORT=$base
+export HANDOUT_TUNNEL=0 HANDOUT_CLIPBOARD=0 HANDOUT_HOSTNAME=s.example.test
+export HANDOUT_CF_RETRY_SLEEP=0   # a Cloudflare 5xx retry never sleeps in the suite
 # A label no machine has, so an installed share service is never started or stopped by the test.
-export SHARE_SERVICE_LABEL="share-selftest-$$"
-h="$(uname -n)"; export SHARE_HOSTS="${h%%.*}"
+export HANDOUT_SERVICE_LABEL="share-selftest-$$"
+h="$(uname -n)"; export HANDOUT_HOSTS="${h%%.*}"
+# A binary from before the rename (a release tag) reads only SHARE_*: mirror the nine so an old binary stays isolated too.
+export SHARE_ROOT="$HANDOUT_ROOT" SHARE_CONFIG_DIR="$HANDOUT_CONFIG_DIR" SHARE_PORT="$HANDOUT_PORT" SHARE_TUNNEL="$HANDOUT_TUNNEL" SHARE_CLIPBOARD="$HANDOUT_CLIPBOARD"
+export SHARE_HOSTNAME="$HANDOUT_HOSTNAME" SHARE_CF_RETRY_SLEEP="$HANDOUT_CF_RETRY_SLEEP" SHARE_SERVICE_LABEL="$HANDOUT_SERVICE_LABEL" SHARE_HOSTS="$HANDOUT_HOSTS"
 # The suite must never reach the real launchctl or systemctl: a fake HOME does not stop
 # `launchctl bootstrap` from loading a plist into the real login session (a profile's job
 # once outlived its mktemp HOME, exit 78). Stubs shadow both for the whole run, and the
@@ -56,7 +59,7 @@ echo "$1 $svc" >>"${STUBSEC_LOG:?}"
 [[ $1 == find-* || $1 == delete-* ]] && exit 44
 exit 0
 EOF
-printf '#!/bin/bash\necho "op: stubbed by tests/share.sh (signed out)" >&2\nexit 1\n' >"$WORK/stubsvc/op"
+printf '#!/bin/bash\necho "op: stubbed by tests/handout.sh (signed out)" >&2\nexit 1\n' >"$WORK/stubsvc/op"
 chmod +x "$WORK/stubsvc/launchctl" "$WORK/stubsvc/systemctl" "$WORK/stubsvc/security" "$WORK/stubsvc/op"
 export STUBSEC_LOG="$WORK/stubsec.log"; : >"$STUBSEC_LOG"
 real_security="$(command -v security || true)"
@@ -136,7 +139,7 @@ sec_init() { # resolve the groups in the header into sec_pulled: the sections th
   local gnames=() gres=() gon=() gpull=()
   [[ x =~ $sec_only ]]; [[ $? == 2 ]] && { echo "HANDOUT_TEST_ONLY is not a valid extended regex: $sec_only" >&2; exit 2; }
   tdir="$(dirname "$SH")/../tests"
-  names="$(grep -hE '^(if )?section(_always)? "' "$tdir/share.sh" "$tdir/members.sh" | sed -E 's/^(if )?section(_always)? "(.*)"(; then)?$/\3/')"
+  names="$(grep -hE '^(if )?section(_always)? "' "$tdir/handout.sh" "$tdir/members.sh" | sed -E 's/^(if )?section(_always)? "(.*)"(; then)?$/\3/')"
   hit=0; while IFS= read -r name; do [[ $name =~ $sec_only ]] && { hit=1; break; }; done <<<"$names"
   [[ $hit == 1 ]] || { echo "HANDOUT_TEST_ONLY=$sec_only matches no section name" >&2; exit 2; }
   [[ -z $_tnop ]] || return 0   # opt out of group pulls: run exactly the names the filter matches
@@ -149,11 +152,11 @@ sec_init() { # resolve the groups in the header into sec_pulled: the sections th
     done <<<"$names"
     [[ $n == 0 ]] && echo "group $gname matches no section" >&2
     gon[gn]=$hit; gn=$((gn + 1))
-  done < <(grep -E '^# group [a-z0-9-]+ = ' "$tdir/share.sh")
+  done < <(grep -E '^# group [a-z0-9-]+ = ' "$tdir/handout.sh")
   while IFS= read -r line; do   # "# pull <group> -> <group> <group>": a pulled group pulls these too
     gname="${line#\# pull }"; gname="${gname%% -> *}"; tgt="${line#* -> }"
     for ((i = 0; i < gn; i++)); do [[ ${gnames[i]} == "$gname" ]] && gpull[i]="$tgt"; done
-  done < <(grep -E '^# pull [a-z0-9-]+ -> ' "$tdir/share.sh")
+  done < <(grep -E '^# pull [a-z0-9-]+ -> ' "$tdir/handout.sh")
   changed=1
   while [[ $changed == 1 ]]; do
     changed=0
@@ -180,7 +183,7 @@ sec_table() { # the timing table, slowest first, and the run's total
 sec_init
 # share-test-abort-anchor: a truncation of this file ending here (everything above runs,
 # nothing below) must still make on_exit report ABORTED and exit 2, never a clean summary
-local_url() { echo "${1/https:\/\/$SHARE_HOSTNAME/http://127.0.0.1:$SHARE_PORT}"; }
+local_url() { echo "${1/https:\/\/$HANDOUT_HOSTNAME/http://127.0.0.1:$HANDOUT_PORT}"; }
 code() { curl -s -o /dev/null -w '%{http_code}' "$(local_url "$1")"; }
 hcode() { curl -s -o /dev/null -w '%{http_code}' -H "Host: $2" "$(local_url "$1")"; }
 header() { curl -s -D - -o /dev/null "$(local_url "$1")" | tr -d '\r' | awk -v h="$2" 'tolower($0) ~ "^"tolower(h)":" {sub(/^[^:]*: /, ""); print}'; }
@@ -205,7 +208,7 @@ state_schema_ok() { # state_schema_ok <json-file> <expected-state>: the full fie
     and (.shares | map(has("id") and has("name") and has("url") and has("kind") and has("expires")) | all)
   ' "$1" >/dev/null
 }
-lock_count() { find "$SHARE_ROOT" -maxdepth 1 -name '.lock-*' | grep -c .; }
+lock_count() { find "$HANDOUT_ROOT" -maxdepth 1 -name '.lock-*' | grep -c .; }
 perm() { stat -c '%a' "$@" 2>/dev/null || stat -f '%Lp' "$@"; }   # GNU first: on GNU, -f is filesystem status and would succeed
 wait_code() { # wait_code <expected> <url> [host]: poll the status for 5s, print the last one
   local c="" _
@@ -231,12 +234,12 @@ printf '# Math\n\nArea %sx^2%s.\n' '$' '$' >"$src/math.md"
 mkdir -p "$WORK/wt/docs" && echo '# Readme' >"$WORK/wt/docs/README.md" && echo '<p>docs</p>' >"$WORK/wt/docs/index.html"
 echo 'single' >"$WORK/wt/one.md"
 
-# A fake cloudflared: prints the banner URL (or dies when SHARE_FAKE_QUICK_URL=none), then idles.
+# A fake cloudflared: prints the banner URL (or dies when HANDOUT_FAKE_QUICK_URL=none), then idles.
 # Shared so a filtered run that skips "quick tunnel mode" still has QPATH for the sections that use it.
 mkdir -p "$WORK/fakebin"
 cat >"$WORK/fakebin/cloudflared" <<'EOF'
 #!/bin/bash
-u="${SHARE_FAKE_QUICK_URL:-fake-tunnel}"
+u="${HANDOUT_FAKE_QUICK_URL:-fake-tunnel}"
 [[ $u == none ]] && exit 1
 echo "INF |  https://$u.trycloudflare.com  |" >&2
 exec sleep 600
@@ -249,8 +252,8 @@ dir_url=$(bash "$SH" add "$src" 2>/dev/null | head -1)
 md_url=$(bash "$SH" add "$WORK/wt/one.md" | head -1)
 md_id=$(cut -d/ -f4 <<<"$md_url")
 docs_url=$(bash "$SH" add --ttl 1h "$WORK/wt/docs" | head -1)
-check "server auto-started" "0" "$([[ -f $SHARE_ROOT/serve.pid ]] && kill -0 "$(cat "$SHARE_ROOT/serve.pid")"; echo $?)"
-check "link carries a 6-hex id" "1" "$(grep -cE "^https://$SHARE_HOSTNAME/[0-9a-f]{6}/guide/\$" <<<"$dir_url")"
+check "server auto-started" "0" "$([[ -f $HANDOUT_ROOT/serve.pid ]] && kill -0 "$(cat "$HANDOUT_ROOT/serve.pid")"; echo $?)"
+check "link carries a 6-hex id" "1" "$(grep -cE "^https://$HANDOUT_HOSTNAME/[0-9a-f]{6}/guide/\$" <<<"$dir_url")"
 bash "$SH" add "$src/.env" >/dev/null 2>&1
 check "a bare dotfile is refused" 1 "$?"
 # add answers a when-does-it-end question without touching the link line callers parse
@@ -259,7 +262,7 @@ add_err=$(bash "$SH" add "$WORK/exp.md" 2>&1 >/dev/null); rc=$?
 check "add prints the expiry date on stderr, after the bare link on stdout" "0|1" "$rc|$(grep -c '^handout: expires [0-9]\{4\}-[0-9]\{2\}-[0-9]\{2\}$' <<<"$add_err")"
 add_err=$(bash "$SH" add --ttl never "$WORK/exp.md" 2>&1 >/dev/null)
 check "add --ttl never says expires never" "1" "$(grep -c '^handout: expires never$' <<<"$add_err")"
-awk -F'\t' '$2=="exp.md"{print $1}' "$SHARE_ROOT/index.tsv" | while IFS= read -r i; do bash "$SH" rm "$i" >/dev/null 2>&1; done
+awk -F'\t' '$2=="exp.md"{print $1}' "$HANDOUT_ROOT/index.tsv" | while IFS= read -r i; do bash "$SH" rm "$i" >/dev/null 2>&1; done
 fi
 
 if section "add: a missing path is named"; then
@@ -278,14 +281,14 @@ fi
 HL="$WORK/hl"; hl_port=$((base + 80))
 hl_env=()
 hl() { # hl <verb...>: the host-link profile; hl_env holds extra VAR=value pairs
-  env -u CLOUDFLARE_API_TOKEN SHARE_ROOT="$HL/root" SHARE_CONFIG_DIR="$HL/config" SHARE_PORT=$hl_port ${hl_env[@]+"${hl_env[@]}"} bash "$SH" "$@"
+  env -u CLOUDFLARE_API_TOKEN HANDOUT_ROOT="$HL/root" HANDOUT_CONFIG_DIR="$HL/config" HANDOUT_PORT=$hl_port ${hl_env[@]+"${hl_env[@]}"} bash "$SH" "$@"
 }
 hl_fresh() {
   hl stop >/dev/null 2>&1; rm -rf "$HL"; mkdir -p "$HL/root" "$HL/config" "$HL/bin"
   printf 'hostname=s.example.test\ntunnel_id=tid-hl\nzone=example.test\nport=%s\n' "$hl_port" >"$HL/config/config"
   echo one >"$HL/one.txt"; echo two >"$HL/two.txt"
 }
-hl_dry() { SHARE_HOST_DRY=1 hl "$@"; }
+hl_dry() { HANDOUT_HOST_DRY=1 hl "$@"; }
 hl_get() { # hl_get <host> <path> <expected code>: the code the profile's own Caddy answers for that Host, polled for 5 s
   local c="" _
   for _ in $(seq 1 50); do c="$(curl -s -o /dev/null -w '%{http_code}' -H "Host: $1" "http://127.0.0.1:$hl_port$2")"; [[ $c == "$3" ]] && break; sleep 0.1; done
@@ -348,7 +351,7 @@ m=""; prev=""; for a; do [[ $prev == --metrics ]] && m=$a; prev=$a; done
 exec caddy respond --listen "$m"
 EOF
 chmod +x "$CY/bin/cloudflared"
-cy() { env -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME HOME="$CY/home" SHARE_ROOT="$CY/root" SHARE_CONFIG_DIR="$CY/config" SHARE_HOSTS="${h%%.*}" SHARE_PORT="$CY_PORT" SHARE_TUNNEL=1 PATH="$CY/bin:$PATH" bash "$SH" "$@"; }
+cy() { env -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME HOME="$CY/home" HANDOUT_ROOT="$CY/root" HANDOUT_CONFIG_DIR="$CY/config" HANDOUT_HOSTS="${h%%.*}" HANDOUT_PORT="$CY_PORT" HANDOUT_TUNNEL=1 PATH="$CY/bin:$PATH" bash "$SH" "$@"; }
 cy_state() { cy state 2>/dev/null | jq -r '"\(.serve.phase) \(.ready)"'; }
 cy_up() { # cy_up: a fresh serve in the background, ready; cy_pid is serve's pid, cy_caddy its Caddy's; serve's exit status lands in $CY/rc
   local _ p; rm -rf "$CY/root" "$CY/config" "$CY/rc"; mkdir -p "$CY/root" "$CY/config"; cy_caddy=""
@@ -412,7 +415,7 @@ out=$(hl_cf HL_DNS=403 -- prune 2>&1)
 check "a login cert, no API token, the DNS delete refused: the expired link is down all the same" "404|0|0" "$(hl_get old.example.test /one.txt 404)|$(hl_rows old.example.test)|$([[ -e $HL/root/pub/$hl_old ]] && echo 1 || echo 0)"
 check "the refused delete was tried once, and the name waits for a token" "1|old.example.test |1" "$(grep -c '^DELETE /zones/z1/dns_records/r1' "$HL_API")|$(hl_wait)|$(grep -c "^handout: old.example.test is unpublished, but its DNS record and tunnel rule stay for now; .*handout prune" <<<"$out")"
 check "no lock is left" "0" "$(hl_locks)"
-: >"$HL_API"; hl_cf -- status >/dev/null 2>&1; hl_cf -- ls >/dev/null 2>&1; hl_cf SHARE_API_TOKEN_OFF=1 -- prune >/dev/null 2>&1
+: >"$HL_API"; hl_cf -- status >/dev/null 2>&1; hl_cf -- ls >/dev/null 2>&1; hl_cf HANDOUT_API_TOKEN_OFF=1 -- prune >/dev/null 2>&1
 check "status, ls and the hourly loop make no Cloudflare call for a waiting name" "0|old.example.test " "$(grep -c '^[A-Z]* /' "$HL_API")|$(hl_wait)"
 hl_cf CLOUDFLARE_API_TOKEN=stand-in HL_DNS=get -- prune >/dev/null 2>&1
 check "a DNS lookup that fails keeps the name waiting" "old.example.test " "$(hl_wait)"
@@ -432,7 +435,7 @@ check "a waiting name that a new link took is forgotten and its record kept" "0|
 # B14: a setup rerun once PUT a fixed two-rule ingress, dropping every --host rule so those links answered 404
 mkdir -p "$HL/nohome"
 : >"$HL_API"
-out=$(hl_cf HOME="$HL/nohome" SHARE_HOSTS=nobody CLOUDFLARE_API_TOKEN=stand-in -- setup s.example.test --no-service 2>&1); rc=$?
+out=$(hl_cf HOME="$HL/nohome" HANDOUT_HOSTS=nobody CLOUDFLARE_API_TOKEN=stand-in -- setup s.example.test --no-service 2>&1); rc=$?
 [[ $rc == 0 ]] || while IFS= read -r line; do echo "    setup: $line"; done <<<"$out"
 check "B14: a setup rerun under the API stand-in exits 0" "0" "$rc"
 check "B14: the rerun's ingress keeps the --host rule of the row still in the index" "1" \
@@ -445,7 +448,7 @@ check "B14: the rerun's ingress PUT body is valid JSON with the site rule first,
 # no --host rows: the ingress is the site rule and the catch-all, still valid JSON (the comma bug broke both cases)
 : >"$HL/root/index.tsv"
 : >"$HL_API"
-out=$(hl_cf HOME="$HL/nohome" SHARE_HOSTS=nobody CLOUDFLARE_API_TOKEN=stand-in -- setup s.example.test --no-service 2>&1); rc=$?
+out=$(hl_cf HOME="$HL/nohome" HANDOUT_HOSTS=nobody CLOUDFLARE_API_TOKEN=stand-in -- setup s.example.test --no-service 2>&1); rc=$?
 check "B14: a setup rerun with no --host rows exits 0" "0" "$rc"
 check "B14: the two-rule ingress is valid JSON, site rule first and catch-all last" "0" \
   "$(grep '^DATA .*\"ingress\":' "$HL_API" | tail -1 | sed 's/^DATA //' | jq -e '.config.ingress[0].hostname == "s.example.test" and (.config.ingress | length) == 2 and .config.ingress[1].service == "http_status:404"' >/dev/null; echo $?)"
@@ -453,20 +456,20 @@ hl stop >/dev/null 2>&1
 fi
 
 if section "compat: a five-column row still lists and removes"; then
-printf 'aa11bb\toldsnap\t%s\t2026-01-01\t0\n' "$WORK" >>"$SHARE_ROOT/index.tsv"
+printf 'aa11bb\toldsnap\t%s\t2026-01-01\t0\n' "$WORK" >>"$HANDOUT_ROOT/index.tsv"
 check "five-column row lists" "1" "$(bash "$SH" ls | grep -c aa11bb)"
 bash "$SH" rm aa11bb >/dev/null
-check "five-column row removes" "0" "$(grep -c aa11bb "$SHARE_ROOT/index.tsv")"
+check "five-column row removes" "0" "$(grep -c aa11bb "$HANDOUT_ROOT/index.tsv")"
 
-printf 'zzzzzz\tbroken\n' >>"$SHARE_ROOT/index.tsv"   # malformed: fewer than 5 tab fields
+printf 'zzzzzz\tbroken\n' >>"$HANDOUT_ROOT/index.tsv"   # malformed: fewer than 5 tab fields
 check "malformed row does not crash ls" "0" "$(bash "$SH" ls >/dev/null 2>&1; echo $?)"
 check "malformed row is skipped from ls" "0" "$(bash "$SH" ls | grep -c zzzzzz)"
-grep -v '^zzzzzz' "$SHARE_ROOT/index.tsv" >"$WORK/i" && mv "$WORK/i" "$SHARE_ROOT/index.tsv"
+grep -v '^zzzzzz' "$HANDOUT_ROOT/index.tsv" >"$WORK/i" && mv "$WORK/i" "$HANDOUT_ROOT/index.tsv"
 fi
 
 if section "compat: the share alias runs handout, silently"; then
 # Live launchd services and scripts call `share`; it is a relative symlink to handout and runs the same code
-# with no warning. Every call here inherits the suite's isolation (SHARE_ROOT, SHARE_CONFIG_DIR, stubbed services).
+# with no warning. Every call here inherits the suite's isolation (HANDOUT_ROOT, HANDOUT_CONFIG_DIR, stubbed services).
 ALIAS="$(dirname "$SH")/share"
 check "bin/share is a relative symlink to handout" "handout" "$(readlink "$ALIAS")"
 check "the alias and handout print the same version" "$(bash "$SH" version)" "$(bash "$ALIAS" version)"
@@ -482,31 +485,31 @@ fi
 if section "forged rows: a newline path is refused, untrusted rows never reach a reader"; then
 nl_dir="$WORK/wt/evil"$'\n'"row"
 mkdir -p "$nl_dir" && echo x >"$nl_dir/f.txt"
-idx_before=$(cksum <"$SHARE_ROOT/index.tsv")
+idx_before=$(cksum <"$HANDOUT_ROOT/index.tsv")
 out=$(bash "$SH" add "$nl_dir/f.txt" 2>&1 1>/dev/null); rc=$?
 check "a newline in a parent folder is refused" "1" "$rc"
 check "the refusal names paths" "1" "$(grep -c 'paths with tabs or newlines' <<<"$out")"
-check "the refusal leaves the index unchanged" "$idx_before" "$(cksum <"$SHARE_ROOT/index.tsv")"
+check "the refusal leaves the index unchanged" "$idx_before" "$(cksum <"$HANDOUT_ROOT/index.tsv")"
 {
   printf '..\tforged-dotdot\t/x\t2026-01-01\t0\thost=dd.example.test\n'                     # id is not 6 hex
-  printf 'f0f0f1\tforged-main\thttp://127.0.0.1:19993\t2026-01-01\t0\tlive host=%s\n' "$SHARE_HOSTNAME"
+  printf 'f0f0f1\tforged-main\thttp://127.0.0.1:19993\t2026-01-01\t0\tlive host=%s\n' "$HANDOUT_HOSTNAME"
   printf 'f0f0f2\tforged-badhost\t/x\t2026-01-01\t0\thost=Bad_Host{\n'                     # not a hostname
-} >>"$SHARE_ROOT/index.tsv"
+} >>"$HANDOUT_ROOT/index.tsv"
 bash "$SH" refresh "$(cut -d/ -f4 <<<"$md_url")" >/dev/null 2>&1   # re-renders the Caddyfile with the forged rows present
 check "forged rows absent from ls" "0" "$(bash "$SH" ls | grep -c 'forged-\|f0f0f\|dd\.example')"
-check "forged rows absent from the Caddyfile" "0" "$(grep -c "dd\.example\.test\|19993\|Bad_Host\|^http://$SHARE_HOSTNAME:$SHARE_PORT {" "$SHARE_ROOT/Caddyfile")"
+check "forged rows absent from the Caddyfile" "0" "$(grep -c "dd\.example\.test\|19993\|Bad_Host\|^http://$HANDOUT_HOSTNAME:$HANDOUT_PORT {" "$HANDOUT_ROOT/Caddyfile")"
 bash "$SH" state >"$WORK/forged.json"
 check "forged rows absent from state" "0" "$(jq '[.shares[] | select(.name | startswith("forged-"))] | length' "$WORK/forged.json")"
 check "forged rows counted in skipped" "3" "$(jq '.skipped' "$WORK/forged.json")"
-grep -v $'\tforged-' "$SHARE_ROOT/index.tsv" >"$WORK/i" && mv "$WORK/i" "$SHARE_ROOT/index.tsv"
+grep -v $'\tforged-' "$HANDOUT_ROOT/index.tsv" >"$WORK/i" && mv "$WORK/i" "$HANDOUT_ROOT/index.tsv"
 hostrm_probe="$WORK/hostrm-probe.sh"
 {
   sed -n '/^die() {/p' "$SH"
   sed -n '/^host_rm() {/,/^}/p' "$SH"
   # shellcheck disable=SC2016 # literal code for the probe script, not this shell's expansion
-  echo 'host_name="$1" root="$2" SHARE_HOST_DRY=1; host_lock() { :; }; host_unlock() { :; }; host_rm "$1"'
+  echo 'host_name="$1" root="$2" HANDOUT_HOST_DRY=1; host_lock() { :; }; host_unlock() { :; }; host_rm "$1"'
 } >"$hostrm_probe"
-out=$(bash "$hostrm_probe" "$SHARE_HOSTNAME" "$WORK/hostrm-root" 2>&1); rc=$?
+out=$(bash "$hostrm_probe" "$HANDOUT_HOSTNAME" "$WORK/hostrm-root" 2>&1); rc=$?
 check "host_rm refuses the main hostname" "1" "$rc"
 check "host_rm refusal names it" "1" "$(grep -c 'is the main hostname' <<<"$out")"
 check "host_rm refusal made no call" "0" "$([[ -e $WORK/hostrm-root/host-calls.log ]] && echo 1 || echo 0)"
@@ -517,18 +520,18 @@ check "folder page" 200 "$(code "$dir_url")"
 check "asset" 200 "$(code "${dir_url}img/a.txt")"
 check "dotfile skipped" 404 "$(code "${dir_url}.env")"
 check "outside symlink skipped" 404 "$(code "${dir_url}leak.txt")"
-check "root has no listing" 404 "$(code "https://$SHARE_HOSTNAME/")"
-check "index.tsv not served" 404 "$(code "https://$SHARE_HOSTNAME/index.tsv")"
+check "root has no listing" 404 "$(code "https://$HANDOUT_HOSTNAME/")"
+check "index.tsv not served" 404 "$(code "https://$HANDOUT_HOSTNAME/index.tsv")"
 check "Cache-Control" "no-store" "$(header "$dir_url" Cache-Control)"
 check "X-Robots-Tag" "noindex, nofollow" "$(header "$dir_url" X-Robots-Tag)"
-check "admin socket, not admin off" "0" "$(grep -c 'admin off' "$SHARE_ROOT/Caddyfile")"
-check "admin socket exists" "1" "$([[ -S $SHARE_ROOT/admin.sock ]] && echo 1 || echo 0)"
-check "/healthz responds ok" 200 "$(code "https://$SHARE_HOSTNAME/healthz")"
+check "admin socket, not admin off" "0" "$(grep -c 'admin off' "$HANDOUT_ROOT/Caddyfile")"
+check "admin socket exists" "1" "$([[ -S $HANDOUT_ROOT/admin.sock ]] && echo 1 || echo 0)"
+check "/healthz responds ok" 200 "$(code "https://$HANDOUT_HOSTNAME/healthz")"
 check "main host block has handle /healthz before the catch-all" "1" \
-  "$(awk '/^http:\/\//{f=1} f && /handle \/healthz/{print NR; exit} f && /^\thandle \{/{exit}' "$SHARE_ROOT/Caddyfile" | grep -c .)"
-check "main host block names the hostname and loopback, never any Host" "1" "$(grep -c "^http://$SHARE_HOSTNAME:$SHARE_PORT, http://127.0.0.1:$SHARE_PORT, http://localhost:$SHARE_PORT {" "$SHARE_ROOT/Caddyfile")"
+  "$(awk '/^http:\/\//{f=1} f && /handle \/healthz/{print NR; exit} f && /^\thandle \{/{exit}' "$HANDOUT_ROOT/Caddyfile" | grep -c .)"
+check "main host block names the hostname and loopback, never any Host" "1" "$(grep -c "^http://$HANDOUT_HOSTNAME:$HANDOUT_PORT, http://127.0.0.1:$HANDOUT_PORT, http://localhost:$HANDOUT_PORT {" "$HANDOUT_ROOT/Caddyfile")"
 check "a foreign Host gets the 404 catch-all, not the pub tree" 404 "$(hcode "$dir_url" other.example.test)"
-check "the hostname itself answers" 200 "$(hcode "$dir_url" "$SHARE_HOSTNAME")"
+check "the hostname itself answers" 200 "$(hcode "$dir_url" "$HANDOUT_HOSTNAME")"
 fi
 
 if section "markdown"; then
@@ -572,7 +575,7 @@ check "hits by link" "1" "$(bash "$SH" hits "$dir_url" | grep -cE '^[1-9][0-9]* 
 bash "$SH" add --ttl 3x "$WORK/wt/one.md" >/dev/null 2>&1
 check "bad ttl rejected" 1 "$?"
 docs_id=$(cut -d/ -f4 <<<"$docs_url")
-awk -F'\t' -v OFS='\t' -v id="$docs_id" '$1 == id {$5 = 1} {print}' "$SHARE_ROOT/index.tsv" >"$WORK/i" && mv "$WORK/i" "$SHARE_ROOT/index.tsv"
+awk -F'\t' -v OFS='\t' -v id="$docs_id" '$1 == id {$5 = 1} {print}' "$HANDOUT_ROOT/index.tsv" >"$WORK/i" && mv "$WORK/i" "$HANDOUT_ROOT/index.tsv"
 bash "$SH" prune >/dev/null
 check "expired share pruned" 404 "$(code "$docs_url")"
 bash "$SH" rm "$dir_url" >/dev/null
@@ -595,7 +598,7 @@ for round in 1 2 3 4 5 6 7 8 9 10; do
   wait "$rm_pid"; rm_rc=$?
   wait "$refresh_pid"
   { [[ $rm_rc -eq 0 ]] && grep -qx "unpublished $race_id" "$WORK/race.rm.$round"; } || race_bad=1
-  [[ -e "$SHARE_ROOT/pub/$race_id" ]] && race_bad=1
+  [[ -e "$HANDOUT_ROOT/pub/$race_id" ]] && race_bad=1
 done
 check "refresh racing rm: rm always succeeds and pub/<id> never survives" "0" "$race_bad"
 fi
@@ -620,7 +623,7 @@ check "backend fixture answers" "0" "$(wait_for_port "$FIX_PORT"; echo $?)"
 
 live_url=$(bash "$SH" add "$FIX_PORT" 2>"$WORK/err" | head -1)
 live_id=$(cut -d/ -f4 <<<"$live_url")
-check "live link ends /<id>/" "1" "$(grep -cE "^https://$SHARE_HOSTNAME/[0-9a-f]{6}/\$" <<<"$live_url")"
+check "live link ends /<id>/" "1" "$(grep -cE "^https://$HANDOUT_HOSTNAME/[0-9a-f]{6}/\$" <<<"$live_url")"
 check "live warning on stderr" "1" "$(grep -c 'live share: anyone with the link reaches 127.0.0.1' "$WORK/err")"
 check "absolute-paths caveat" "1" "$(grep -c 'absolute asset paths' "$WORK/err")"
 check "no dead-port warning when a listener answers on the port" "0" "$(grep -c 'nothing answers on 127.0.0.1' "$WORK/err")"
@@ -630,16 +633,16 @@ check "live row in ls" "1" "$(bash "$SH" ls | grep -c "live -> http://127.0.0.1:
 out=$(bash "$SH" add 80 2>&1 1>/dev/null); rc=$?
 check "add 80 refused" "1" "$rc"
 check "80 reason named" "1" "$(grep -c 'below 1024' <<<"$out")"
-out=$(bash "$SH" add "$SHARE_PORT" 2>&1 1>/dev/null); rc=$?
+out=$(bash "$SH" add "$HANDOUT_PORT" 2>&1 1>/dev/null); rc=$?
 check "add caddy port refused" "1" "$rc"
 check "caddy port reason" "1" "$(grep -c 'own port' <<<"$out")"
-out=$(bash "$SH" add $((SHARE_PORT + 1)) 2>&1 1>/dev/null); rc=$?
+out=$(bash "$SH" add $((HANDOUT_PORT + 1)) 2>&1 1>/dev/null); rc=$?
 check "add metrics port refused" "1" "$rc"
 check "metrics port reason" "1" "$(grep -c 'metrics' <<<"$out")"
 out=$(bash "$SH" add 99999 2>&1 1>/dev/null); rc=$?
 check "add 99999 refused" "1" "$rc"
 check "99999 reason" "1" "$(grep -c '65535' <<<"$out")"
-check "refused adds left no rows" "1" "$(awk -F'\t' '$6 ~ /live/' "$SHARE_ROOT/index.tsv" | wc -l | tr -d ' ')"
+check "refused adds left no rows" "1" "$(awk -F'\t' '$6 ~ /live/' "$HANDOUT_ROOT/index.tsv" | wc -l | tr -d ' ')"
 
 out=$(bash "$SH" refresh "$live_id" 2>&1 1>/dev/null); rc=$?
 check "refresh live exits 0" "0" "$rc"
@@ -660,7 +663,7 @@ check "hits counts live share" "1" "$(bash "$SH" hits "$hits_id" | grep -cE '^2 
 
 # hits --others: a fetch from this machine (loopback, no Cf-Connecting-Ip) is the owner's own, a tunneled one is not
 check "hits --others drops the owner's own loopback requests" "1" "$(bash "$SH" hits "$hits_id" --others | grep -cE '^0 hits')"
-printf '{"request":{"uri":"/%s/hello.txt","host":"%s","headers":{"Cf-Connecting-Ip":["9.9.9.9"]},"remote_ip":"9.9.9.9"},"status":200,"ts":%s}\n' "$hits_id" "$SHARE_HOSTNAME" "$(date +%s)" >>"$SHARE_ROOT/access.log"
+printf '{"request":{"uri":"/%s/hello.txt","host":"%s","headers":{"Cf-Connecting-Ip":["9.9.9.9"]},"remote_ip":"9.9.9.9"},"status":200,"ts":%s}\n' "$hits_id" "$HANDOUT_HOSTNAME" "$(date +%s)" >>"$HANDOUT_ROOT/access.log"
 check "hits --others still counts a real visitor" "1" "$(bash "$SH" hits "$hits_id" --others | grep -cE '^1 hit, 1 visitor')"
 check "hits without --others counts every request" "1" "$(bash "$SH" hits "$hits_id" | grep -cE '^3 hits, 2 visitors')"
 fi
@@ -687,8 +690,8 @@ new_hits_jq() { # new_hits_jq <log> <id> <fqdn> [others]: the streamed program b
 check "streamed hits == slurped, empty log" "$(old_hits_jq "$WORK/hits-empty.log" abc123 "")" "$(new_hits_jq "$WORK/hits-empty.log" abc123 "")"
 printf '{"request":{"uri":"/other000/x","host":"s.example.test","headers":{"Cf-Connecting-Ip":["1.2.3.4"]}},"status":200,"ts":1700000000}\n' >"$WORK/hits-nomatch.log"
 check "streamed hits == slurped, non-matching share" "$(old_hits_jq "$WORK/hits-nomatch.log" notpresent "")" "$(new_hits_jq "$WORK/hits-nomatch.log" notpresent "")"
-check "streamed hits == slurped, real access log" "$(old_hits_jq "$SHARE_ROOT/access.log" "$hits_id" "")" "$(new_hits_jq "$SHARE_ROOT/access.log" "$hits_id" "")"
-check "handout hits (now streamed) matches the slurped reference" "$(old_hits_jq "$SHARE_ROOT/access.log" "$hits_id" "")" "$(bash "$SH" hits "$hits_id")"
+check "streamed hits == slurped, real access log" "$(old_hits_jq "$HANDOUT_ROOT/access.log" "$hits_id" "")" "$(new_hits_jq "$HANDOUT_ROOT/access.log" "$hits_id" "")"
+check "handout hits (now streamed) matches the slurped reference" "$(old_hits_jq "$HANDOUT_ROOT/access.log" "$hits_id" "")" "$(bash "$SH" hits "$hits_id")"
 
 bash "$SH" add 19991 >"$WORK/o19" 2>"$WORK/e19"; rc=$?
 dead_url=$(head -1 "$WORK/o19")
@@ -699,15 +702,15 @@ fi
 
 if section "concurrent writers"; then
 # Live rows are the ones the Caddyfile names by id (handle_path /<id>/*), so the render is checkable.
-all_ids() { cut -f1 "$SHARE_ROOT/index.tsv" | sort; }
-live_ids() { awk -F'\t' '$6 ~ /(^| )live( |$)/ && $6 !~ /host=/ {print $1}' "$SHARE_ROOT/index.tsv" | sort; }
-caddy_ids() { sed -n 's|^	handle_path /\([0-9a-f]*\)/\* {$|\1|p' "$SHARE_ROOT/Caddyfile" | sort; }
+all_ids() { cut -f1 "$HANDOUT_ROOT/index.tsv" | sort; }
+live_ids() { awk -F'\t' '$6 ~ /(^| )live( |$)/ && $6 !~ /host=/ {print $1}' "$HANDOUT_ROOT/index.tsv" | sort; }
+caddy_ids() { sed -n 's|^	handle_path /\([0-9a-f]*\)/\* {$|\1|p' "$HANDOUT_ROOT/Caddyfile" | sort; }
 # Inert rows (no payload, not live, never expire) stretch every render to ~100ms, so the
 # first remover can be caught mid-publish below.
-for n in $(seq 100 159); do printf 'fad%s\tpad\t/nonexistent\t2026-01-01\t0\t\n' "$n"; done >>"$SHARE_ROOT/index.tsv"
+for n in $(seq 100 159); do printf 'fad%s\tpad\t/nonexistent\t2026-01-01\t0\t\n' "$n"; done >>"$HANDOUT_ROOT/index.tsv"
 first_gone() { # first_gone <ids>: one of the ids no longer in the index
   awk -F'\t' -v ids="$1" 'BEGIN {n = split(ids, a, " "); for (i = 1; i <= n; i++) w[a[i]] = 1}
-    {delete w[$1]} END {for (k in w) {print k; exit}}' "$SHARE_ROOT/index.tsv"
+    {delete w[$1]} END {for (k in w) {print k; exit}}' "$HANDOUT_ROOT/index.tsv"
 }
 for round in 1 2; do
   old_ids=""
@@ -727,7 +730,7 @@ for round in 1 2; do
   for _ in $(seq 1 500); do gone=$(first_gone "$old_ids"); [[ -n $gone ]] && break; sleep 0.01; done
   frozen=$(cat "$WORK/rmpid$round/$gone")
   sleep 0.05; kill -STOP "$frozen"
-  if [[ $(readlink "$SHARE_ROOT/.lock-index" 2>/dev/null) == "$frozen" ]]; then sleep 0.3
+  if [[ $(readlink "$HANDOUT_ROOT/.lock-index" 2>/dev/null) == "$frozen" ]]; then sleep 0.3
   else
     for _ in $(seq 1 100); do
       busy=0; for q in $pids; do [[ $q != "$frozen" ]] && kill -0 "$q" 2>/dev/null && busy=1; done
@@ -743,13 +746,13 @@ for round in 1 2; do
   check "round $round: Caddyfile lists exactly the surviving live ids" "$(live_ids)" "$(caddy_ids)"
   check "round $round: no lock left behind" "0" "$(lock_count)"
 done
-grep -v $'\tpad\t' "$SHARE_ROOT/index.tsv" >"$WORK/i" && mv "$WORK/i" "$SHARE_ROOT/index.tsv"
+grep -v $'\tpad\t' "$HANDOUT_ROOT/index.tsv" >"$WORK/i" && mv "$WORK/i" "$HANDOUT_ROOT/index.tsv"
 
 sh -c 'exit 0' & dead=$!; wait "$dead"
-ln -s "$dead" "$SHARE_ROOT/.lock-index"
+ln -s "$dead" "$HANDOUT_ROOT/.lock-index"
 bash "$SH" add 19131 >/dev/null 2>&1; rc=$?
 check "a dead holder's index lock is broken, add succeeds" "0" "$rc"
-check "the add behind the dead lock wrote its row" "1" "$(grep -c 'localhost:19131' "$SHARE_ROOT/index.tsv")"
+check "the add behind the dead lock wrote its row" "1" "$(grep -c 'localhost:19131' "$HANDOUT_ROOT/index.tsv")"
 check "the broken lock is gone" "0" "$(lock_count)"
 fi
 
@@ -796,7 +799,7 @@ mm_url=$("$SH" add "$mm_dir" 2>/dev/null | head -1)   # run by its own shebang, 
 mm_id=$(cut -d/ -f4 <<<"$mm_url")
 check "media folder answers" "200" "$(wait_code 200 "$mm_url")"
 mm_body=$(curl -s "$(local_url "$mm_url")")
-check "media: the generated-listing marker stays exact on line 1" "1" "$(head -1 "$SHARE_ROOT/pub/$mm_id/mediafolder/index.html" | grep -c '<title>index</title>')"
+check "media: the generated-listing marker stays exact on line 1" "1" "$(head -1 "$HANDOUT_ROOT/pub/$mm_id/mediafolder/index.html" | grep -c '<title>index</title>')"
 check "media: a video is an inline player with its attributes" "1" "$(grep -o '<video controls playsinline preload="metadata" src="clip.mp4#t=0.1"' <<<"$mm_body" | wc -l | tr -d ' ')"
 check "media: the video has a download link" "1" "$(grep -c 'href="clip.mp4" download>Download</a>' <<<"$mm_body")"
 check "media: the video src carries #t=0.1 for a first frame, and nothing else does" "1 1 1 1" "$(grep -c 'preload="metadata" src="clip.mp4#t=0.1"></video>' <<<"$mm_body") $(grep -o '#t=0.1' <<<"$mm_body" | wc -l | tr -d ' ') $(grep -c '<a class="n" href="clip.mp4">clip.mp4</a>' <<<"$mm_body") $(grep -c 'href="clip.mp4" download>Download</a>' <<<"$mm_body")"
@@ -821,7 +824,7 @@ check "a folder with its own index.html answers" "200" "$(wait_code 200 "$oi_url
 check "a folder with its own index.html keeps it byte for byte" "<h1>mine</h1>" "$(curl -s "$(local_url "$oi_url")")"
 mkdir -p "$WORK/noidxmedia" && echo p >"$WORK/noidxmedia/pic.png" && echo t >"$WORK/noidxmedia/t.txt"
 bash "$SH" add --no-index "$WORK/noidxmedia" >/dev/null 2>&1
-check "--no-index on a media folder writes no index.html" "0" "$(find "$SHARE_ROOT/pub" -path '*noidxmedia/index.html' | wc -l | tr -d ' ')"
+check "--no-index on a media folder writes no index.html" "0" "$(find "$HANDOUT_ROOT/pub" -path '*noidxmedia/index.html' | wc -l | tr -d ' ')"
 
 # hostile names: quotes, markup, spaces, unicode; a name with a slash cannot exist, so no closing tag
 hos="$WORK/hostile"
@@ -885,125 +888,125 @@ fi
 
 if section "own hostname (dry)"; then
 mkdir -p "$WORK/dist" && echo '<h1>spa</h1>' >"$WORK/dist/index.html"
-: >"$SHARE_ROOT/host-calls.log"
-host_url=$(SHARE_HOST_DRY=1 bash "$SH" add "$WORK/dist" --host app.example.test 2>/dev/null | head -1)
-host_id=$(awk -F'\t' '$6 ~ /host=app\.example\.test/ {print $1}' "$SHARE_ROOT/index.tsv")
+: >"$HANDOUT_ROOT/host-calls.log"
+host_url=$(HANDOUT_HOST_DRY=1 bash "$SH" add "$WORK/dist" --host app.example.test 2>/dev/null | head -1)
+host_id=$(awk -F'\t' '$6 ~ /host=app\.example\.test/ {print $1}' "$HANDOUT_ROOT/index.tsv")
 check "host link is the fqdn" "https://app.example.test/" "$host_url"
 check "host row in ls" "1" "$(bash "$SH" ls | grep -c 'https://app.example.test/')"
-check "deep link serves index.html" "<h1>spa</h1>" "$(wait_code 200 "http://127.0.0.1:$SHARE_PORT/deep/link" app.example.test >/dev/null; curl -s -H 'Host: app.example.test' "http://127.0.0.1:$SHARE_PORT/deep/link")"
-put_ln=$(grep -n 'PUT ingress +1' "$SHARE_ROOT/host-calls.log" | cut -d: -f1)
-post_ln=$(grep -n 'POST CNAME' "$SHARE_ROOT/host-calls.log" | cut -d: -f1)
+check "deep link serves index.html" "<h1>spa</h1>" "$(wait_code 200 "http://127.0.0.1:$HANDOUT_PORT/deep/link" app.example.test >/dev/null; curl -s -H 'Host: app.example.test' "http://127.0.0.1:$HANDOUT_PORT/deep/link")"
+put_ln=$(grep -n 'PUT ingress +1' "$HANDOUT_ROOT/host-calls.log" | cut -d: -f1)
+post_ln=$(grep -n 'POST CNAME' "$HANDOUT_ROOT/host-calls.log" | cut -d: -f1)
 check "ingress PUT before CNAME POST" "1" "$([[ -n $put_ln && -n $post_ln && $put_ln -lt $post_ln ]] && echo 1 || echo 0)"
 
-SHARE_HOST_DRY=1 bash "$SH" rm "$host_id" >/dev/null
-del_ln=$(grep -n 'DELETE CNAME' "$SHARE_ROOT/host-calls.log" | cut -d: -f1)
-prm_ln=$(grep -n 'PUT ingress -1' "$SHARE_ROOT/host-calls.log" | cut -d: -f1)
+HANDOUT_HOST_DRY=1 bash "$SH" rm "$host_id" >/dev/null
+del_ln=$(grep -n 'DELETE CNAME' "$HANDOUT_ROOT/host-calls.log" | cut -d: -f1)
+prm_ln=$(grep -n 'PUT ingress -1' "$HANDOUT_ROOT/host-calls.log" | cut -d: -f1)
 check "DELETE CNAME before ingress PUT" "1" "$([[ -n $del_ln && -n $prm_ln && $del_ln -lt $prm_ln ]] && echo 1 || echo 0)"
-check "host share 404 after rm" "404" "$(wait_code 404 "http://127.0.0.1:$SHARE_PORT/deep/link" app.example.test)"
+check "host share 404 after rm" "404" "$(wait_code 404 "http://127.0.0.1:$HANDOUT_PORT/deep/link" app.example.test)"
 
-out=$(SHARE_HOST_DRY=1 bash "$SH" add --host dev.s.example.test "$WORK/dist" 2>&1 1>/dev/null); rc=$?
+out=$(HANDOUT_HOST_DRY=1 bash "$SH" add --host dev.s.example.test "$WORK/dist" 2>&1 1>/dev/null); rc=$?
 check "two-label host refused" "1" "$rc"
 check "one-label message" "1" "$(grep -c 'one label under' <<<"$out")"
-out=$(SHARE_HOST_DRY=1 bash "$SH" add --host other.zone "$WORK/dist" 2>&1 1>/dev/null); rc=$?
+out=$(HANDOUT_HOST_DRY=1 bash "$SH" add --host other.zone "$WORK/dist" 2>&1 1>/dev/null); rc=$?
 check "foreign zone refused" "1" "$rc"
 check "one-label message again" "1" "$(grep -c 'one label under' <<<"$out")"
 
-idx_before_main=$(cksum <"$SHARE_ROOT/index.tsv")
-out=$(SHARE_HOST_DRY=1 bash "$SH" add --host "$SHARE_HOSTNAME" "$WORK/dist" 2>&1 1>/dev/null); rc=$?
+idx_before_main=$(cksum <"$HANDOUT_ROOT/index.tsv")
+out=$(HANDOUT_HOST_DRY=1 bash "$SH" add --host "$HANDOUT_HOSTNAME" "$WORK/dist" 2>&1 1>/dev/null); rc=$?
 check "--host the main hostname is refused" "1" "$rc"
 check "main hostname message" "1" "$(grep -c 'cannot be the main hostname' <<<"$out")"
-check "no row for the main hostname host" "$idx_before_main" "$(cksum <"$SHARE_ROOT/index.tsv")"
+check "no row for the main hostname host" "$idx_before_main" "$(cksum <"$HANDOUT_ROOT/index.tsv")"
 
 out=$(env -u CLOUDFLARE_API_TOKEN bash "$SH" add --host nope.example.test "$WORK/dist" 2>&1 1>/dev/null); rc=$?
 check "no credential refused" "1" "$rc"
-check "no row for refused host" "0" "$(grep -c 'nope.example.test' "$SHARE_ROOT/index.tsv")"
+check "no row for refused host" "0" "$(grep -c 'nope.example.test' "$HANDOUT_ROOT/index.tsv")"
 
-SHARE_HOST_DRY=1 bash "$SH" add "$WORK/dist" --host die.example.test >/dev/null 2>&1
-die_id=$(awk -F'\t' '$6 ~ /host=die\.example\.test/ {print $1}' "$SHARE_ROOT/index.tsv")
-cat >"$SHARE_ROOT/host-fixture.json" <<EOF
-{"config":{"ingress":[{"service":"http_status:404"},{"hostname":"s.example.test","service":"http://127.0.0.1:$SHARE_PORT"}]}}
+HANDOUT_HOST_DRY=1 bash "$SH" add "$WORK/dist" --host die.example.test >/dev/null 2>&1
+die_id=$(awk -F'\t' '$6 ~ /host=die\.example\.test/ {print $1}' "$HANDOUT_ROOT/index.tsv")
+cat >"$HANDOUT_ROOT/host-fixture.json" <<EOF
+{"config":{"ingress":[{"service":"http_status:404"},{"hostname":"s.example.test","service":"http://127.0.0.1:$HANDOUT_PORT"}]}}
 EOF
-: >"$SHARE_ROOT/host-calls.log"
-out=$(SHARE_HOST_DRY=1 bash "$SH" add "$WORK/dist" --host broken.example.test 2>&1 1>/dev/null); rc=$?
+: >"$HANDOUT_ROOT/host-calls.log"
+out=$(HANDOUT_HOST_DRY=1 bash "$SH" add "$WORK/dist" --host broken.example.test 2>&1 1>/dev/null); rc=$?
 check "tampered ingress refused" "1" "$rc"
 check "dashboard hint" "1" "$(grep -c 'dashboard' <<<"$out")"
-check "no PUT logged" "0" "$(grep -c PUT "$SHARE_ROOT/host-calls.log")"
-SHARE_HOST_DRY=1 bash "$SH" rm "$die_id" >/dev/null 2>&1; rc=$?
+check "no PUT logged" "0" "$(grep -c PUT "$HANDOUT_ROOT/host-calls.log")"
+HANDOUT_HOST_DRY=1 bash "$SH" rm "$die_id" >/dev/null 2>&1; rc=$?
 check "host_rm on tampered ingress dies" "1" "$rc"
 check "host_rm die leaves neither .lock-host nor .lock-index" "0" "$(lock_count)"
-awk -F'\t' -v OFS='\t' -v id="$die_id" '$1 == id {$5 = 1} {print}' "$SHARE_ROOT/index.tsv" >"$WORK/i" && mv "$WORK/i" "$SHARE_ROOT/index.tsv"
+awk -F'\t' -v OFS='\t' -v id="$die_id" '$1 == id {$5 = 1} {print}' "$HANDOUT_ROOT/index.tsv" >"$WORK/i" && mv "$WORK/i" "$HANDOUT_ROOT/index.tsv"
 # both shells: bash 5.3 and 3.2 differ on EXIT traps in pipeline subshells
 for b in bash /bin/bash; do
-  out=$(SHARE_HOST_DRY=1 "$b" "$SH" prune 2>&1 1>/dev/null)
+  out=$(HANDOUT_HOST_DRY=1 "$b" "$SH" prune 2>&1 1>/dev/null)
   check "prune names the edited ingress for the expired host row, or for its waiting name ($b)" "1" "$(grep -c 'tunnel ingress was edited outside handout' <<<"$out")"
   check "a die inside prune's pipeline leaves no lock ($b)" "0" "$(lock_count)"
 done
-check "the expired row is gone and its name waits" "0|die.example.test" "$(grep -c 'die.example.test' "$SHARE_ROOT/index.tsv")|$(cat "$SHARE_ROOT/host-pending" 2>/dev/null)"
-rm -f "$SHARE_ROOT/host-fixture.json"
-SHARE_HOST_DRY=1 bash "$SH" prune >/dev/null 2>&1
-check "the waiting name is cleared once ingress is sane" "0" "$([[ -e $SHARE_ROOT/host-pending ]] && echo 1 || echo 0)"
+check "the expired row is gone and its name waits" "0|die.example.test" "$(grep -c 'die.example.test' "$HANDOUT_ROOT/index.tsv")|$(cat "$HANDOUT_ROOT/host-pending" 2>/dev/null)"
+rm -f "$HANDOUT_ROOT/host-fixture.json"
+HANDOUT_HOST_DRY=1 bash "$SH" prune >/dev/null 2>&1
+check "the waiting name is cleared once ingress is sane" "0" "$([[ -e $HANDOUT_ROOT/host-pending ]] && echo 1 || echo 0)"
 
-mkdir "$SHARE_ROOT/.lock-host"
-out=$(SHARE_HOST_DRY=1 SHARE_HOST_LOCK_TIMEOUT=1 bash "$SH" add "$WORK/dist" --host locked.example.test 2>&1 1>/dev/null); rc=$?
+mkdir "$HANDOUT_ROOT/.lock-host"
+out=$(HANDOUT_HOST_DRY=1 HANDOUT_HOST_LOCK_TIMEOUT=1 bash "$SH" add "$WORK/dist" --host locked.example.test 2>&1 1>/dev/null); rc=$?
 check "held lock refuses" "1" "$rc"
 check "lock message" "1" "$(grep -c 'another handout command holds the host lock' <<<"$out")"
-rmdir "$SHARE_ROOT/.lock-host"
-ln -s $$ "$SHARE_ROOT/.lock-host"   # a live holder: this suite's own pid
-out=$(SHARE_HOST_DRY=1 SHARE_HOST_LOCK_TIMEOUT=1 bash "$SH" add "$WORK/dist" --host locked.example.test 2>&1 1>/dev/null); rc=$?
+rmdir "$HANDOUT_ROOT/.lock-host"
+ln -s $$ "$HANDOUT_ROOT/.lock-host"   # a live holder: this suite's own pid
+out=$(HANDOUT_HOST_DRY=1 HANDOUT_HOST_LOCK_TIMEOUT=1 bash "$SH" add "$WORK/dist" --host locked.example.test 2>&1 1>/dev/null); rc=$?
 check "live pid lock refuses" "1" "$rc"
-check "live lock kept" "$$" "$(readlink "$SHARE_ROOT/.lock-host")"
-rm -f "$SHARE_ROOT/.lock-host"
+check "live lock kept" "$$" "$(readlink "$HANDOUT_ROOT/.lock-host")"
+rm -f "$HANDOUT_ROOT/.lock-host"
 sh -c 'exit 0' & dead=$!; wait "$dead"
-ln -s "$dead" "$SHARE_ROOT/.lock-host"
-SHARE_HOST_DRY=1 bash "$SH" add "$WORK/dist" --host stale.example.test >/dev/null 2>&1; rc=$?
+ln -s "$dead" "$HANDOUT_ROOT/.lock-host"
+HANDOUT_HOST_DRY=1 bash "$SH" add "$WORK/dist" --host stale.example.test >/dev/null 2>&1; rc=$?
 check "a dead holder's host lock is broken, add succeeds" "0" "$rc"
 check "no lock after the stale break" "0" "$(lock_count)"
-stale_id=$(awk -F'\t' '$6 ~ /host=stale\.example\.test/ {print $1}' "$SHARE_ROOT/index.tsv")
-SHARE_HOST_DRY=1 bash "$SH" rm "$stale_id" >/dev/null 2>&1
+stale_id=$(awk -F'\t' '$6 ~ /host=stale\.example\.test/ {print $1}' "$HANDOUT_ROOT/index.tsv")
+HANDOUT_HOST_DRY=1 bash "$SH" rm "$stale_id" >/dev/null 2>&1
 fi
 
 if section "serve restart renders live and host rows"; then
-SHARE_HOST_DRY=1 bash "$SH" add "$WORK/dist" --host fresh.example.test >/dev/null 2>&1
+HANDOUT_HOST_DRY=1 bash "$SH" add "$WORK/dist" --host fresh.example.test >/dev/null 2>&1
 bash "$SH" stop >/dev/null
 bash "$SH" start >/dev/null
-check "Caddyfile has handle_path" "1" "$(grep -q 'handle_path' "$SHARE_ROOT/Caddyfile" && echo 1 || echo 0)"
-check "Caddyfile has the host block" "1" "$(grep -c 'http://fresh.example.test:' "$SHARE_ROOT/Caddyfile")"
-check "no admin off" "0" "$(grep -c 'admin off' "$SHARE_ROOT/Caddyfile")"
-check "fresh host answers after restart" "200" "$(wait_code 200 "http://127.0.0.1:$SHARE_PORT/deep/link" fresh.example.test)"
+check "Caddyfile has handle_path" "1" "$(grep -q 'handle_path' "$HANDOUT_ROOT/Caddyfile" && echo 1 || echo 0)"
+check "Caddyfile has the host block" "1" "$(grep -c 'http://fresh.example.test:' "$HANDOUT_ROOT/Caddyfile")"
+check "no admin off" "0" "$(grep -c 'admin off' "$HANDOUT_ROOT/Caddyfile")"
+check "fresh host answers after restart" "200" "$(wait_code 200 "http://127.0.0.1:$HANDOUT_PORT/deep/link" fresh.example.test)"
 fi
 
 if section "reload failure keeps the row"; then
 out=$(PATH=/usr/bin:/bin bash "$SH" add 19992 2>&1 1>/dev/null); rc=$?
 check "add still exits 0" "0" "$rc"
 check "reload error names caddy.log" "1" "$(grep -c 'caddy.log' <<<"$out")"
-check "row survives reload failure" "1" "$(grep -c 'localhost:19992' "$SHARE_ROOT/index.tsv")"
+check "row survives reload failure" "1" "$(grep -c 'localhost:19992' "$HANDOUT_ROOT/index.tsv")"
 fi
 
 if section "quick tunnel mode"; then
-qurl() { echo "$1" | sed -E "s|https://[^/]+|http://127.0.0.1:$SHARE_PORT|"; }
+qurl() { echo "$1" | sed -E "s|https://[^/]+|http://127.0.0.1:$HANDOUT_PORT|"; }
 qwait() { # qwait <fqdn>: poll quick.url for 5s
-  local _; for _ in $(seq 1 50); do [[ $(cat "$SHARE_ROOT/quick.url" 2>/dev/null) == "$1" ]] && return 0; sleep 0.1; done; return 1
+  local _; for _ in $(seq 1 50); do [[ $(cat "$HANDOUT_ROOT/quick.url" 2>/dev/null) == "$1" ]] && return 0; sleep 0.1; done; return 1
 }
 
 bash "$SH" stop >/dev/null
-printf 'tunnel_id=abc123\nhostname=s.example.test\n' >"$SHARE_CONFIG_DIR/config"
-out=$(SHARE_TUNNEL=1 PATH="$QPATH" bash "$SH" setup --quick 2>&1); rc=$?
+printf 'tunnel_id=abc123\nhostname=s.example.test\n' >"$HANDOUT_CONFIG_DIR/config"
+out=$(HANDOUT_TUNNEL=1 PATH="$QPATH" bash "$SH" setup --quick 2>&1); rc=$?
 check "quick setup refuses over a named config" "1" "$rc"
 check "names teardown" "1" "$(grep -c 'handout teardown' <<<"$out")"
-rm -f "$SHARE_CONFIG_DIR/config"
+rm -f "$HANDOUT_CONFIG_DIR/config"
 
-SHARE_LIVE_CHECK=0 SHARE_TUNNEL=1 PATH="$QPATH" bash "$SH" setup --quick --no-service >/dev/null
-check "config has mode=quick" "1" "$(grep -c '^mode=quick' "$SHARE_CONFIG_DIR/config")"
-check "no tunnel_id written" "0" "$(grep -c 'tunnel_id' "$SHARE_CONFIG_DIR/config")"
-check "no cert or token" "0" "$([[ -f $SHARE_CONFIG_DIR/cert.pem || -f $SHARE_CONFIG_DIR/tunnel-token ]] && echo 1 || echo 0)"
+HANDOUT_LIVE_CHECK=0 HANDOUT_TUNNEL=1 PATH="$QPATH" bash "$SH" setup --quick --no-service >/dev/null
+check "config has mode=quick" "1" "$(grep -c '^mode=quick' "$HANDOUT_CONFIG_DIR/config")"
+check "no tunnel_id written" "0" "$(grep -c 'tunnel_id' "$HANDOUT_CONFIG_DIR/config")"
+check "no cert or token" "0" "$([[ -f $HANDOUT_CONFIG_DIR/cert.pem || -f $HANDOUT_CONFIG_DIR/tunnel-token ]] && echo 1 || echo 0)"
 qwait fake-tunnel.trycloudflare.com
-check "quick.url parsed from the log" "fake-tunnel.trycloudflare.com" "$(cat "$SHARE_ROOT/quick.url")"
+check "quick.url parsed from the log" "fake-tunnel.trycloudflare.com" "$(cat "$HANDOUT_ROOT/quick.url")"
 check "status shows the quick URL" "1" "$(bash "$SH" status | grep -c 'https://fake-tunnel.trycloudflare.com (quick tunnel')"
 
-out=$(SHARE_TUNNEL=1 PATH="$QPATH" bash "$SH" setup s2.example.test 2>&1); rc=$?
+out=$(HANDOUT_TUNNEL=1 PATH="$QPATH" bash "$SH" setup s2.example.test 2>&1); rc=$?
 check "named setup refuses over a quick config" "1" "$rc"
 check "names teardown again" "1" "$(grep -c 'handout teardown' <<<"$out")"
-SHARE_TUNNEL=1 PATH="$QPATH" bash "$SH" setup --quick s2.example.test >/dev/null 2>&1
+HANDOUT_TUNNEL=1 PATH="$QPATH" bash "$SH" setup --quick s2.example.test >/dev/null 2>&1
 check "setup --quick <host> is a usage error" "1" "$?"
 
 q_file=$(bash "$SH" add "$WORK/outside.txt" 2>/dev/null | head -1)
@@ -1017,48 +1020,48 @@ check "quick live proxies" "hello fixture" "$(curl -s "$(qurl "${q_live}hello.tx
 out=$(bash "$SH" add "$WORK/outside.txt" --host a.example.test 2>&1 1>/dev/null); rc=$?
 check "--host refused in quick mode" "1" "$rc"
 check "--host message names teardown" "1" "$(grep -c 'handout teardown' <<<"$out")"
-check "no host row written" "0" "$(grep -c 'host=a\.example\.test' "$SHARE_ROOT/index.tsv")"
+check "no host row written" "0" "$(grep -c 'host=a\.example\.test' "$HANDOUT_ROOT/index.tsv")"
 
 # restart: a stale quick.url must never survive; the new URL wins
 bash "$SH" stop >/dev/null
-check "stop clears quick.url" "0" "$([[ -f $SHARE_ROOT/quick.url ]] && echo 1 || echo 0)"
-SHARE_LIVE_CHECK=0 SHARE_FAKE_QUICK_URL=second-tunnel SHARE_TUNNEL=1 PATH="$QPATH" bash "$SH" start >/dev/null
+check "stop clears quick.url" "0" "$([[ -f $HANDOUT_ROOT/quick.url ]] && echo 1 || echo 0)"
+HANDOUT_LIVE_CHECK=0 HANDOUT_FAKE_QUICK_URL=second-tunnel HANDOUT_TUNNEL=1 PATH="$QPATH" bash "$SH" start >/dev/null
 qwait second-tunnel.trycloudflare.com
-check "restart yields the new URL" "second-tunnel.trycloudflare.com" "$(cat "$SHARE_ROOT/quick.url")"
+check "restart yields the new URL" "second-tunnel.trycloudflare.com" "$(cat "$HANDOUT_ROOT/quick.url")"
 q2_file=$(bash "$SH" add "$WORK/outside.txt" 2>/dev/null | head -1)
 q2_id=$(cut -d/ -f4 <<<"$q2_file")
 check "links move to the new host" "1" "$(grep -c 'second-tunnel' <<<"$q2_file")"
 bash "$SH" rm "$q2_file" >/dev/null
-check "rm accepts a pasted quick link" "0" "$(grep -c "$q2_id" "$SHARE_ROOT/index.tsv")"
+check "rm accepts a pasted quick link" "0" "$(grep -c "$q2_id" "$HANDOUT_ROOT/index.tsv")"
 
 bash "$SH" stop >/dev/null
-out=$(SHARE_FAKE_QUICK_URL=none SHARE_TUNNEL=1 PATH="$QPATH" bash "$SH" serve 2>&1); rc=$?
+out=$(HANDOUT_FAKE_QUICK_URL=none HANDOUT_TUNNEL=1 PATH="$QPATH" bash "$SH" serve 2>&1); rc=$?
 check "no URL dies" "1" "$rc"
 check "die names cloudflared.log" "1" "$(grep -c 'cloudflared.log' <<<"$out")"
-check "caddy reaped on parse death" "000" "$(wait_code 000 "http://127.0.0.1:$SHARE_PORT/x")"
+check "caddy reaped on parse death" "000" "$(wait_code 000 "http://127.0.0.1:$HANDOUT_PORT/x")"
 
-SHARE_LIVE_CHECK=0 SHARE_FAKE_QUICK_URL=third SHARE_TUNNEL=1 PATH="$QPATH" bash "$SH" start >/dev/null
+HANDOUT_LIVE_CHECK=0 HANDOUT_FAKE_QUICK_URL=third HANDOUT_TUNNEL=1 PATH="$QPATH" bash "$SH" start >/dev/null
 qwait third.trycloudflare.com
 q3=$(bash "$SH" add "$WORK/outside.txt" 2>/dev/null | head -1)
 check "third URL in use" "1" "$(grep -c 'third.trycloudflare' <<<"$q3")"
 
 # the serve process's own EXIT trap must clear quick.url too, not only cmd_stop:
 # kill the pid directly instead of going through `share stop`.
-serve_pid="$(cat "$SHARE_ROOT/serve.pid")"
+serve_pid="$(cat "$HANDOUT_ROOT/serve.pid")"
 kill "$serve_pid"
 for _ in $(seq 1 50); do kill -0 "$serve_pid" 2>/dev/null || break; sleep 0.1; done
-check "quick.url gone once the serve process exits, not via stop" "0" "$([[ -f $SHARE_ROOT/quick.url ]] && echo 1 || echo 0)"
+check "quick.url gone once the serve process exits, not via stop" "0" "$([[ -f $HANDOUT_ROOT/quick.url ]] && echo 1 || echo 0)"
 
 bash "$SH" stop >/dev/null
-SHARE_LIVE_CHECK=0 SHARE_TUNNEL=0 PATH="$QPATH" bash "$SH" start >/dev/null
+HANDOUT_LIVE_CHECK=0 HANDOUT_TUNNEL=0 PATH="$QPATH" bash "$SH" start >/dev/null
 sleep 0.5
 q4=$(bash "$SH" add "$WORK/outside.txt" 2>/dev/null | head -1)
 check "tunnel=0 still serves locally" "200" "$(curl -s -o /dev/null -w '%{http_code}' "$(qurl "$q4")")"
 
 bash "$SH" teardown --yes >/dev/null
 check "quick teardown exits 0" "0" "$?"
-check "config trashed" "0" "$([[ -f $SHARE_CONFIG_DIR/config ]] && echo 1 || echo 0)"
-check "quick.url gone" "0" "$([[ -f $SHARE_ROOT/quick.url ]] && echo 1 || echo 0)"
+check "config trashed" "0" "$([[ -f $HANDOUT_CONFIG_DIR/config ]] && echo 1 || echo 0)"
+check "quick.url gone" "0" "$([[ -f $HANDOUT_ROOT/quick.url ]] && echo 1 || echo 0)"
 fi
 
 if section "profiles"; then
@@ -1084,17 +1087,17 @@ dflt_derived="/h/.config/handout|/h/handout|so.console.handout"
 a_derived="/h/.config/handout/profiles/a|/h/handout/profiles/a|so.console.handout.a"
 check "no profile: today's paths and label" "$dflt_derived" "$(pp)"
 check "--profile default is the same as no profile" "$dflt_derived" "$(pp --profile default)"
-check "SHARE_PROFILE= (empty) is the default" "$dflt_derived" "$(pp SHARE_PROFILE=)"
+check "HANDOUT_PROFILE= (empty) is the default" "$dflt_derived" "$(pp HANDOUT_PROFILE=)"
 check "--profile a: paths under profiles/a, label suffixed" "$a_derived" "$(pp --profile a)"
-check "SHARE_PROFILE=a: the same derivation" "$a_derived" "$(pp SHARE_PROFILE=a)"
-check "the flag wins over SHARE_PROFILE" "$a_derived" "$(pp SHARE_PROFILE=b --profile a)"
-check "--profile default wins over SHARE_PROFILE=a" "$dflt_derived" "$(pp SHARE_PROFILE=a --profile default)"
+check "HANDOUT_PROFILE=a: the same derivation" "$a_derived" "$(pp HANDOUT_PROFILE=a)"
+check "the flag wins over HANDOUT_PROFILE" "$a_derived" "$(pp HANDOUT_PROFILE=b --profile a)"
+check "--profile default wins over HANDOUT_PROFILE=a" "$dflt_derived" "$(pp HANDOUT_PROFILE=a --profile default)"
 for bad in '../x' 'a b' 'A' 'x/y' '-a'; do
   out=$(pp --profile "$bad" 2>&1 1>/dev/null); rc=$?
   check "profile name '$bad' is refused" "1" "$rc"
   check "the refusal names the rule for '$bad'" "1" "$(grep -c 'bad profile name' <<<"$out")"
-  out=$(pp SHARE_PROFILE="$bad" 2>&1 1>/dev/null); rc=$?
-  check "SHARE_PROFILE='$bad' is refused too" "1" "$rc"
+  out=$(pp HANDOUT_PROFILE="$bad" 2>&1 1>/dev/null); rc=$?
+  check "HANDOUT_PROFILE='$bad' is refused too" "1" "$rc"
 done
 out=$(pp --profile 2>&1 1>/dev/null); rc=$?
 check "--profile with no name is a usage error" "1" "$rc"
@@ -1159,12 +1162,12 @@ echo "--- two quick profiles serve at once under one HOME, each on its own port 
 PHOME="$WORK/home"; mkdir -p "$PHOME"
 psh() { # psh <profile> <verb...>: a profile command under a private HOME with no path or port override
   env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME \
-    HOME="$PHOME" SHARE_LIVE_CHECK=0 SHARE_TUNNEL=1 PATH="$QPATH" bash "$SH" --profile "$@"
+    HOME="$PHOME" HANDOUT_LIVE_CHECK=0 HANDOUT_TUNNEL=1 PATH="$QPATH" bash "$SH" --profile "$@"
 }
 pcfg() { sed -n "s/^port=//p" "$PHOME/.config/handout/profiles/$1/config" 2>/dev/null; }
-SHARE_FAKE_QUICK_URL=prof-a psh a setup --quick --no-service >"$WORK/prof-a.setup" 2>&1
+HANDOUT_FAKE_QUICK_URL=prof-a psh a setup --quick --no-service >"$WORK/prof-a.setup" 2>&1
 check "profile a sets up" "0" "$?"
-SHARE_FAKE_QUICK_URL=prof-b psh b setup --quick --no-service >"$WORK/prof-b.setup" 2>&1
+HANDOUT_FAKE_QUICK_URL=prof-b psh b setup --quick --no-service >"$WORK/prof-b.setup" 2>&1
 check "profile b sets up" "0" "$?"
 pa=$(pcfg a); pb=$(pcfg b)
 check "profile a config holds a picked port" "1" "$([[ $pa =~ ^[0-9]+$ && $pa -ge 8789 ]] && echo 1 || echo 0)"
@@ -1175,7 +1178,7 @@ check "neither port pair overlaps the other or the default's 8787/8788" "1" \
 # a live share of another profile (even a dead dev server) must not become a new profile's port:
 # the default hostname would proxy the new profile's caddy
 mkdir -p "$PHOME/handout"; printf 'l1ve01\tlocalhost:%s\thttp://127.0.0.1:%s\t2026-01-01\t0\tlive\n' "$((pb + 2))" "$((pb + 2))" >"$PHOME/handout/index.tsv"
-SHARE_FAKE_QUICK_URL=prof-l psh l setup --quick --no-service >/dev/null 2>&1
+HANDOUT_FAKE_QUICK_URL=prof-l psh l setup --quick --no-service >/dev/null 2>&1
 check "the pick skips a port another profile live-shares" "1" "$([[ $(pcfg l) != "$((pb + 2))" && $(pcfg l) != "$((pb + 1))" ]] && echo 1 || echo 0)"
 psh l teardown --yes >/dev/null 2>&1; rm -rf "$PHOME/handout/profiles/l" "$PHOME/handout/index.tsv"
 check "profile a is serving" "1" "$(psh a status | grep -c '^serving')"
@@ -1193,7 +1196,7 @@ check "a's share is absent on b's port" "404" "$(wait_code 404 "http://127.0.0.1
 check "b's share answers on b's port" "200" "$(wait_code 200 "http://127.0.0.1:$pb/$pb_id/outside.txt")"
 check "handout ls under a shows only a" "$pa_id" "$(psh a ls | sed -n 's/.*id=\([0-9a-f]*\).*/\1/p' | tr '\n' ' ' | sed 's/ $//')"
 check "handout ls under b shows only b" "$pb_id" "$(psh b ls | sed -n 's/.*id=\([0-9a-f]*\).*/\1/p' | tr '\n' ' ' | sed 's/ $//')"
-check "SHARE_PROFILE=b from the environment also lists b" "$pb_id" "$(env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME HOME="$PHOME" SHARE_TUNNEL=1 SHARE_PROFILE=b bash "$SH" ls | sed -n 's/.*id=\([0-9a-f]*\).*/\1/p')"
+check "HANDOUT_PROFILE=b from the environment also lists b" "$pb_id" "$(env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME HOME="$PHOME" HANDOUT_TUNNEL=1 HANDOUT_PROFILE=b bash "$SH" ls | sed -n 's/.*id=\([0-9a-f]*\).*/\1/p')"
 
 echo "--- handout profiles lists every profile with state and host ---"
 psh a profiles >"$WORK/profiles.out"
@@ -1213,10 +1216,10 @@ out=$(psh a add "$pb" 2>&1 1>/dev/null); rc=$?
 check "another profile's leading-zero port= does not break this profile's port refusal" "1" "$([[ $rc == 1 ]] && grep -c 'another share profile' <<<"$out")"
 check "profiles: a leading-zero port is an error row too" "bad	error	-" "$(psh a profiles | grep '^bad	')"
 rm -rf "$PHOME/.config/handout/profiles/bad"
-# an exported SHARE_ROOT must not leak into the per-profile state reads: each row is its own setup
-env -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME HOME="$PHOME" SHARE_ROOT="$WORK/elsewhere" \
-  SHARE_TUNNEL=1 PATH="$QPATH" bash "$SH" --profile a profiles >"$WORK/profiles-override.out"
-check "profiles under an exported SHARE_ROOT still reads each profile's own state" "a	serving	prof-a.trycloudflare.com b	serving	prof-b.trycloudflare.com" \
+# an exported HANDOUT_ROOT must not leak into the per-profile state reads: each row is its own setup
+env -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME HOME="$PHOME" HANDOUT_ROOT="$WORK/elsewhere" \
+  HANDOUT_TUNNEL=1 PATH="$QPATH" bash "$SH" --profile a profiles >"$WORK/profiles-override.out"
+check "profiles under an exported HANDOUT_ROOT still reads each profile's own state" "a	serving	prof-a.trycloudflare.com b	serving	prof-b.trycloudflare.com" \
   "$(grep '^[ab]	' "$WORK/profiles-override.out" | tr '\n' ' ' | sed 's/ $//')"
 
 echo "--- handout profiles --json: every profile's state in one call ---"
@@ -1228,7 +1231,7 @@ check "profiles --json schema is 1" "1" "$(jq -r .schema "$WORK/profiles.json")"
 check "profiles --json names in listing order" "default a b" "$(jq -r '[.profiles[].name] | join(" ")' "$WORK/profiles.json")"
 for p in default a b; do
   own="$(env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_HOSTS -u HANDOUT_HOSTS -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME \
-    HOME="$PHOME" SHARE_LIVE_CHECK=0 SHARE_TUNNEL=1 PATH="$QPATH" SHARE_PROFILE="$p" bash "$SH" state)"
+    HOME="$PHOME" HANDOUT_LIVE_CHECK=0 HANDOUT_TUNNEL=1 PATH="$QPATH" HANDOUT_PROFILE="$p" bash "$SH" state)"
   check "profiles --json: $p's state equals its own handout state" "true" \
     "$(jq --arg name "$p" --argjson own "$own" -r '[.profiles[] | select(.name == $name) | .state == $own][0]' "$WORK/profiles.json")"
 done
@@ -1239,10 +1242,10 @@ check "profiles --bogus prints the usage" "handout: usage: handout profiles [--j
 out=$(psh a profiles --json --bogus 2>&1); rc=$?
 check "profiles --json plus a second arg exits 1" "1" "$rc"
 check "plain profiles is still the TSV listing" "$(printf 'default\tnot_setup\t-\na\tserving\tprof-a.trycloudflare.com\nb\tserving\tprof-b.trycloudflare.com')" "$(psh a profiles)"
-# an exported SHARE_ROOT must not leak into the JSON children either: the listing is the same
-env -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME HOME="$PHOME" SHARE_ROOT="$WORK/elsewhere" \
-  SHARE_LIVE_CHECK=0 SHARE_TUNNEL=1 PATH="$QPATH" bash "$SH" --profile a profiles --json >"$WORK/profiles-root.json"
-check "profiles --json ignores an exported SHARE_ROOT" "$(jq -Sc . "$WORK/profiles.json")" "$(jq -Sc . "$WORK/profiles-root.json")"
+# an exported HANDOUT_ROOT must not leak into the JSON children either: the listing is the same
+env -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME HOME="$PHOME" HANDOUT_ROOT="$WORK/elsewhere" \
+  HANDOUT_LIVE_CHECK=0 HANDOUT_TUNNEL=1 PATH="$QPATH" bash "$SH" --profile a profiles --json >"$WORK/profiles-root.json"
+check "profiles --json ignores an exported HANDOUT_ROOT" "$(jq -Sc . "$WORK/profiles.json")" "$(jq -Sc . "$WORK/profiles-root.json")"
 
 echo "--- profiles --json: a bad slug, a quote in a name, and profiles/default are error entries ---"
 mkdir -p "$PHOME/.config/handout/profiles/Bad" "$PHOME/.config/handout/profiles/default" "$PHOME/.config/handout/profiles/a\"b"
@@ -1265,7 +1268,7 @@ swift_list="$(sed -n '/static let strippedEnvironmentKeys/,/^ *\]$/p' "$MAC_CLI"
 check "the env -u list and the Swift strip list name the same overrides" "$bash_list" "$swift_list"
 
 echo "--- rerun setup keeps the port; rm, refresh, hits, state act on one profile ---"
-SHARE_FAKE_QUICK_URL=prof-a psh a setup --quick --no-service >/dev/null 2>&1
+HANDOUT_FAKE_QUICK_URL=prof-a psh a setup --quick --no-service >/dev/null 2>&1
 check "rerun keeps a's port" "$pa" "$(pcfg a)"
 check "a's state has one share" "1" "$(psh a state | jq '.shares | length')"
 check "a's hits counts a's fetches" "1" "$(psh a hits "$pa_id" | grep -cE '^[1-9][0-9]* hits?')"
@@ -1276,14 +1279,14 @@ check "rm under a removes a's row" "0" "$(psh a state | jq '.shares | length')"
 check "rm under a leaves b's row" "1" "$(psh b state | jq '.shares | length')"
 check "b's share still answers" "200" "$(code "http://127.0.0.1:$pb/$pb_id/outside.txt")"
 
-echo "--- the service file of a profile carries SHARE_PROFILE (stubbed launchctl/systemctl) ---"
+echo "--- the service file of a profile carries HANDOUT_PROFILE (stubbed launchctl/systemctl) ---"
 # profile c never serves: install writes the file, then the 10s wait for a server dies (exit 1), which is expected here
 psh c service install >/dev/null 2>&1
 svc_file=""
 for f in "$PHOME/Library/LaunchAgents/so.console.handout.c.plist" "$PHOME/.config/systemd/user/so.console.handout.c.service"; do [[ -f $f ]] && svc_file="$f"; done
 check "profile c's service file uses the suffixed label" "1" "$([[ -n $svc_file ]] && echo 1 || echo 0)"
 check "profile c's service file carries both PROFILE spellings" "1 1" "$(grep -c 'SHARE_PROFILE' "$svc_file") $(grep -c 'HANDOUT_PROFILE' "$svc_file")"
-check "profile c's service file pins its own config dir and root" "1" "$({ grep -qF "SHARE_CONFIG_DIR</key><string>$PHOME/.config/handout/profiles/c<" "$svc_file" || grep -qF "SHARE_CONFIG_DIR=$PHOME/.config/handout/profiles/c\"" "$svc_file"; } && { grep -qF "SHARE_ROOT</key><string>$PHOME/handout/profiles/c<" "$svc_file" || grep -qF "SHARE_ROOT=$PHOME/handout/profiles/c\"" "$svc_file"; } && echo 1 || echo 0)"
+check "profile c's service file pins its own config dir and root" "1" "$({ grep -qF "HANDOUT_CONFIG_DIR</key><string>$PHOME/.config/handout/profiles/c<" "$svc_file" || grep -qF "HANDOUT_CONFIG_DIR=$PHOME/.config/handout/profiles/c\"" "$svc_file"; } && { grep -qF "HANDOUT_ROOT</key><string>$PHOME/handout/profiles/c<" "$svc_file" || grep -qF "HANDOUT_ROOT=$PHOME/handout/profiles/c\"" "$svc_file"; } && echo 1 || echo 0)"
 rmdir "$PHOME/handout/profiles/c" 2>/dev/null; rm -rf "$PHOME/.config/handout/profiles/c"
 
 echo "--- the service PATH keeps the caller's own precedence (a stub ahead of /usr/bin must stay ahead) ---"
@@ -1291,7 +1294,7 @@ mkdir -p "$WORK/svcpath-stub"
 printf '#!/bin/bash\nexit 0\n' >"$WORK/svcpath-stub/security"
 chmod +x "$WORK/svcpath-stub/security"
 env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME \
-  HOME="$PHOME" SHARE_LIVE_CHECK=0 SHARE_TUNNEL=1 PATH="$WORK/svcpath-stub:$QPATH" bash "$SH" --profile c service install >/dev/null 2>&1
+  HOME="$PHOME" HANDOUT_LIVE_CHECK=0 HANDOUT_TUNNEL=1 PATH="$WORK/svcpath-stub:$QPATH" bash "$SH" --profile c service install >/dev/null 2>&1
 svc_file=""
 for f in "$PHOME/Library/LaunchAgents/so.console.handout.c.plist" "$PHOME/.config/systemd/user/so.console.handout.c.service"; do [[ -f $f ]] && svc_file="$f"; done
 pathval="$(grep -oE 'PATH</key><string>[^<]*|PATH=[^ "]*' "$svc_file" 2>/dev/null | head -1)"
@@ -1333,7 +1336,7 @@ out=$(psh a serve 2>&1 1>/dev/null); rc=$?
 check "serve whose metrics port another profile listens on dies" "1" "$rc"
 check "the die names the metrics port" "1" "$(grep -c "127.0.0.1:$pb (metrics) is already in use" <<<"$out")"
 sed -i.bak "s/^port=.*/port=$pa/" "$PHOME/.config/handout/profiles/a/config" && rm -f "$PHOME/.config/handout/profiles/a/config.bak"
-SHARE_FAKE_QUICK_URL=prof-a psh a start >/dev/null 2>&1
+HANDOUT_FAKE_QUICK_URL=prof-a psh a start >/dev/null 2>&1
 check "a serves again on its own port" "1" "$(psh a status | grep -c '^serving')"
 
 echo "--- teardown of one profile leaves the other serving and no empty profile dir ---"
@@ -1444,7 +1447,7 @@ check "MX-13: the label env pin wins under either name" "custom|$NH/else|$NH/els
 echo "--- FR-02: a checkout at ~/handout is refused, nothing written in it ---"
 F2H="$WORK/fr2home"; mkdir -p "$F2H/handout/.git"
 out=$(env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE \
-  HOME="$F2H" SHARE_TUNNEL=1 SHARE_FAKE_QUICK_URL=f2q PATH="$QPATH" bash "$SH" setup --quick --no-service 2>&1); rc=$?
+  HOME="$F2H" SHARE_TUNNEL=1 HANDOUT_TUNNEL=1 SHARE_FAKE_QUICK_URL=f2q PATH="$QPATH" bash "$SH" setup --quick --no-service 2>&1); rc=$?
 check "FR-02: setup refuses names_target_taken" "1" "$rc"
 check "FR-02: the refusal names the checkout" "1" "$(grep -c 'holds a checkout' <<<"$out")"
 # shellcheck disable=SC2012 # the fixture holds exactly the names this check controls
@@ -1453,15 +1456,15 @@ check "FR-02: nothing but .git inside the root" ".git" "$(ls -A "$F2H/handout" |
 echo "--- FR-01: a fresh install lands on the new names ---"
 F1H="$WORK/fr1home"; mkdir -p "$F1H"
 env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE \
-  HOME="$F1H" SHARE_TUNNEL=1 SHARE_FAKE_QUICK_URL=f1q SHARE_LIVE_CHECK=0 SHARE_CLIPBOARD=0 PATH="$QPATH" bash "$SH" setup --quick >/dev/null 2>&1
+  HOME="$F1H" SHARE_TUNNEL=1 HANDOUT_TUNNEL=1 SHARE_FAKE_QUICK_URL=f1q SHARE_LIVE_CHECK=0 SHARE_CLIPBOARD=0 HANDOUT_CLIPBOARD=0 PATH="$QPATH" bash "$SH" setup --quick >/dev/null 2>&1
 check "FR-01: config lands under .config/handout" "1" "$([[ -f $F1H/.config/handout/config ]] && echo 1 || echo 0)"
 check "FR-01: the root is ~/handout" "1" "$([[ -d $F1H/handout ]] && echo 1 || echo 0)"
 check "FR-01: the service label is so.console.handout" "1" "$({ [[ -f $F1H/Library/LaunchAgents/so.console.handout.plist ]] || [[ -f $F1H/.config/systemd/user/so.console.handout.service ]]; } && echo 1 || echo 0)"
 env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE \
-  HOME="$F1H" SHARE_TUNNEL=1 SHARE_CLIPBOARD=0 PATH="$QPATH" SHARE_TEST_IDS=f1f1f1 bash "$SH" add --ttl never "$WORK/wt/one.md" >/dev/null 2>&1
+  HOME="$F1H" SHARE_TUNNEL=1 HANDOUT_TUNNEL=1 SHARE_CLIPBOARD=0 HANDOUT_CLIPBOARD=0 PATH="$QPATH" HANDOUT_TEST_IDS=f1f1f1 bash "$SH" add --ttl never "$WORK/wt/one.md" >/dev/null 2>&1
 check "FR-01: an add serves from ~/handout" "1" "$([[ -f $F1H/handout/index.tsv && -d $F1H/handout/pub/f1f1f1 ]] && echo 1 || echo 0)"
 env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE \
-  HOME="$F1H" SHARE_TUNNEL=1 PATH="$QPATH" bash "$SH" stop >/dev/null 2>&1
+  HOME="$F1H" SHARE_TUNNEL=1 HANDOUT_TUNNEL=1 PATH="$QPATH" bash "$SH" stop >/dev/null 2>&1
 fi
 
 if section "names: SPEC-012 R1a legacy, Keychain, mixed-live, Worker (LG, KC, MX-12, HR-02)"; then
@@ -1471,7 +1474,7 @@ printf 'mode=quick\nhosts=%s\nport=%s\n' "${h%%.*}" $((base + 345)) >"$LH/.confi
 printf '1ea001\tleg.txt\t/src/leg.txt\t2026-01-01\t0\t\n' >"$LH/share/index.tsv"
 mkdir -p "$LH/share/pub/1ea001"; printf 'x\n' >"$LH/share/pub/1ea001/leg.txt"
 lg_env() { env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE \
-  HOME="$LH" SHARE_TUNNEL=1 SHARE_FAKE_QUICK_URL=leg-q SHARE_LIVE_CHECK=0 SHARE_CLIPBOARD=0 PATH="$QPATH" bash "$SH" "$@"; }
+  HOME="$LH" SHARE_TUNNEL=1 HANDOUT_TUNNEL=1 SHARE_FAKE_QUICK_URL=leg-q SHARE_LIVE_CHECK=0 SHARE_CLIPBOARD=0 HANDOUT_CLIPBOARD=0 PATH="$QPATH" bash "$SH" "$@"; }
 lg_env start >/dev/null 2>&1
 lg_files() { (cd "$LH" && find .config/share share -type f ! -name serve.pid ! -name '*.log' ! -name Caddyfile ! -name quick.url ! -name admin.sock ! -name '.serve-exit' -exec cksum {} + | LC_ALL=C sort -k3); }
 lg_before="$(lg_files)"
@@ -1513,13 +1516,13 @@ EOF
 chmod +x "$WORK/fakesec-r1a/security"
 : >"$WORK/sec.log"
 printf 'admintoken\n' | env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE \
-  HOME="$LH" SHARE_TUNNEL=1 SHARE_LIVE_CHECK=0 SHARE_CLIPBOARD=0 SEC_LOG="$WORK/sec.log" PATH="$WORK/fakesec-r1a:$QPATH" SHARE_ACCESS_DRY=1 SHARE_ACCESS_POLL=0 bash "$SH" api-token >/dev/null 2>&1
+  HOME="$LH" SHARE_TUNNEL=1 HANDOUT_TUNNEL=1 SHARE_LIVE_CHECK=0 SHARE_CLIPBOARD=0 HANDOUT_CLIPBOARD=0 SEC_LOG="$WORK/sec.log" PATH="$WORK/fakesec-r1a:$QPATH" SHARE_ACCESS_DRY=1 SHARE_ACCESS_POLL=0 bash "$SH" api-token >/dev/null 2>&1
 check "LG-03: the API token stored under share-api:" "1" "$(grep -c '^add-generic-password share-api:' "$WORK/sec.log")"
 check "LG-03: the other era's item dropped" "1" "$(grep -c '^delete-generic-password handout-api:' "$WORK/sec.log")"
 main_bin_r1a="$WORK/share-main-r1a"
 git -C "$(dirname "$SH")/.." show origin/main:bin/handout >"$main_bin_r1a" 2>/dev/null || git -C "$(dirname "$SH")/.." show origin/main:bin/share >"$main_bin_r1a" 2>/dev/null || : >"$main_bin_r1a"
 if [[ -s $main_bin_r1a ]]; then
-  out=$(env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u XDG_CONFIG_HOME HOME="$LH" SHARE_TUNNEL=1 SHARE_CLIPBOARD=0 PATH="$QPATH" bash "$main_bin_r1a" ls 2>/dev/null | grep -o '1ea001' | head -1)
+  out=$(env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u XDG_CONFIG_HOME HOME="$LH" SHARE_TUNNEL=1 HANDOUT_TUNNEL=1 SHARE_CLIPBOARD=0 HANDOUT_CLIPBOARD=0 PATH="$QPATH" bash "$main_bin_r1a" ls 2>/dev/null | grep -o '1ea001' | head -1)
   check "LG-03: the last shipped CLI still reads the share-era install" "1ea001" "$out"
 else echo "  SKIP  tag binary not fetched; LG-03 old-CLI read skipped"; fi
 
@@ -1527,14 +1530,14 @@ echo "--- MX-12: mixed while the old service keeps serving ---"
 MXH="$WORK/mx12-home"; mkdir -p "$MXH/.config/share" "$MXH/share/pub" "$MXH/Library/LaunchAgents"
 printf 'mode=quick\nhosts=%s\nport=%s\n' "${h%%.*}" $((base + 347)) >"$MXH/.config/share/config"
 mx_env() { env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE \
-  HOME="$MXH" SHARE_TUNNEL=1 SHARE_FAKE_QUICK_URL=mx12 SHARE_LIVE_CHECK=0 SHARE_CLIPBOARD=0 PATH="$QPATH" bash "$SH" "$@"; }
+  HOME="$MXH" SHARE_TUNNEL=1 HANDOUT_TUNNEL=1 SHARE_FAKE_QUICK_URL=mx12 SHARE_LIVE_CHECK=0 SHARE_CLIPBOARD=0 HANDOUT_CLIPBOARD=0 PATH="$QPATH" bash "$SH" "$@"; }
 HANDOUT_PRUNE_EVERY=1 mx_env start >/dev/null 2>&1   # the hourly prune ticks each second, so the mixed check below watches it work
 mx_port=$(sed -n 's/^port=//p' "$MXH/.config/share/config")
-SHARE_TEST_IDS=a12001 mx_env add --ttl never "$WORK/wt/one.md" >/dev/null 2>&1
+HANDOUT_TEST_IDS=a12001 mx_env add --ttl never "$WORK/wt/one.md" >/dev/null 2>&1
 check "MX-12 fixture: the share-era link answers" "200" "$(wait_code 200 "http://127.0.0.1:$mx_port/a12001/one.md")"
 mx_before="$(cd "$MXH" && find .config/share share -type f ! -name '*.log' -exec cksum {} + | LC_ALL=C sort -k3)"
 mkdir -p "$MXH/.config/handout"; : >"$MXH/.config/handout/config"   # the second era appears
-out=$(SHARE_TEST_IDS=a12002 HANDOUT_ERROR_JSON=1 mx_env add --ttl never "$WORK/wt/one.md" 2>&1); rc=$?
+out=$(HANDOUT_TEST_IDS=a12002 HANDOUT_ERROR_JSON=1 mx_env add --ttl never "$WORK/wt/one.md" 2>&1); rc=$?
 check "MX-12: add under both configs exits 1 with names_mixed" "1 1" "$rc $(grep -c '"code":"names_mixed"' <<<"$out")"
 check "MX-12: the refusal lists both configs, the live root, and the fixes" "2 1 3" "$(grep -c '^  config: ' <<<"$out") $(grep -c '^  links: ' <<<"$out") $(grep -c '^  mv .*\.off' <<<"$out")"
 check "MX-12: neither tree changed" "$mx_before" "$(cd "$MXH" && find .config/share share -type f ! -name '*.log' -exec cksum {} + | LC_ALL=C sort -k3)"
@@ -1545,7 +1548,7 @@ for _ in $(seq 1 20); do grep -q '^a12e99' "$MXH/share/index.tsv" || break; slee
 check "MX-12: the hourly prune still ran under names_mixed and removed the expired link" "0 0" "$(grep -c '^a12e99' "$MXH/share/index.tsv") $([[ -e $MXH/share/pub/a12e99 ]] && echo 1 || echo 0)"
 check "MX-12: the live link still answers while its sibling pruned" "200" "$(wait_code 200 "http://127.0.0.1:$mx_port/a12001/one.md")"
 check "MX-12: ls under mixed also refuses" "1" "$(mx_env ls >/dev/null 2>&1; echo $?)"
-check "MX-12: a pinned-paths emergency stop bypasses the refusal" "0" "$(env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE HOME="$MXH" HANDOUT_CONFIG_DIR="$MXH/.config/share" HANDOUT_ROOT="$MXH/share" SHARE_TUNNEL=1 PATH="$QPATH" bash "$SH" stop >/dev/null 2>&1; echo $?)"
+check "MX-12: a pinned-paths emergency stop bypasses the refusal" "0" "$(env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE HOME="$MXH" HANDOUT_CONFIG_DIR="$MXH/.config/share" HANDOUT_ROOT="$MXH/share" SHARE_TUNNEL=1 HANDOUT_TUNNEL=1 PATH="$QPATH" bash "$SH" stop >/dev/null 2>&1; echo $?)"
 check "MX-12: the pinned stop reaped the serve" "0" "$([[ -f $MXH/share/serve.pid ]] && echo 1 || echo 0)"
 check "MX-12: profiles --json emits the one error row, exit 0" "0 1" "$(mx_env profiles --json >/dev/null 2>&1; echo $?) $(mx_env profiles --json 2>/dev/null | jq '[.profiles[] | select(.error | test("two installs"))] | length' 2>/dev/null)"
 
@@ -1570,7 +1573,7 @@ printf 'hostname=kc.example.test\ntunnel_id=tid-kc\nhosts=%s\nport=%s\n' "${h%%.
 : >"$KCH/share/index.tsv"; : >"$KCH/share/index.migrated"   # an install moved before the migrated= key: the stored token is what keeps it an origin
 : >"$NK/sec.log"
 kch() { env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE \
-  HOME="$KCH" MX_KV="$NK/kv" NKV_LOG="$NK/sec.log" PATH="$NK/bin:$QPATH" SHARE_TUNNEL=0 SHARE_ACCESS_DRY=1 SHARE_ACCESS_POLL=0 ${KCH_ENV[@]+"${KCH_ENV[@]}"} bash "$SH" "$@"; }
+  HOME="$KCH" MX_KV="$NK/kv" NKV_LOG="$NK/sec.log" PATH="$NK/bin:$QPATH" SHARE_TUNNEL=0 HANDOUT_TUNNEL=0 SHARE_ACCESS_DRY=1 SHARE_ACCESS_POLL=0 ${KCH_ENV[@]+"${KCH_ENV[@]}"} bash "$SH" "$@"; }
 check "KC fixture: the share-era install resolves share" "share" "$(pn "$KCH" | cut -d'|' -f1)"
 
 echo "--- KC-01: only the old item exists: found, the role stays origin ---"
@@ -1587,7 +1590,7 @@ KCRH="$NK/homer"; mkdir -p "$KCRH/.config/share/profiles/kcr" "$KCRH/share/profi
 printf 'backend=r2\nhostname=kcr.example.test\nzone=example.test\nbucket=ok-bucket\nport=r2\n' >"$KCRH/.config/share/profiles/kcr/config"
 printf 'newapi\n' >"$NK/kv/handout-api.kcr:kcr.example.test"; printf 'oldapi\n' >"$NK/kv/share-api.kcr:kcr.example.test"
 env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE \
-  HOME="$KCRH" MX_KV="$NK/kv" NKV_LOG="$NK/sec.log" PATH="$NK/bin:$QPATH" SHARE_TUNNEL=0 SHARE_ACCESS_DRY=1 bash "$SH" --profile kcr teardown --yes >/dev/null 2>&1
+  HOME="$KCRH" MX_KV="$NK/kv" NKV_LOG="$NK/sec.log" PATH="$NK/bin:$QPATH" SHARE_TUNNEL=0 HANDOUT_TUNNEL=0 SHARE_ACCESS_DRY=1 bash "$SH" --profile kcr teardown --yes >/dev/null 2>&1
 check "KC-02: teardown deleted both eras of the api item" "0" "$(find "$NK/kv" -type f -name '*kcr*' | grep -c .)"
 
 echo "--- KC-03: the keychain probe item is handout-era and touches nothing real ---"
@@ -1605,11 +1608,11 @@ fi
 if section "names: SPEC-012 R1a state.paths"; then
 check "state.paths: names, root and config_dir on the suite install" "custom|$SHARE_ROOT|$SHARE_CONFIG_DIR" "$(bash "$SH" state | jq -r '.paths.names + "|" + .paths.root + "|" + .paths.config_dir')"
 SPH="$WORK/statepaths-home"; mkdir -p "$SPH"
-out=$(env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE HOME="$SPH" SHARE_TUNNEL=0 bash "$SH" state 2>/dev/null)
+out=$(env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE HOME="$SPH" SHARE_TUNNEL=0 HANDOUT_TUNNEL=0 bash "$SH" state 2>/dev/null)
 check "state.paths under a fresh HOME names handout and ~ paths" "handout|~/handout|~/.config/handout" "$(jq -r '.paths.names + "|" + .paths.root + "|" + .paths.config_dir' <<<"$out")"
 R2P="$WORK/r2paths-home"; mkdir -p "$R2P/.config/share/profiles/r2x" "$R2P/share/profiles/r2x"
 printf 'backend=r2\nhostname=r2x.example.test\nzone=example.test\nbucket=ok-bucket\nport=r2\n' >"$R2P/.config/share/profiles/r2x/config"
-out=$(env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE HOME="$R2P" SHARE_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$WORK/r2paths-dry" bash "$SH" --profile r2x state 2>/dev/null)
+out=$(env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE HOME="$R2P" SHARE_TUNNEL=0 HANDOUT_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$WORK/r2paths-dry" bash "$SH" --profile r2x state 2>/dev/null)
 check "state.paths on an r2 profile names the share era" "share|~/share/profiles/r2x|~/.config/share/profiles/r2x" "$(jq -r '.paths.names + "|" + .paths.root + "|" + .paths.config_dir' <<<"$out")"
 fi
 
@@ -1994,7 +1997,7 @@ git -C "$(dirname "$SH")/.." show v0.10.0:bin/handout >"$old_bin" 2>/dev/null ||
 if [[ -s $old_bin ]]; then
   mg_seed "$MGH" "default:$MG_P0:off"
   mg "$MGH" migrate --names --yes >/dev/null 2>&1
-  mg_old() { env "${MGU[@]}" HOME="$MGH" MG_STATE="$MGH.state" SHARE_TUNNEL=0 SHARE_CLIPBOARD=0 SHARE_LIVE_CHECK=0 PATH="$MGSTUB:$PATH" "$BASH" "$old_bin" "$@"; }
+  mg_old() { env "${MGU[@]}" HOME="$MGH" MG_STATE="$MGH.state" SHARE_TUNNEL=0 HANDOUT_TUNNEL=0 SHARE_CLIPBOARD=0 HANDOUT_CLIPBOARD=0 SHARE_LIVE_CHECK=0 PATH="$MGSTUB:$PATH" "$BASH" "$old_bin" "$@"; }
   check "MG-08: the old CLI's ls lists the migrated link" "2" "$(mg_old ls 2>/dev/null | grep -c a00000)"
   check "MG-08: the old CLI's state reads the install" "stopped" "$(mg_old state 2>/dev/null | jq -r .state)"
   printf 'old cli adds\n' >"$WORK/mg-old-add.txt"
@@ -2034,12 +2037,12 @@ check "cf() with a sleeping curl still returns within 35s" "1" "$([[ $cf_elapsed
 rm -rf "$WORK/fakecurl"
 
 echo "--- rand_id loops past a collision ---"
-printf 'cccccc\ttaken\t/nonexistent\t2026-01-01\t0\t\n' >>"$SHARE_ROOT/index.tsv"
+printf 'cccccc\ttaken\t/nonexistent\t2026-01-01\t0\t\n' >>"$HANDOUT_ROOT/index.tsv"
 echo hi >"$WORK/randid.txt"
-rid_url=$(SHARE_TEST_IDS="cccccc cccccc dddddd" bash "$SH" add "$WORK/randid.txt" 2>/dev/null | head -1)
+rid_url=$(HANDOUT_TEST_IDS="cccccc cccccc dddddd" bash "$SH" add "$WORK/randid.txt" 2>/dev/null | head -1)
 check "collision loop skips a taken id twice and lands on the third" "1" "$(grep -cE '/dddddd/' <<<"$rid_url")"
 bash "$SH" rm dddddd >/dev/null 2>&1
-grep -v '^cccccc' "$SHARE_ROOT/index.tsv" >"$WORK/i" && mv "$WORK/i" "$SHARE_ROOT/index.tsv"
+grep -v '^cccccc' "$HANDOUT_ROOT/index.tsv" >"$WORK/i" && mv "$WORK/i" "$HANDOUT_ROOT/index.tsv"
 
 echo "--- add refuses a tab or newline in the basename ---"
 mkdir -p "$WORK/badnames"
@@ -2059,38 +2062,38 @@ brace_name='{query.p}'
 quote_name='a"b'
 : >"$WORK/badnames/$brace_name"
 : >"$WORK/badnames/$quote_name"
-idx_before_unsafe=$(cksum <"$SHARE_ROOT/index.tsv")
-caddy_before_unsafe=$(cksum <"$SHARE_ROOT/Caddyfile")
+idx_before_unsafe=$(cksum <"$HANDOUT_ROOT/index.tsv")
+caddy_before_unsafe=$(cksum <"$HANDOUT_ROOT/Caddyfile")
 out=$(bash "$SH" add "$WORK/badnames/$brace_name" 2>&1 1>/dev/null); rc=$?
 check "brace name refused" "1" "$rc"
 check "brace name message" "1" "$(grep -c 'names with' <<<"$out")"
 out=$(bash "$SH" add "$WORK/badnames/$quote_name" 2>&1 1>/dev/null); rc=$?
 check "quote name refused" "1" "$rc"
 check "quote name message" "1" "$(grep -c 'names with' <<<"$out")"
-check "unsafe names left the index unchanged" "$idx_before_unsafe" "$(cksum <"$SHARE_ROOT/index.tsv")"
-check "unsafe names left the Caddyfile unchanged" "$caddy_before_unsafe" "$(cksum <"$SHARE_ROOT/Caddyfile")"
+check "unsafe names left the index unchanged" "$idx_before_unsafe" "$(cksum <"$HANDOUT_ROOT/index.tsv")"
+check "unsafe names left the Caddyfile unchanged" "$caddy_before_unsafe" "$(cksum <"$HANDOUT_ROOT/Caddyfile")"
 
 echo "--- rm refuses an own-host removal it cannot finish; prune does not ---"
-mkdir -p "$SHARE_ROOT/pub/c0c0c1" "$SHARE_ROOT/pub/c0c0c2"
-echo x >"$SHARE_ROOT/pub/c0c0c1/f.txt"
-echo x >"$SHARE_ROOT/pub/c0c0c2/f.txt"
-printf 'c0c0c1\tnocred1\t/nonexistent\t2026-01-01\t0\thost=nocred1.example.test\n' >>"$SHARE_ROOT/index.tsv"
-printf 'c0c0c2\tnocred2\t/nonexistent\t2026-01-01\t1\thost=nocred2.example.test\n' >>"$SHARE_ROOT/index.tsv"
+mkdir -p "$HANDOUT_ROOT/pub/c0c0c1" "$HANDOUT_ROOT/pub/c0c0c2"
+echo x >"$HANDOUT_ROOT/pub/c0c0c1/f.txt"
+echo x >"$HANDOUT_ROOT/pub/c0c0c2/f.txt"
+printf 'c0c0c1\tnocred1\t/nonexistent\t2026-01-01\t0\thost=nocred1.example.test\n' >>"$HANDOUT_ROOT/index.tsv"
+printf 'c0c0c2\tnocred2\t/nonexistent\t2026-01-01\t1\thost=nocred2.example.test\n' >>"$HANDOUT_ROOT/index.tsv"
 
 out=$(env -u CLOUDFLARE_API_TOKEN bash "$SH" rm c0c0c1 2>&1 1>/dev/null); rc=$?
 check "rm refuses an own-host removal with no credential" "1" "$rc"
 check "refusal names the host" "1" "$(grep -c 'no Cloudflare credential for nocred1.example.test' <<<"$out")"
-check "row stays after refused rm" "1" "$(grep -c '^c0c0c1' "$SHARE_ROOT/index.tsv")"
-check "payload stays after refused rm" "1" "$([[ -d $SHARE_ROOT/pub/c0c0c1 ]] && echo 1 || echo 0)"
+check "row stays after refused rm" "1" "$(grep -c '^c0c0c1' "$HANDOUT_ROOT/index.tsv")"
+check "payload stays after refused rm" "1" "$([[ -d $HANDOUT_ROOT/pub/c0c0c1 ]] && echo 1 || echo 0)"
 
 out=$(env -u CLOUDFLARE_API_TOKEN bash "$SH" prune 2>&1 1>/dev/null); rc=$?
 check "prune exits 0 despite no credential" "0" "$rc"
 check "prune warns DNS stays behind" "1" "$(grep -c 'no Cloudflare credential; DNS and ingress' <<<"$out")"
-check "prune still removes the expired row" "0" "$(grep -c '^c0c0c2' "$SHARE_ROOT/index.tsv")"
-check "prune still removes the payload" "0" "$([[ -d $SHARE_ROOT/pub/c0c0c2 ]] && echo 1 || echo 0)"
+check "prune still removes the expired row" "0" "$(grep -c '^c0c0c2' "$HANDOUT_ROOT/index.tsv")"
+check "prune still removes the payload" "0" "$([[ -d $HANDOUT_ROOT/pub/c0c0c2 ]] && echo 1 || echo 0)"
 
-SHARE_HOST_DRY=1 bash "$SH" rm c0c0c1 >/dev/null 2>&1
-check "cleanup: nocred1 row gone" "0" "$(grep -c '^c0c0c1' "$SHARE_ROOT/index.tsv")"
+HANDOUT_HOST_DRY=1 bash "$SH" rm c0c0c1 >/dev/null 2>&1
+check "cleanup: nocred1 row gone" "0" "$(grep -c '^c0c0c1' "$HANDOUT_ROOT/index.tsv")"
 fi
 
 if section "TASK-005: handout state"; then
@@ -2098,7 +2101,7 @@ if section "TASK-005: handout state"; then
 echo "--- not_setup: schema valid, exit 0, nothing written ---"
 mkdir -p "$WORK/state-ns-root" "$WORK/state-ns-config"
 ns_marker="$WORK/state-ns-marker"; touch "$ns_marker"; sleep 1.1
-out=$(env -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_HOSTS -u HANDOUT_HOSTS SHARE_ROOT="$WORK/state-ns-root" SHARE_CONFIG_DIR="$WORK/state-ns-config" SHARE_TUNNEL=0 bash "$SH" state); rc=$?
+out=$(env -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_HOSTS -u HANDOUT_HOSTS HANDOUT_ROOT="$WORK/state-ns-root" HANDOUT_CONFIG_DIR="$WORK/state-ns-config" HANDOUT_TUNNEL=0 bash "$SH" state); rc=$?
 echo "$out" >"$WORK/state-ns.json"
 check "not_setup: exit 0" "0" "$rc"
 check "not_setup: schema valid" "0" "$(state_schema_ok "$WORK/state-ns.json" not_setup; echo $?)"
@@ -2110,7 +2113,7 @@ check "not_setup: writes nothing" "" "$(find "$WORK/state-ns-root" "$WORK/state-
 echo "--- stopped: host is always the configured hostname in named mode, ready false ---"
 printf 'hostname=stopped.example.test\nhosts=nowhere-host\n' >"$WORK/state-ns-config/config"
 touch "$ns_marker"; sleep 1.1
-out=$(env -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_HOSTS -u HANDOUT_HOSTS SHARE_ROOT="$WORK/state-ns-root" SHARE_CONFIG_DIR="$WORK/state-ns-config" SHARE_TUNNEL=0 bash "$SH" state); rc=$?
+out=$(env -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_HOSTS -u HANDOUT_HOSTS HANDOUT_ROOT="$WORK/state-ns-root" HANDOUT_CONFIG_DIR="$WORK/state-ns-config" HANDOUT_TUNNEL=0 bash "$SH" state); rc=$?
 echo "$out" >"$WORK/state-stopped.json"
 check "stopped: exit 0" "0" "$rc"
 check "stopped: schema valid" "0" "$(state_schema_ok "$WORK/state-stopped.json" stopped; echo $?)"
@@ -2118,10 +2121,10 @@ check "stopped: host is the configured hostname" "stopped.example.test" "$(jq -r
 check "stopped: ready is false" "false" "$(jq -c .ready "$WORK/state-stopped.json")"
 check "stopped: writes nothing" "" "$(find "$WORK/state-ns-root" "$WORK/state-ns-config" -newer "$ns_marker" ! -name '*.log' 2>/dev/null)"
 
-echo "--- serving (SHARE_TUNNEL=0): snapshot, live, host, expired, 5-field, malformed rows ---"
+echo "--- serving (HANDOUT_TUNNEL=0): snapshot, live, host, expired, 5-field, malformed rows ---"
 ST_ROOT="$WORK/state-root"; ST_CFG="$WORK/state-config"
 mkdir -p "$ST_ROOT" "$ST_CFG" "$WORK/state-src"
-st_env=(SHARE_ROOT="$ST_ROOT" SHARE_CONFIG_DIR="$ST_CFG" SHARE_PORT=$((base + 9)) SHARE_TUNNEL=0 SHARE_CLIPBOARD=0 SHARE_HOSTNAME=state.example.test SHARE_HOSTS="${h%%.*}")
+st_env=(HANDOUT_ROOT="$ST_ROOT" HANDOUT_CONFIG_DIR="$ST_CFG" HANDOUT_PORT=$((base + 9)) HANDOUT_TUNNEL=0 HANDOUT_CLIPBOARD=0 HANDOUT_HOSTNAME=state.example.test HANDOUT_HOSTS="${h%%.*}")
 stsh() { env "${st_env[@]}" bash "$SH" "$@"; }
 
 printf '# Doc\n\nbody\n' >"$WORK/state-src/doc.md"
@@ -2132,7 +2135,7 @@ live_out=$(stsh add "$((base + 10009))" 2>/dev/null)
 live_url=$(head -1 <<<"$live_out")
 live_id=$(cut -d/ -f4 <<<"$live_url")
 echo x >"$WORK/state-src/hostfile.txt"
-env "${st_env[@]}" SHARE_HOST_DRY=1 bash "$SH" add "$WORK/state-src/hostfile.txt" --host state-host.example.test >/dev/null 2>&1
+env "${st_env[@]}" HANDOUT_HOST_DRY=1 bash "$SH" add "$WORK/state-src/hostfile.txt" --host state-host.example.test >/dev/null 2>&1
 host_id=$(awk -F'\t' '$6 ~ /host=state-host\.example\.test/ {print $1}' "$ST_ROOT/index.tsv")
 # captured now, before the synthetic rows below and the marker: `share ls` runs
 # cmd_prune, which would otherwise remove the e0e0e1 row and rewrite the index
@@ -2160,7 +2163,7 @@ echo "$out" >"$WORK/state-serving.json"
 
 check "serving: exit 0" "0" "$rc"
 check "serving: schema valid" "0" "$(state_schema_ok "$WORK/state-serving.json" serving; echo $?)"
-check "serving: ready true under SHARE_TUNNEL=0" "true" "$(jq -c .ready "$WORK/state-serving.json")"
+check "serving: ready true under HANDOUT_TUNNEL=0" "true" "$(jq -c .ready "$WORK/state-serving.json")"
 check "serving: writes nothing" "" "$(find "$ST_ROOT" "$ST_CFG" -newer "$st_marker" ! -name '*.log' 2>/dev/null)"
 check "serving: 5-field legacy row appears" "1" "$(jq '[.shares[] | select(.id == "1e9ac1")] | length' "$WORK/state-serving.json")"
 check "serving: expired-not-pruned row appears" "1" "$(jq '[.shares[] | select(.id == "e0e0e1")] | length' "$WORK/state-serving.json")"
@@ -2189,9 +2192,9 @@ PERF_ROOT="$WORK/state-perf-root"; PERF_CFG="$WORK/state-perf-config"
 mkdir -p "$PERF_ROOT" "$PERF_CFG"
 for n in $(seq 1 500); do printf '%06x\tfile%d.txt\t/nonexistent/file%d.txt\t2026-01-01\t0\t\n' "$n" "$n" "$n"; done >"$PERF_ROOT/index.tsv"
 TIMEFORMAT='%R'
-{ time env SHARE_ROOT="$PERF_ROOT" SHARE_CONFIG_DIR="$PERF_CFG" SHARE_HOSTNAME=perf.example.test SHARE_HOSTS="${h%%.*}" SHARE_TUNNEL=0 \
+{ time env HANDOUT_ROOT="$PERF_ROOT" HANDOUT_CONFIG_DIR="$PERF_CFG" HANDOUT_HOSTNAME=perf.example.test HANDOUT_HOSTS="${h%%.*}" HANDOUT_TUNNEL=0 \
     bash "$SH" state >"$WORK/state-perf.json"; } 2>"$WORK/state-perf.time"
-{ time env SHARE_ROOT="$PERF_ROOT" SHARE_CONFIG_DIR="$PERF_CFG" SHARE_HOSTNAME=perf.example.test SHARE_HOSTS="${h%%.*}" SHARE_TUNNEL=0 \
+{ time env HANDOUT_ROOT="$PERF_ROOT" HANDOUT_CONFIG_DIR="$PERF_CFG" HANDOUT_HOSTNAME=perf.example.test HANDOUT_HOSTS="${h%%.*}" HANDOUT_TUNNEL=0 \
     bash "$SH" state >/dev/null; } 2>>"$WORK/state-perf.time"
 perf_secs=$(sort -n "$WORK/state-perf.time" | head -1)   # min of two runs: a busy machine inflates the wall clock, never shrinks it
 echo "  handout state over 500 rows took ${perf_secs}s"
@@ -2257,7 +2260,7 @@ check "negative control: a doc missing the storage state key fails the tenant ch
 # The terms are checked over the README, docs/setup.md and docs/how-it-works.md together (a verb is in the doc set, not in one file).
 member_terms=("member add" "member ls" "member sync" "member rm" "member purge" "member pause" "member resume" "member invite" "member rotate" "member renew" "member adopt"
   "handout join" "handout leave" --tenant --machine --cloud --port --invite-ttl --token-ttl --token-id --by --rebind --cloud-links --members --no-members --json
-  member_id member_mode admin_token_cmd minter_token_cmd SHARE_MINTER_TOKEN min_cli prev_status
+  member_id member_mode admin_token_cmd minter_token_cmd HANDOUT_MINTER_TOKEN min_cli prev_status
   adopt_token_scope cli_below_min token_unreachable lease_held member_cloud invite_unavailable member_needs_keychain port_busy profile_not_empty)
 members_covers() { # members_covers <bin> <doc>...: 0 iff every member verb is dispatched, and every term is a whole word in bin/share and in the doc set
   local t v sh=$1 all re; shift; all=$(cat "$@")
@@ -2282,33 +2285,33 @@ sed 's/--cloud-links/--cloud-lynx/g' "$SH" >"$WORK/share.no-cloud-links"
 check "negative control: --cloud-links gone from bin/share is caught though --cloud remains" "missing: --cloud-links" "$(members_covers "$WORK/share.no-cloud-links" "${mdocs[@]}" 2>&1 >/dev/null)"
 fi
 
-if section "access: a login gate per link (SHARE_ACCESS_DRY=1, every Cloudflare call answered from fixtures)"; then
-alog="$SHARE_ROOT/access-calls.log"
-adry="$SHARE_ROOT/.access-dry"
-afix="$SHARE_ROOT/access-probe-fixture"
-gfix="$SHARE_ROOT/access-groups-fixture.json"
-apending="$SHARE_ROOT/access-pending"
-acc() { SHARE_ACCESS_DRY=1 SHARE_ACCESS_POLL="${SHARE_ACCESS_POLL:-0}" CLOUDFLARE_API_TOKEN=faketoken bash "$SH" "$@"; }   # a caller's POLL wins
+if section "access: a login gate per link (HANDOUT_ACCESS_DRY=1, every Cloudflare call answered from fixtures)"; then
+alog="$HANDOUT_ROOT/access-calls.log"
+adry="$HANDOUT_ROOT/.access-dry"
+afix="$HANDOUT_ROOT/access-probe-fixture"
+gfix="$HANDOUT_ROOT/access-groups-fixture.json"
+apending="$HANDOUT_ROOT/access-pending"
+acc() { HANDOUT_ACCESS_DRY=1 HANDOUT_ACCESS_POLL="${HANDOUT_ACCESS_POLL:-0}" CLOUDFLARE_API_TOKEN=faketoken bash "$SH" "$@"; }   # a caller's POLL wins
 aline() { grep -n "$1" "$alog" | head -1 | cut -d: -f1; }   # first line number of a log entry
 alast() { grep -n "$1" "$alog" | tail -1 | cut -d: -f1; }  # last line number
-row_of() { awk -F'\t' -v id="$1" '$1 == id' "$SHARE_ROOT/index.tsv"; }
+row_of() { awk -F'\t' -v id="$1" '$1 == id' "$HANDOUT_ROOT/index.tsv"; }
 app_of() { row_of "$1" | sed -n 's/.*access=\([^ ]*\).*/\1/p'; }
 areset() { : >"$alog"; rm -rf "$afix" "$gfix"; : >"$apending"; }   # the dry app store stays: it is the account
 plant_app() { # plant_app <id> [name]: the dry answer for GET app <uuid of id>, so a hand-seeded line can be deleted
-  mkdir -p "$adry"; jq -nc --arg id "00000000-0000-4000-8000-000000$1" --arg n "${2:-share $1 $SHARE_HOSTNAME 00000000}" '{id:$id, name:$n}' >"$adry/00000000-0000-4000-8000-000000$1.json"
+  mkdir -p "$adry"; jq -nc --arg id "00000000-0000-4000-8000-000000$1" --arg n "${2:-share $1 $HANDOUT_HOSTNAME 00000000}" '{id:$id, name:$n}' >"$adry/00000000-0000-4000-8000-000000$1.json"
 }
-bash "$SH" start >/dev/null 2>&1   # the main server, SHARE_TUNNEL=0, in case an earlier section left it down
+bash "$SH" start >/dev/null 2>&1   # the main server, HANDOUT_TUNNEL=0, in case an earlier section left it down
 echo asset >"$WORK/gated.txt"
 
 echo "--- row 1: the three rule forms, normalized into the row and the policy include ---"
 areset
 e_url=$(acc add "$WORK/gated.txt" --access email:A@X.io,b@y.io 2>"$WORK/acc.err" | head -1); e_id=$(cut -d/ -f4 <<<"$e_url")
-check "email: add prints a link" "1" "$(grep -cE "^https://$SHARE_HOSTNAME/[0-9a-f]{6}/gated\.txt$" <<<"$e_url")"
+check "email: add prints a link" "1" "$(grep -cE "^https://$HANDOUT_HOSTNAME/[0-9a-f]{6}/gated\.txt$" <<<"$e_url")"
 check "email: row carries the lowercased rule" "1" "$(row_of "$e_id" | grep -c 'access_rule=email:a@x.io,b@y.io')"
 check "email: row carries the app uuid" "1" "$(row_of "$e_id" | grep -cE "access=00000000-0000-4000-8000-000000$e_id")"
 check "email: include is one email object per address" '[{"email":{"email":"a@x.io"}},{"email":{"email":"b@y.io"}}]' "$(jq -c '.policies[0].include' "$adry/$(app_of "$e_id").json")"
-check "email: destinations are <host>/<id> and <host>/<id>/*" "$SHARE_HOSTNAME/$e_id $SHARE_HOSTNAME/$e_id/*" "$(jq -r '[.destinations[].uri] | join(" ")' "$adry/$(app_of "$e_id").json")"
-check "email: app name is 'share <id> <host> <nonce>'" "1" "$(jq -r .name "$adry/$(app_of "$e_id").json" | grep -cE "^share $e_id $SHARE_HOSTNAME [0-9a-f]{8}$")"
+check "email: destinations are <host>/<id> and <host>/<id>/*" "$HANDOUT_HOSTNAME/$e_id $HANDOUT_HOSTNAME/$e_id/*" "$(jq -r '[.destinations[].uri] | join(" ")' "$adry/$(app_of "$e_id").json")"
+check "email: app name is 'share <id> <host> <nonce>'" "1" "$(jq -r .name "$adry/$(app_of "$e_id").json" | grep -cE "^share $e_id $HANDOUT_HOSTNAME [0-9a-f]{8}$")"
 check "email: the preflight ran first (zones, orgs, the {} probe before POST app)" "1" "$([[ $(aline 'GET zones') -lt $(aline 'POST app$') && $(aline 'POST app {}') -lt $(aline 'POST app$') ]] && echo 1 || echo 0)"
 check "email: the gated file answers locally" "200" "$(wait_code 200 "$e_url")"
 check "email: ls shows access= after expires=" "1" "$(acc ls 2>/dev/null | grep -c "id=$e_id .*expires=[^ ]*  access=email:a@x.io,b@y.io")"
@@ -2325,25 +2328,25 @@ check "row 14: schema stays 1" "1" "$(acc state | jq .schema)"
 
 echo "--- row 2: a bad rule is refused before any write ---"
 areset
-idx_before=$(cksum <"$SHARE_ROOT/index.tsv")
+idx_before=$(cksum <"$HANDOUT_ROOT/index.tsv")
 many=$(for i in $(seq 1 51); do printf 'u%s@x.io,' "$i"; done); many="${many%,}"
 for bad in bad 'group:' 'email:nope' 'domain:-x' "email:$many" 'group:a b' 'email:a@x' 'nope:x' $'email:a@x.io\nb@y.io'; do
   out=$(acc add "$WORK/gated.txt" --access "$bad" 2>&1 1>/dev/null); rc=$?
   check "--access '${bad:0:24}' exits 1 with the usage line" "1" "$([[ $rc == 1 ]] && grep -c 'usage: --access group:<name> | email:<a>\[,<b>...\] | domain:<domain>' <<<"$out")"
 done
-check "row 2: no row was written" "$idx_before" "$(cksum <"$SHARE_ROOT/index.tsv")"
+check "row 2: no row was written" "$idx_before" "$(cksum <"$HANDOUT_ROOT/index.tsv")"
 check "row 2: no POST app was logged" "0" "$(grep -c 'POST app' "$alog")"
 
 echo "--- row 3: quick mode and the seam with the tunnel on are refused ---"
-printf 'mode=quick\n' >"$SHARE_CONFIG_DIR/config"
+printf 'mode=quick\n' >"$HANDOUT_CONFIG_DIR/config"
 out=$(acc add "$WORK/gated.txt" --access email:a@x.io 2>&1 1>/dev/null); rc=$?
 check "quick mode refuses --access" "1" "$([[ $rc == 1 ]] && grep -c "needs a named tunnel on a Cloudflare account with Access: 'handout teardown', then 'handout setup <hostname>'" <<<"$out")"
-out=$(SHARE_ACCESS_DRY=1 SHARE_TUNNEL=1 CLOUDFLARE_API_TOKEN=faketoken bash "$SH" api-token --check 2>&1 1>/dev/null); rc=$?
+out=$(HANDOUT_ACCESS_DRY=1 HANDOUT_TUNNEL=1 CLOUDFLARE_API_TOKEN=faketoken bash "$SH" api-token --check 2>&1 1>/dev/null); rc=$?
 check "api-token refuses quick mode too" "1" "$([[ $rc == 1 ]] && grep -c 'needs a named tunnel' <<<"$out")"
-rm -f "$SHARE_CONFIG_DIR/config"
-out=$(SHARE_ACCESS_DRY=1 SHARE_TUNNEL=1 CLOUDFLARE_API_TOKEN=faketoken bash "$SH" add "$WORK/gated.txt" --access email:a@x.io 2>&1 1>/dev/null); rc=$?
+rm -f "$HANDOUT_CONFIG_DIR/config"
+out=$(HANDOUT_ACCESS_DRY=1 HANDOUT_TUNNEL=1 CLOUDFLARE_API_TOKEN=faketoken bash "$SH" add "$WORK/gated.txt" --access email:a@x.io 2>&1 1>/dev/null); rc=$?
 check "the dry seam dies with the tunnel on" "1" "$([[ $rc == 1 ]] && grep -c 'HANDOUT_ACCESS_DRY=1 is a test seam for HANDOUT_TUNNEL=0 only' <<<"$out")"
-check "row 3: nothing logged, no row" "$idx_before" "$([[ ! -s $alog ]] && cksum <"$SHARE_ROOT/index.tsv")"
+check "row 3: nothing logged, no row" "$idx_before" "$([[ ! -s $alog ]] && cksum <"$HANDOUT_ROOT/index.tsv")"
 
 echo "--- rows 4 and 27: no token source prints the guided block and leaves no stage ---"
 mkdir -p "$WORK/fakesec"
@@ -2363,15 +2366,15 @@ chmod +x "$WORK/fakesec/security"
 : >"$WORK/sec.log"
 out=$(env -u CLOUDFLARE_API_TOKEN SEC_LOG="$WORK/sec.log" PATH="$WORK/fakesec:$PATH" bash "$SH" add "$WORK/gated.txt" --access group:team-ops 2>&1 1>/dev/null); rc=$?
 check "no token: exit 1" "1" "$rc"
-check "no token: the block names the host and the two api-token forms" "3" "$(grep -c -e "needs a Cloudflare API token for $SHARE_HOSTNAME; none is set" -e '^  New token (opens the prefilled form, then paste):  handout api-token$' -e '^  Already have a token with Access scopes:          handout api-token --cmd '"'"'op read "op://<vault>/<item>/credential"'"'"'$' <<<"$out")"
+check "no token: the block names the host and the two api-token forms" "3" "$(grep -c -e "needs a Cloudflare API token for $HANDOUT_HOSTNAME; none is set" -e '^  New token (opens the prefilled form, then paste):  handout api-token$' -e '^  Already have a token with Access scopes:          handout api-token --cmd '"'"'op read "op://<vault>/<item>/credential"'"'"'$' <<<"$out")"
 o1_url=$(grep -o 'https://dash.cloudflare.com/[^ ]*' <<<"$out")
 check "no token: the template URL is the account-token form" "1" "$(grep -c '^https://dash.cloudflare.com/?to=/:account/api-tokens&permissionGroupKeys=' <<<"$o1_url")"
 keys=$(sed -n 's/.*permissionGroupKeys=\([^&]*\).*/\1/p' <<<"$o1_url")
 check "no token: the keys decode to exactly the three key/type pairs" '[{"key":"access","type":"edit"},{"key":"access_acct","type":"read"},{"key":"zone","type":"read"}]' "$(urldec "$keys" | jq -c .)"
 check "no token: name decodes to 'share access (default)'" "share access (default)" "$(urldec "$(sed -n 's/.*&name=\([^&]*\).*/\1/p' <<<"$o1_url")")"
-check "no token: no stage left under the root" "0" "$(find "$SHARE_ROOT" -maxdepth 1 -name '.stage.*' | grep -c .)"
-check "no token: no row, no call" "$idx_before" "$([[ ! -s $alog ]] && cksum <"$SHARE_ROOT/index.tsv")"
-check "no token: the profile form names --profile" "2" "$(env -u CLOUDFLARE_API_TOKEN SEC_LOG="$WORK/sec.log" PATH="$WORK/fakesec:$PATH" SHARE_PROFILE=team SHARE_HOSTNAME=s.example.com bash "$SH" add "$WORK/gated.txt" --access email:a@x.io 2>&1 1>/dev/null | grep -c 'handout --profile team api-token')"
+check "no token: no stage left under the root" "0" "$(find "$HANDOUT_ROOT" -maxdepth 1 -name '.stage.*' | grep -c .)"
+check "no token: no row, no call" "$idx_before" "$([[ ! -s $alog ]] && cksum <"$HANDOUT_ROOT/index.tsv")"
+check "no token: the profile form names --profile" "2" "$(env -u CLOUDFLARE_API_TOKEN SEC_LOG="$WORK/sec.log" PATH="$WORK/fakesec:$PATH" HANDOUT_PROFILE=team HANDOUT_HOSTNAME=s.example.com bash "$SH" add "$WORK/gated.txt" --access email:a@x.io 2>&1 1>/dev/null | grep -c 'handout --profile team api-token')"
 
 echo "--- row 5: group lookup by exact name over every page ---"
 areset
@@ -2391,38 +2394,38 @@ check "paged group: found on page 2, two GET groups logged" "2" "$(grep -c 'GET 
 check "paged group: include carries its id" '[{"group":{"id":"cccccccc-2222-4333-8444-555555555555"}}]' "$(jq -c '.policies[0].include' "$adry/$(app_of "$p_id").json")"
 
 echo "--- the published gated link must answer the Access challenge before it is printed ---"
-areset; rm -f "$SHARE_ROOT/access-link-checks"
-printf '200\n200\n302\n' >"$SHARE_ROOT/access-link-fixture"
-out=$(SHARE_ACCESS_POST_WAIT=5 SHARE_ACCESS_POST_POLL=0 acc add "$WORK/gated.txt" --access email:a@x.io 2>"$WORK/lc.err"); rc=$?
-check "link check: two 200s then a 302: the link is printed after three probes" "0 1 3" "$rc $(grep -c '^https://' <<<"$out") $(wc -l <"$SHARE_ROOT/access-link-checks" | tr -d ' ')"
+areset; rm -f "$HANDOUT_ROOT/access-link-checks"
+printf '200\n200\n302\n' >"$HANDOUT_ROOT/access-link-fixture"
+out=$(HANDOUT_ACCESS_POST_WAIT=5 HANDOUT_ACCESS_POST_POLL=0 acc add "$WORK/gated.txt" --access email:a@x.io 2>"$WORK/lc.err"); rc=$?
+check "link check: two 200s then a 302: the link is printed after three probes" "0 1 3" "$rc $(grep -c '^https://' <<<"$out") $(wc -l <"$HANDOUT_ROOT/access-link-checks" | tr -d ' ')"
 acc rm "$(cut -d/ -f4 <<<"$out")" >/dev/null 2>&1 || true
-areset; rm -f "$SHARE_ROOT/access-link-checks"; printf '403\n' >"$SHARE_ROOT/access-link-fixture"
-out=$(SHARE_ACCESS_POST_WAIT=5 SHARE_ACCESS_POST_POLL=0 acc add "$WORK/gated.txt" --access email:a@x.io 2>"$WORK/lc.err"); rc=$?
-check "link check: a 403 counts as the challenge" "0 1 1" "$rc $(grep -c '^https://' <<<"$out") $(wc -l <"$SHARE_ROOT/access-link-checks" | tr -d ' ')"
+areset; rm -f "$HANDOUT_ROOT/access-link-checks"; printf '403\n' >"$HANDOUT_ROOT/access-link-fixture"
+out=$(HANDOUT_ACCESS_POST_WAIT=5 HANDOUT_ACCESS_POST_POLL=0 acc add "$WORK/gated.txt" --access email:a@x.io 2>"$WORK/lc.err"); rc=$?
+check "link check: a 403 counts as the challenge" "0 1 1" "$rc $(grep -c '^https://' <<<"$out") $(wc -l <"$HANDOUT_ROOT/access-link-checks" | tr -d ' ')"
 acc rm "$(cut -d/ -f4 <<<"$out")" >/dev/null 2>&1 || true
-areset; rm -f "$SHARE_ROOT/access-link-checks"; printf '200\n' >"$SHARE_ROOT/access-link-fixture"
-rows_lc="$(wc -l <"$SHARE_ROOT/index.tsv" | tr -d ' ')"
-out=$(SHARE_ACCESS_POST_WAIT=0 SHARE_ACCESS_POST_POLL=0 acc add "$WORK/gated.txt" --access email:a@x.io 2>"$WORK/lc.err"); rc=$?
+areset; rm -f "$HANDOUT_ROOT/access-link-checks"; printf '200\n' >"$HANDOUT_ROOT/access-link-fixture"
+rows_lc="$(wc -l <"$HANDOUT_ROOT/index.tsv" | tr -d ' ')"
+out=$(HANDOUT_ACCESS_POST_WAIT=0 HANDOUT_ACCESS_POST_POLL=0 acc add "$WORK/gated.txt" --access email:a@x.io 2>"$WORK/lc.err"); rc=$?
 check "link check: still 200 at the timeout: exit 1, no link on stdout" "1 0" "$rc $(grep -c '^https://' <<<"$out")"
 check "link check: the warning names the status, the edge risk, and the rm command" "1 1 1" \
   "$(grep -c 'answered HTTP 200 instead of the Access login' "$WORK/lc.err") $(grep -c 'readable without the login' "$WORK/lc.err") $(grep -c "Unpublish it now with 'handout rm [0-9a-f]\{6\}'" "$WORK/lc.err")"
-check "link check: the link stays published for the rm the message names" "$((rows_lc + 1))" "$(wc -l <"$SHARE_ROOT/index.tsv" | tr -d ' ')"
-rm -f "$SHARE_ROOT/access-link-fixture" "$SHARE_ROOT/access-link-checks"
-acc rm "$(tail -1 "$SHARE_ROOT/index.tsv" | cut -f1)" >/dev/null 2>&1 || true
+check "link check: the link stays published for the rm the message names" "$((rows_lc + 1))" "$(wc -l <"$HANDOUT_ROOT/index.tsv" | tr -d ' ')"
+rm -f "$HANDOUT_ROOT/access-link-fixture" "$HANDOUT_ROOT/access-link-checks"
+acc rm "$(tail -1 "$HANDOUT_ROOT/index.tsv" | cut -f1)" >/dev/null 2>&1 || true
 areset
 
 echo "--- rows 6 and 7: the bytes go public only after the gate is observed ---"
 areset
 printf 'fail\nfail\npass\npass\npass\n' >"$afix"
-pub_before="$(find "$SHARE_ROOT/pub" -maxdepth 1 | sort)"
+pub_before="$(find "$HANDOUT_ROOT/pub" -maxdepth 1 | sort)"
 watch_bad="$WORK/watch.bad"; rm -f "$watch_bad"
 ( while ! grep -q PUBLISH "$alog" 2>/dev/null; do
     # the PUBLISH check after the find, not only at the loop top: PUBLISH is logged before the mv, so a pub/ change
     # observed while no PUBLISH line exists is the real ordering violation the watcher is for (the old race read 1 here)
-    if grep -q 'PROBE fail' "$alog" 2>/dev/null && [[ "$(find "$SHARE_ROOT/pub" -maxdepth 1 | sort)" != "$pub_before" ]] && ! grep -q PUBLISH "$alog" 2>/dev/null; then echo bad >"$watch_bad"; fi
+    if grep -q 'PROBE fail' "$alog" 2>/dev/null && [[ "$(find "$HANDOUT_ROOT/pub" -maxdepth 1 | sort)" != "$pub_before" ]] && ! grep -q PUBLISH "$alog" 2>/dev/null; then echo bad >"$watch_bad"; fi
     sleep 0.05
   done ) & watch_pid=$!
-o6_url=$(SHARE_ACCESS_POLL=1 acc add "$WORK/gated.txt" --access email:a@x.io 2>/dev/null | head -1); o6_id=$(cut -d/ -f4 <<<"$o6_url")
+o6_url=$(HANDOUT_ACCESS_POLL=1 acc add "$WORK/gated.txt" --access email:a@x.io 2>/dev/null | head -1); o6_id=$(cut -d/ -f4 <<<"$o6_url")
 kill "$watch_pid" 2>/dev/null; wait "$watch_pid" 2>/dev/null
 check "row 6: POST app < every PROBE < PUBLISH" "1" "$([[ $(aline 'POST app$') -lt $(aline 'PROBE') && $(alast 'PROBE') -lt $(aline 'PUBLISH') ]] && echo 1 || echo 0)"
 check "row 6: five probe rounds (2 fail, 3 pass)" "fail fail pass pass pass" "$(sed -n 's/^PROBE //p' "$alog" | tr '\n' ' ' | sed 's/ $//')"
@@ -2430,31 +2433,31 @@ check "row 6: pub/<id> absent while a PROBE fail was logged" "0" "$([[ -e $watch
 check "row 6: the gated file answers after the gate" "200" "$(wait_code 200 "$o6_url")"
 areset
 printf 'fail\nfail\npass\n' >"$afix"
-rows_before="$(cut -f1 "$SHARE_ROOT/index.tsv" | sort)"
+rows_before="$(cut -f1 "$HANDOUT_ROOT/index.tsv" | sort)"
 rm -f "$watch_bad"
 ( while ! grep -q PUBLISH "$alog" 2>/dev/null && ! grep -q 'PROBE pass' "$alog" 2>/dev/null; do
     # the PROBE pass re-check after the index read, not only at the loop top: the row lands after the last pass,
     # so a new row observed while no pass line exists is the real ordering violation (the same TOCTOU as row 6)
-    if grep -q 'PROBE fail' "$alog" 2>/dev/null && [[ "$(cut -f1 "$SHARE_ROOT/index.tsv" | sort)" != "$rows_before" ]] && ! grep -q 'PROBE pass' "$alog" 2>/dev/null; then echo bad >"$watch_bad"; fi
+    if grep -q 'PROBE fail' "$alog" 2>/dev/null && [[ "$(cut -f1 "$HANDOUT_ROOT/index.tsv" | sort)" != "$rows_before" ]] && ! grep -q 'PROBE pass' "$alog" 2>/dev/null; then echo bad >"$watch_bad"; fi
     sleep 0.05
   done ) & watch_pid=$!
-l6_url=$(SHARE_ACCESS_POLL=1 acc add "$FIX_PORT" --access email:a@x.io 2>/dev/null | head -1); l6_id=$(cut -d/ -f4 <<<"$l6_url")
+l6_url=$(HANDOUT_ACCESS_POLL=1 acc add "$FIX_PORT" --access email:a@x.io 2>/dev/null | head -1); l6_id=$(cut -d/ -f4 <<<"$l6_url")
 kill "$watch_pid" 2>/dev/null; wait "$watch_pid" 2>/dev/null
 check "row 7: no row while a PROBE fail was logged" "0" "$([[ -e $watch_bad ]] && echo 1 || echo 0)"
-check "row 7: the live row and its handle_path land after the last PROBE pass" "1" "$([[ -n $(row_of "$l6_id") && $(alast 'PROBE pass') -lt $(alast 'RELOAD') ]] && grep -c "handle_path /$l6_id/\*" "$SHARE_ROOT/Caddyfile")"
+check "row 7: the live row and its handle_path land after the last PROBE pass" "1" "$([[ -n $(row_of "$l6_id") && $(alast 'PROBE pass') -lt $(alast 'RELOAD') ]] && grep -c "handle_path /$l6_id/\*" "$HANDOUT_ROOT/Caddyfile")"
 check "row 7: the live gated share proxies" "hello fixture" "$(wait_code 200 "${l6_url}hello.txt" >/dev/null; curl -s "$(local_url "${l6_url}hello.txt")")"
 
 echo "--- row 8: a gate that never passes publishes nothing and deletes the app ---"
 areset
 printf 'fail\n' >"$afix"
-idx_before=$(cksum <"$SHARE_ROOT/index.tsv")
-out=$(SHARE_ACCESS_WAIT=2 SHARE_ACCESS_POLL=1 acc add "$WORK/gated.txt" --access email:a@x.io 2>&1 1>/dev/null); rc=$?
-check "timeout: exit 1 naming the wait and the rerun" "1" "$([[ $rc == 1 ]] && grep -c "did not enforce on $SHARE_HOSTNAME/[0-9a-f]* within 2s; nothing was published; rerun the same handout add (Access can take several minutes on a new app)" <<<"$out")"
+idx_before=$(cksum <"$HANDOUT_ROOT/index.tsv")
+out=$(HANDOUT_ACCESS_WAIT=2 HANDOUT_ACCESS_POLL=1 acc add "$WORK/gated.txt" --access email:a@x.io 2>&1 1>/dev/null); rc=$?
+check "timeout: exit 1 naming the wait and the rerun" "1" "$([[ $rc == 1 ]] && grep -c "did not enforce on $HANDOUT_HOSTNAME/[0-9a-f]* within 2s; nothing was published; rerun the same handout add (Access can take several minutes on a new app)" <<<"$out")"
 check "timeout: the gate said up front how long and that Ctrl-C is safe" "1" "$(grep -c 'waiting up to 2s for Cloudflare Access to enforce on .* Ctrl-C is safe: nothing is published' <<<"$out")"
 check "timeout: DELETE app logged, no PUBLISH" "1" "$([[ $(grep -c 'DELETE app' "$alog") == 1 && $(grep -c PUBLISH "$alog") == 0 ]] && echo 1 || echo 0)"
-check "timeout: no row" "$idx_before" "$(cksum <"$SHARE_ROOT/index.tsv")"
+check "timeout: no row" "$idx_before" "$(cksum <"$HANDOUT_ROOT/index.tsv")"
 t8_id=$(sed -n 's/^DELETE app 00000000-0000-4000-8000-000000//p' "$alog")
-check "timeout: no pub/<id>, no stage, pending empty" "1" "$([[ ! -e $SHARE_ROOT/pub/$t8_id && -z $(find "$SHARE_ROOT" -maxdepth 1 -name '.stage.*') && ! -s $apending ]] && echo 1 || echo 0)"
+check "timeout: no pub/<id>, no stage, pending empty" "1" "$([[ ! -e $HANDOUT_ROOT/pub/$t8_id && -z $(find "$HANDOUT_ROOT" -maxdepth 1 -name '.stage.*') && ! -s $apending ]] && echo 1 || echo 0)"
 
 echo "--- row 9: rm removes the bytes and the row, then the app ---"
 areset
@@ -2469,34 +2472,34 @@ check "rm gated without a token: refused with the guided block, row intact" "1" 
 echo "--- rows 10 and 11: expiry without a token defers the app; prune with the token sweeps it ---"
 areset
 d_app=$(app_of "$d_id")
-awk -F'\t' -v OFS='\t' -v id="$d_id" '$1 == id {$5 = 1} {print}' "$SHARE_ROOT/index.tsv" >"$WORK/i" && mv "$WORK/i" "$SHARE_ROOT/index.tsv"
+awk -F'\t' -v OFS='\t' -v id="$d_id" '$1 == id {$5 = 1} {print}' "$HANDOUT_ROOT/index.tsv" >"$WORK/i" && mv "$WORK/i" "$HANDOUT_ROOT/index.tsv"
 : >"$STUBSEC_LOG"
-out=$(env -u CLOUDFLARE_API_TOKEN SHARE_ACCESS_DRY=1 bash "$SH" prune 2>&1 1>/dev/null); rc=$?
+out=$(env -u CLOUDFLARE_API_TOKEN HANDOUT_ACCESS_DRY=1 bash "$SH" prune 2>&1 1>/dev/null); rc=$?
 check "prune without a token: exit 0, names the deferred app" "1" "$([[ $rc == 0 ]] && grep -c "Access app for $d_id awaits deletion; run 'handout prune' with a token (the stored one, or CLOUDFLARE_API_TOKEN)" <<<"$out")"
-check "prune without a token: row and bytes gone" "1" "$([[ -z $(row_of "$d_id") && ! -e $SHARE_ROOT/pub/$d_id ]] && echo 1 || echo 0)"
+check "prune without a token: row and bytes gone" "1" "$([[ -z $(row_of "$d_id") && ! -e $HANDOUT_ROOT/pub/$d_id ]] && echo 1 || echo 0)"
 check "prune without a token: the app waits in access-pending" "1" "$(grep -c "^$d_id	$d_app	" "$apending")"
 check "prune without a token: no DELETE" "0" "$(grep -c 'DELETE app' "$alog")"
-check "prune without a token: the Keychain lookup hit the stub, not the real keychain" "1" "$(grep -c "^find-generic-password handout-api:$SHARE_HOSTNAME$" "$STUBSEC_LOG")"
+check "prune without a token: the Keychain lookup hit the stub, not the real keychain" "1" "$(grep -c "^find-generic-password handout-api:$HANDOUT_HOSTNAME$" "$STUBSEC_LOG")"
 check "status prints the pending count" "1" "$(env -u CLOUDFLARE_API_TOKEN bash "$SH" status 2>&1 >/dev/null | grep -c "1 Access app(s) await deletion; run 'handout prune' with a token (the stored one, or CLOUDFLARE_API_TOKEN)")"
 check "state counts it" "1" "$(bash "$SH" state | jq .access_pending)"
-check "ls with a token for another account warns and skips, exit 0" "1" "$(SHARE_ACCESS_DRY=1 SHARE_ACCESS_DRY_ZONES=0 CLOUDFLARE_API_TOKEN=faketoken bash "$SH" ls >/dev/null 2>&1; echo "rc=$?" | grep -c 'rc=0')"
-check "ls with a token for another account names the skip" "1" "$(SHARE_ACCESS_DRY=1 SHARE_ACCESS_DRY_ZONES=0 CLOUDFLARE_API_TOKEN=faketoken bash "$SH" ls 2>&1 >/dev/null | grep -c 'skipping the Access check')"
+check "ls with a token for another account warns and skips, exit 0" "1" "$(HANDOUT_ACCESS_DRY=1 HANDOUT_ACCESS_DRY_ZONES=0 CLOUDFLARE_API_TOKEN=faketoken bash "$SH" ls >/dev/null 2>&1; echo "rc=$?" | grep -c 'rc=0')"
+check "ls with a token for another account names the skip" "1" "$(HANDOUT_ACCESS_DRY=1 HANDOUT_ACCESS_DRY_ZONES=0 CLOUDFLARE_API_TOKEN=faketoken bash "$SH" ls 2>&1 >/dev/null | grep -c 'skipping the Access check')"
 acc prune >/dev/null 2>&1
 check "row 11: prune with the token deletes that app" "1" "$(grep -c "^DELETE app $d_app$" "$alog")"
-check "ls with an unproven read never calls a link PUBLIC" "0" "$(SHARE_ACCESS_DRY=1 SHARE_ACCESS_DRY_ORGS=deny CLOUDFLARE_API_TOKEN=faketoken bash "$SH" ls 2>&1 >/dev/null | grep -c 'PUBLIC')"
+check "ls with an unproven read never calls a link PUBLIC" "0" "$(HANDOUT_ACCESS_DRY=1 HANDOUT_ACCESS_DRY_ORGS=deny CLOUDFLARE_API_TOKEN=faketoken bash "$SH" ls 2>&1 >/dev/null | grep -c 'PUBLIC')"
 : >"$alog"; printf 'c4c4c4\t00000000-0000-4000-8000-000000c4c4c4\t0\t-\t%s\n' "$(date +%s)" >"$apending"   # no dry app: a 404
-SHARE_ACCESS_DRY_ORGS=deny acc prune >/dev/null 2>&1
+HANDOUT_ACCESS_DRY_ORGS=deny acc prune >/dev/null 2>&1
 check "a 404 with an unproven Access read is not 'done': the line stays" "1" "$(grep -c '^c4c4c4' "$apending")"
 acc prune >/dev/null 2>&1
 check "the same 404 once the read is proven drops the line" "0" "$(grep -c '^c4c4c4' "$apending")"
 check "row 11: access-pending empty" "0" "$(awk 'NF' "$apending" | wc -l | tr -d ' ')"
 areset
-mkdir -p "$SHARE_ROOT/pub/b1b1b1" && echo x >"$SHARE_ROOT/pub/b1b1b1/f.txt"
+mkdir -p "$HANDOUT_ROOT/pub/b1b1b1" && echo x >"$HANDOUT_ROOT/pub/b1b1b1/f.txt"
 plant_app b1b1b1
 sh -c 'exit 0' & dead=$!; wait "$dead"
 printf 'b1b1b1\t00000000-0000-4000-8000-000000b1b1b1\t%s\tMon Jan  1 00:00:00 2001\t%s\n' "$dead" "$(date +%s)" >"$apending"
 acc prune >/dev/null 2>&1
-check "row 11b: orphaned bytes are trashed before the app is deleted" "1" "$([[ $(aline 'TRASH b1b1b1') -lt $(aline 'DELETE app') && ! -e $SHARE_ROOT/pub/b1b1b1 ]] && echo 1 || echo 0)"
+check "row 11b: orphaned bytes are trashed before the app is deleted" "1" "$([[ $(aline 'TRASH b1b1b1') -lt $(aline 'DELETE app') && ! -e $HANDOUT_ROOT/pub/b1b1b1 ]] && echo 1 || echo 0)"
 check "row 11b: the line is gone" "0" "$(awk 'NF' "$apending" | wc -l | tr -d ' ')"
 areset
 plant_app f0f0f0 "chat-staff"
@@ -2508,7 +2511,7 @@ check "a pending line whose app is not this share's is never deleted" "1" "$([[ 
 check "malformed pending lines are kept and never acted on" "3" "$(awk 'NF' "$apending" | wc -l | tr -d ' ')"
 check "ls counts the malformed lines apart and names them as the user's to remove" "1" "$(bash "$SH" ls 2>&1 >/dev/null | grep -c "2 malformed line(s) in $apending; a sweep never acts on them; remove them by hand")"
 check "state counts the dead-owner line as pending and the two malformed lines as bad, apart" "1 0 2" "$(bash "$SH" state | jq -r '"\(.access_pending) \(.access_inflight) \(.access_bad)"')"
-check "the share root survived a '..' id" "1" "$([[ -d $SHARE_ROOT/pub && -f $SHARE_ROOT/index.tsv ]] && echo 1 || echo 0)"
+check "the share root survived a '..' id" "1" "$([[ -d $HANDOUT_ROOT/pub && -f $HANDOUT_ROOT/index.tsv ]] && echo 1 || echo 0)"
 : >"$apending"
 
 echo "--- row 13: a forged access= or access_rule= row never reaches a reader ---"
@@ -2516,13 +2519,13 @@ echo "--- row 13: a forged access= or access_rule= row never reaches a reader --
   printf 'f1f1f1\tforged-app\t/x\t2026-01-01\t0\taccess=../x access_rule=email:a@x.io\n'
   printf 'f1f1f2\tforged-rule\t/x\t2026-01-01\t0\taccess=00000000-0000-4000-8000-000000f1f1f2 access_rule=group:a/b\n'
   printf 'f1f1f3\tforged-half\t/x\t2026-01-01\t0\taccess=00000000-0000-4000-8000-000000f1f1f3\n'
-} >>"$SHARE_ROOT/index.tsv"
+} >>"$HANDOUT_ROOT/index.tsv"
 check "forged gated rows absent from ls" "0" "$(bash "$SH" ls | grep -c 'forged-')"
 check "forged gated rows counted in skipped" "3" "$(bash "$SH" state | jq .skipped)"
-grep -v $'\tforged-' "$SHARE_ROOT/index.tsv" >"$WORK/i" && mv "$WORK/i" "$SHARE_ROOT/index.tsv"
+grep -v $'\tforged-' "$HANDOUT_ROOT/index.tsv" >"$WORK/i" && mv "$WORK/i" "$HANDOUT_ROOT/index.tsv"
 
 echo "--- row 22: Caddy answers 400 to an encoded separator on the main host ---"
-rawcode() { curl -s -o /dev/null -w '%{http_code}' --path-as-is "http://127.0.0.1:$SHARE_PORT$1"; }
+rawcode() { curl -s -o /dev/null -w '%{http_code}' --path-as-is "http://127.0.0.1:$HANDOUT_PORT$1"; }
 for p in "/x/..%2F$g_id/gated.txt" "/%2f$g_id/gated.txt" "/x/..%5C$g_id/gated.txt" "/x/%2e%2e/$g_id/gated.txt" "/x/..%2F$l6_id/"; do
   check "encoded path $p answers 400" "400" "$(rawcode "$p")"
 done
@@ -2531,11 +2534,11 @@ echo pct >"$WORK/50%.v1.txt"
 pct_url=$(bash "$SH" add "$WORK/50%.v1.txt" 2>/dev/null | head -1)
 check "a %25 in a file name is not an encoded separator" "200" "$(wait_code 200 "$pct_url")"
 check "a %2F in the query string passes" "200" "$(rawcode "/$g_id/gated.txt?next=%2Fhome")"
-check "the @encsep route precedes file_server in the adapted config" "1" "$(caddy adapt --config "$SHARE_ROOT/Caddyfile" --adapter caddyfile 2>/dev/null | jq -r '[.apps.http.servers[] | select(.listen[0] | endswith(":'"$SHARE_PORT"'")) | .routes[] | select(.match[0].host? // [] | index("'"$SHARE_HOSTNAME"'")) | .. | objects | select(has("handle")) | if ((.match[0].expression.expr? // "") | test("%2f")) then "encsep" elif any(.handle[]; .handler == "file_server") then "file_server" else empty end] | join(" ")' | grep -c '^encsep .*file_server')"
+check "the @encsep route precedes file_server in the adapted config" "1" "$(caddy adapt --config "$HANDOUT_ROOT/Caddyfile" --adapter caddyfile 2>/dev/null | jq -r '[.apps.http.servers[] | select(.listen[0] | endswith(":'"$HANDOUT_PORT"'")) | .routes[] | select(.match[0].host? // [] | index("'"$HANDOUT_HOSTNAME"'")) | .. | objects | select(has("handle")) | if ((.match[0].expression.expr? // "") | test("%2f")) then "encsep" elif any(.handle[]; .handler == "file_server") then "file_server" else empty end] | join(" ")' | grep -c '^encsep .*file_server')"
 
 echo "--- rows 23, 23b, 23c, 23d: a lost POST is found by its nonce, only after Access read is proven ---"
 areset
-out=$(SHARE_ACCESS_DRY_POST=lost acc add "$WORK/gated.txt" --access email:a@x.io 2>&1 1>/dev/null); rc=$?
+out=$(HANDOUT_ACCESS_DRY_POST=lost acc add "$WORK/gated.txt" --access email:a@x.io 2>&1 1>/dev/null); rc=$?
 check "lost POST: the add dies naming the rerun" "1" "$([[ $rc == 1 ]] && grep -c 'did not answer the Access app create.*rerun the same handout add' <<<"$out")"
 nonce=$(awk -F'\t' '{print $2}' "$apending" | sed -n 's/^-://p')
 check "lost POST: the pending line is -:<nonce>" "1" "$(grep -cE "^[0-9a-f]{6}	-:[0-9a-f]{8}	" "$apending")"
@@ -2543,7 +2546,7 @@ check "lost POST: the logged body's name ends in that nonce" "1" "$(sed -n 's/^P
 check "lost POST: no PUBLISH, no row" "0" "$(grep -c PUBLISH "$alog")"
 awk -F'\t' -v OFS='\t' '{$5 = $5 - 660} {print}' "$apending" >"$WORK/p" && mv "$WORK/p" "$apending"   # forged 11 minutes old
 : >"$alog"
-SHARE_ACCESS_DRY_ORGS=deny acc prune >/dev/null 2>&1
+HANDOUT_ACCESS_DRY_ORGS=deny acc prune >/dev/null 2>&1
 check "row 23b: an unproven sweep looks up nothing and deletes nothing" "0" "$(grep -c 'GET apps\|DELETE app' "$alog")"
 check "row 23b: the -:<nonce> line stays" "1" "$(grep -c "^[0-9a-f]*	-:$nonce	" "$apending")"
 : >"$alog"
@@ -2557,28 +2560,28 @@ check "row 23d: a young no-match line is kept, nothing deleted" "1" "$([[ $(grep
 : >"$apending"
 areset
 printf 'fail\nfail\nfail\nfail\npass\n' >"$afix"
-rows23=$(grep -c . "$SHARE_ROOT/index.tsv")
-SHARE_ACCESS_POLL=1 acc add "$WORK/gated.txt" --access email:a@x.io >"$WORK/c23.out" 2>"$WORK/c23.err" & add23=$!
+rows23=$(grep -c . "$HANDOUT_ROOT/index.tsv")
+HANDOUT_ACCESS_POLL=1 acc add "$WORK/gated.txt" --access email:a@x.io >"$WORK/c23.out" 2>"$WORK/c23.err" & add23=$!
 for _ in $(seq 1 50); do grep -q 'PROBE fail' "$alog" 2>/dev/null && break; sleep 0.1; done
 awk -F'\t' -v OFS='\t' -v d="$dead" '{$3 = d} {print}' "$apending" >"$WORK/p" && mv "$WORK/p" "$apending"   # the owner forged dead
-SHARE_ACCESS_DRY_DELETE=lost acc prune >/dev/null 2>&1
+HANDOUT_ACCESS_DRY_DELETE=lost acc prune >/dev/null 2>&1
 wait "$add23"; rc=$?
 check "row 23c: the prune claimed the line (a lost DELETE keeps it)" "1" "$(grep -c 'DELETE app .* (lost)' "$alog")"
 check "row 23c: the add finds its line gone, publishes nothing, dies" "1" "$([[ $rc == 1 && $(grep -c PUBLISH "$alog") == 0 ]] && grep -c 'claimed by a sweep during the wait; nothing was published' "$WORK/c23.err")"
-check "row 23c: no row for it" "$rows23" "$(grep -c . "$SHARE_ROOT/index.tsv")"
-check "row 23c: no stage left" "0" "$(find "$SHARE_ROOT" -maxdepth 1 -name '.stage.*' | grep -c .)"
+check "row 23c: no row for it" "$rows23" "$(grep -c . "$HANDOUT_ROOT/index.tsv")"
+check "row 23c: no stage left" "0" "$(find "$HANDOUT_ROOT" -maxdepth 1 -name '.stage.*' | grep -c .)"
 : >"$apending"
 
 echo "--- rows 24, 25, 25b: pending ids are skipped, a live owner is never swept, a reused pid is dead ---"
 areset
 plant_app abc123
 printf 'abc123\t00000000-0000-4000-8000-000000abc123\t%s\tMon Jan  1 00:00:00 2001\t%s\n' "$dead" "$(date +%s)" >"$apending"
-r24_url=$(SHARE_TEST_IDS="abc123 abc124" bash "$SH" add "$WORK/gated.txt" 2>/dev/null | head -1)
+r24_url=$(HANDOUT_TEST_IDS="abc123 abc124" bash "$SH" add "$WORK/gated.txt" 2>/dev/null | head -1)
 check "row 24: a pending id is never handed out" "1" "$(grep -c '/abc124/' <<<"$r24_url")"
 bash "$SH" rm abc124 >/dev/null; : >"$apending"
 areset
 printf 'fail\nfail\npass\n' >"$afix"
-SHARE_ACCESS_POLL=1 acc add "$WORK/gated.txt" --access email:a@x.io >"$WORK/c25.out" 2>/dev/null & add25=$!
+HANDOUT_ACCESS_POLL=1 acc add "$WORK/gated.txt" --access email:a@x.io >"$WORK/c25.out" 2>/dev/null & add25=$!
 for _ in $(seq 1 50); do grep -q 'PROBE fail' "$alog" 2>/dev/null && break; sleep 0.1; done
 acc prune >/dev/null 2>&1
 wait "$add25"; rc=$?
@@ -2586,7 +2589,7 @@ check "row 25: the prune skipped the live owner's line (no DELETE)" "0" "$(grep 
 check "row 25: the add then published" "1" "$([[ $rc == 0 ]] && grep -c PUBLISH "$alog")"
 acc rm "$(cut -d/ -f4 <"$WORK/c25.out")" >/dev/null 2>&1
 areset
-serve_pid="$(cat "$SHARE_ROOT/serve.pid")"
+serve_pid="$(cat "$HANDOUT_ROOT/serve.pid")"
 plant_app d5d5d5
 printf 'd5d5d5\t00000000-0000-4000-8000-000000d5d5d5\t%s\tMon Jan  1 00:00:00 2001\t%s\n' "$serve_pid" "$(date +%s)" >"$apending"
 acc prune >/dev/null 2>&1
@@ -2598,14 +2601,14 @@ areset
 plant_app e6e6e6
 printf 'e6e6e6\t00000000-0000-4000-8000-000000e6e6e6\t%s\tMon Jan  1 00:00:00 2001\t%s\n' "$dead" "$(date +%s)" >"$apending"
 bash "$SH" stop >/dev/null
-SHARE_LIVE_CHECK=0 acc start >/dev/null 2>&1
+HANDOUT_LIVE_CHECK=0 acc start >/dev/null 2>&1
 check "serve's startup prune makes no Access call" "0" "$(grep -c 'GET orgs\|DELETE app' "$alog")"
 check "the line is still there" "1" "$(grep -c '^e6e6e6' "$apending")"
 : >"$apending"; areset
 x_url=$(acc add "$WORK/gated.txt" --access email:a@x.io 2>/dev/null | head -1); x_id=$(cut -d/ -f4 <<<"$x_url"); x_app=$(app_of "$x_id")
-awk -F'\t' -v OFS='\t' -v id="$x_id" '$1 == id {$5 = 1} {print}' "$SHARE_ROOT/index.tsv" >"$WORK/i" && mv "$WORK/i" "$SHARE_ROOT/index.tsv"
+awk -F'\t' -v OFS='\t' -v id="$x_id" '$1 == id {$5 = 1} {print}' "$HANDOUT_ROOT/index.tsv" >"$WORK/i" && mv "$WORK/i" "$HANDOUT_ROOT/index.tsv"
 bash "$SH" stop >/dev/null; : >"$alog"
-SHARE_LIVE_CHECK=0 acc start >/dev/null 2>&1   # serve's startup prune expires it with no token
+HANDOUT_LIVE_CHECK=0 acc start >/dev/null 2>&1   # serve's startup prune expires it with no token
 check "serve's own expiry defers the app with no live owner" "1" "$(grep -c "^$x_id	$x_app	0	-	" "$apending")"
 acc prune >/dev/null 2>&1
 check "the next interactive prune deletes it" "1" "$(grep -c "^DELETE app $x_app$" "$alog")"
@@ -2613,54 +2616,54 @@ check "the next interactive prune deletes it" "1" "$(grep -c "^DELETE app $x_app
 
 echo "--- rows 28, 29: handout api-token stores, then the read-only preflight names each scope ---"
 areset
-rm -f "$SHARE_CONFIG_DIR/config"
+rm -f "$HANDOUT_CONFIG_DIR/config"
 out=$(acc api-token --cmd 'printf faketoken' 2>&1 1>/dev/null); rc=$?
-check "--cmd: exit 0, config has one api_token_cmd line" "1" "$([[ $rc == 0 ]] && grep -c '^api_token_cmd=printf faketoken$' "$SHARE_CONFIG_DIR/config")"
+check "--cmd: exit 0, config has one api_token_cmd line" "1" "$([[ $rc == 0 ]] && grep -c '^api_token_cmd=printf faketoken$' "$HANDOUT_CONFIG_DIR/config")"
 check "--cmd: the preflight names the source and every scope ok" "4" "$(grep -c -e '^  ok       token found (api_token_cmd)$' -e '^  ok       Zone: Read' -e '^  ok       Access: Organizations, Identity Providers, and Groups Read' -e '^  ok       Access: Apps and Policies Edit' <<<"$out")"
 acc api-token --cmd 'printf faketoken' >/dev/null 2>&1
-check "--cmd rerun replaces, never duplicates" "1" "$(grep -c '^api_token_cmd=' "$SHARE_CONFIG_DIR/config")"
-rm -f "$SHARE_CONFIG_DIR/config"
+check "--cmd rerun replaces, never duplicates" "1" "$(grep -c '^api_token_cmd=' "$HANDOUT_CONFIG_DIR/config")"
+rm -f "$HANDOUT_CONFIG_DIR/config"
 : >"$WORK/sec.log"
 out=$(printf 'tok-from-stdin' | SEC_LOG="$WORK/sec.log" PATH="$WORK/fakesec:$PATH" SEC_ITEM=tok-from-stdin acc api-token 2>&1 1>/dev/null); rc=$?
-check "stdin: stored through the Keychain under share-api:<host>" "1" "$(grep -c "^add-generic-password handout-api:$SHARE_HOSTNAME$" "$WORK/sec.log")"
+check "stdin: stored through the Keychain under share-api:<host>" "1" "$(grep -c "^add-generic-password handout-api:$HANDOUT_HOSTNAME$" "$WORK/sec.log")"
 check "stdin: the value never reached the stub's argv or log" "0" "$(grep -c 'tok-from-stdin' "$WORK/sec.log")"
-check "stdin: the preflight ran and read the keychain item" "1" "$([[ $rc == 0 ]] && grep -c "^  ok       token found (keychain handout-api:$SHARE_HOSTNAME)$" <<<"$out")"
+check "stdin: the preflight ran and read the keychain item" "1" "$([[ $rc == 0 ]] && grep -c "^  ok       token found (keychain handout-api:$HANDOUT_HOSTNAME)$" <<<"$out")"
 check "the stored token wins over the environment" "1" "$(SEC_LOG="$WORK/sec.log" PATH="$WORK/fakesec:$PATH" SEC_ITEM=stored acc api-token --check 2>&1 1>/dev/null | grep -c 'token found (keychain')"
 out=$(acc api-token --cmd $'printf a\nprintf b' 2>&1 1>/dev/null); rc=$?
 check "row 37: api-token --cmd with a line break is refused" "1" "$([[ $rc == 1 ]] && grep -c 'usage: handout api-token' <<<"$out")"
 # shellcheck disable=SC2002 # cat keeps a missing file a count of 0; a redirect would fail instead
-check "row 37: the refused --cmd wrote no config line" "0" "$(cat "$SHARE_CONFIG_DIR/config" 2>/dev/null | grep -c '^api_token_cmd=')"
+check "row 37: the refused --cmd wrote no config line" "0" "$(cat "$HANDOUT_CONFIG_DIR/config" 2>/dev/null | grep -c '^api_token_cmd=')"
 seclines=$(wc -l <"$WORK/sec.log" | tr -d ' ')
 out=$(printf %s "bad'token" | SEC_LOG="$WORK/sec.log" PATH="$WORK/fakesec:$PATH" acc api-token 2>&1 1>/dev/null); rc=$?
 check "row 37: a pasted token outside the token alphabet is refused" "1" "$([[ $rc == 1 ]] && grep -c 'does not look like a Cloudflare API token' <<<"$out")"
 check "row 37: the refused token was never stored" "$seclines" "$(wc -l <"$WORK/sec.log" | tr -d ' ')"
 # shellcheck disable=SC2069 # stderr only, on purpose: the preflight prints there
-pre() { SHARE_ACCESS_DRY=1 CLOUDFLARE_API_TOKEN=faketoken "$@" bash "$SH" api-token --check 2>&1 1>/dev/null; }
+pre() { HANDOUT_ACCESS_DRY=1 CLOUDFLARE_API_TOKEN=faketoken "$@" bash "$SH" api-token --check 2>&1 1>/dev/null; }
 mark="$WORK/pre-marker"; touch "$mark"; sleep 1.1; : >"$alog"
 out=$(pre env); rc=$?
 check "--check all ok: exit 0" "0" "$rc"
 check "--check: identical output on a rerun" "$out" "$(pre env)"
 check "--check: no write other than the {} probe in the call log" "GET zones GET orgs POST app {} GET zones GET orgs POST app {}" "$(tr '\n' ' ' <"$alog" | sed 's/ $//')"
-check "--check: nothing written under the root or the config dir" "" "$(find "$SHARE_ROOT" "$SHARE_CONFIG_DIR" -newer "$mark" ! -name '*.log' 2>/dev/null)"
-out=$(pre env SHARE_ACCESS_DRY_ORGS=deny); rc=$?
+check "--check: nothing written under the root or the config dir" "" "$(find "$HANDOUT_ROOT" "$HANDOUT_CONFIG_DIR" -newer "$mark" ! -name '*.log' 2>/dev/null)"
+out=$(pre env HANDOUT_ACCESS_DRY_ORGS=deny); rc=$?
 check "Groups Read denied: MISSING names the scope, exit 1" "1" "$([[ $rc == 1 ]] && grep -c '^  MISSING  Access: Organizations, Identity Providers, and Groups Read' <<<"$out")"
-out=$(pre env SHARE_ACCESS_DRY_APPS=deny); rc=$?
+out=$(pre env HANDOUT_ACCESS_DRY_APPS=deny); rc=$?
 check "Apps Edit denied: MISSING names the scope, exit 1" "1" "$([[ $rc == 1 ]] && grep -c '^  MISSING  Access: Apps and Policies Edit .*-> 10000$' <<<"$out")"
 check "a MISSING line ends with the fix command" "1" "$(grep -c "then run: handout api-token --check$" <<<"$out")"
-out=$(pre env SHARE_ACCESS_DRY_ORGS=off); rc=$?
+out=$(pre env HANDOUT_ACCESS_DRY_ORGS=off); rc=$?
 check "Access not enabled: the enable hint, exit 1" "1" "$([[ $rc == 1 ]] && grep -c 'enable Zero Trust for this account in the Cloudflare dashboard, then: handout api-token --check$' <<<"$out")"
-out=$(pre env SHARE_ACCESS_DRY_ZONES=2); rc=$?
+out=$(pre env HANDOUT_ACCESS_DRY_ZONES=2); rc=$?
 check "two active zones: ambiguous, exit 1" "1" "$([[ $rc == 1 ]] && grep -c '^  MISSING  ambiguous: 2 active zones named example.test' <<<"$out")"
-out=$(pre env SHARE_ACCESS_DRY_ZONES=0); rc=$?
+out=$(pre env HANDOUT_ACCESS_DRY_ZONES=0); rc=$?
 check "no zone: Zone: Read MISSING, exit 1" "1" "$([[ $rc == 1 ]] && grep -c '^  MISSING  Zone: Read' <<<"$out")"
 
 echo "--- row 32: every error line names its fix (a command or a URL) ---"
-printf 'api_token_cmd=false\n' >"$SHARE_CONFIG_DIR/config"
+printf 'api_token_cmd=false\n' >"$HANDOUT_CONFIG_DIR/config"
 out=$(acc add "$WORK/gated.txt" --access email:a@x.io 2>&1 1>/dev/null)
 check "api_token_cmd failure names the exit code and the replacement" "1" "$(grep -c "api_token_cmd failed (exit 1); run it by hand to see why, or replace it: handout api-token --cmd '<command>'$" <<<"$out")"
-rm -f "$SHARE_CONFIG_DIR/config"
+rm -f "$HANDOUT_CONFIG_DIR/config"
 fix_lines() { grep -E '^handout: |^  fix:' | grep -v 'checking the API token\|waiting .*for Cloudflare Access' | grep -vE '(handout (api-token|add|prune|teardown|setup|rm)[^;]*|https?://[^ ]+|\(hostname\)>'"'"'|handout add \(Access can take several minutes on a new app\))$' ; }
-check "no fix-naming line ends without a command or a URL" "" "$( { pre env SHARE_ACCESS_DRY_APPS=deny; pre env SHARE_ACCESS_DRY_ORGS=off; SHARE_ACCESS_WAIT=1 SHARE_ACCESS_POLL=1 acc add "$WORK/gated.txt" --access email:a@x.io 2>&1 1>/dev/null; printf 'mode=quick\n' >"$SHARE_CONFIG_DIR/config"; acc add "$WORK/gated.txt" --access email:a@x.io 2>&1 1>/dev/null; rm -f "$SHARE_CONFIG_DIR/config"; } | fix_lines)"
+check "no fix-naming line ends without a command or a URL" "" "$( { pre env HANDOUT_ACCESS_DRY_APPS=deny; pre env HANDOUT_ACCESS_DRY_ORGS=off; HANDOUT_ACCESS_WAIT=1 HANDOUT_ACCESS_POLL=1 acc add "$WORK/gated.txt" --access email:a@x.io 2>&1 1>/dev/null; printf 'mode=quick\n' >"$HANDOUT_CONFIG_DIR/config"; acc add "$WORK/gated.txt" --access email:a@x.io 2>&1 1>/dev/null; rm -f "$HANDOUT_CONFIG_DIR/config"; } | fix_lines)"
 rm -f "$afix"
 
 echo "--- row 33: handout api-token with no argument opens the prefilled form and reads a hidden paste ---"
@@ -2683,7 +2686,7 @@ expect eof
 EXP
   tty_run() { # tty_run [VAR=value]...: handout api-token under a pseudo-terminal, the token typed at the prompt
     env "$@" OPEN_LOG="$WORK/open.log" SEC_LOG="$WORK/sec.log" SEC_ITEM=tty-token PATH="$WORK/fakeopen:$WORK/fakesec:$PATH" \
-      SHARE_ACCESS_DRY=1 CLOUDFLARE_API_TOKEN=faketoken expect -f "$WORK/tty.exp" "$SH" 2>&1 | tr -d '\r'
+      HANDOUT_ACCESS_DRY=1 CLOUDFLARE_API_TOKEN=faketoken expect -f "$WORK/tty.exp" "$SH" 2>&1 | tr -d '\r'
   }
   : >"$WORK/open.log"; : >"$WORK/sec.log"
   tty_out=$(tty_run DISPLAY=:0 SSH_CONNECTION=)
@@ -2698,7 +2701,7 @@ EXP
   prompt_count=$(grep -c 'Paste the new token (input hidden):' <<<"$tty_out")
   echo_count=$(grep -c 'tty-token' <<<"$tty_out")
   check "tty: the prompt appeared and the token did not echo" "prompt-seen=1 token-echoed=0" "prompt-seen=$prompt_count token-echoed=$echo_count"
-  check "tty: the token was stored and the preflight ran" "1" "$([[ $(grep -c "^add-generic-password handout-api:$SHARE_HOSTNAME$" "$WORK/sec.log") == 1 ]] && grep -c 'token found (keychain' <<<"$tty_out")"
+  check "tty: the token was stored and the preflight ran" "1" "$([[ $(grep -c "^add-generic-password handout-api:$HANDOUT_HOSTNAME$" "$WORK/sec.log") == 1 ]] && grep -c 'token found (keychain' <<<"$tty_out")"
   : >"$WORK/open.log"
   tty_out=$(tty_run SSH_CONNECTION="1.2.3.4 1 5.6.7.8 22")
   check "tty over ssh: the URL is printed, the opener is not called, the prompt still appears" "1" "$([[ ! -s $WORK/open.log && $(grep -c 'https://dash.cloudflare.com/' <<<"$tty_out") -ge 1 ]] && grep -c 'Paste the new token (input hidden):' <<<"$tty_out")"
@@ -2744,7 +2747,7 @@ esac
 CURLEOF
 chmod +x "$WORK/shimcurl/curl"
 : >"$WORK/shim.log"; rm -rf "$WORK/shim-state"
-s26_url=$(SHIM_LOG="$WORK/shim.log" SHIM_STATE="$WORK/shim-state" PATH="$WORK/shimcurl:$PATH" CLOUDFLARE_API_TOKEN=sentinel-t0k3n SHARE_ACCESS_POLL=0 SHARE_CLIPBOARD=0 bash "$SH" add "$WORK/gated.txt" --access email:a@x.io 2>"$WORK/s26.err" | head -1); s26_id=$(cut -d/ -f4 <<<"$s26_url")
+s26_url=$(SHIM_LOG="$WORK/shim.log" SHIM_STATE="$WORK/shim-state" PATH="$WORK/shimcurl:$PATH" CLOUDFLARE_API_TOKEN=sentinel-t0k3n HANDOUT_ACCESS_POLL=0 HANDOUT_CLIPBOARD=0 bash "$SH" add "$WORK/gated.txt" --access email:a@x.io 2>"$WORK/s26.err" | head -1); s26_id=$(cut -d/ -f4 <<<"$s26_url")
 check "shim: the gated add went through the real cf_try path and published" "1" "$([[ -n $s26_id ]] && row_of "$s26_id" | grep -c 'access=11111111-1111-4111-8111-111111111111')"
 check "shim: three probe rounds hit the edge URLs" "1" "$([[ $(grep -c '^https://s.example.test/' "$WORK/shim.log") -ge 6 ]] && echo 1 || echo 0)"
 SHIM_LOG="$WORK/shim.log" SHIM_STATE="$WORK/shim-state" PATH="$WORK/shimcurl:$PATH" CLOUDFLARE_API_TOKEN=sentinel-t0k3n bash "$SH" rm "$s26_id" >/dev/null 2>&1
@@ -2753,46 +2756,46 @@ check "shim: the sentinel token never appeared in argv" "0" "$(grep -c 'sentinel
 check "shim: nor in share's own stdout or stderr" "0" "$(grep -c 'sentinel-t0k3n' "$WORK/s26.err" <<<"$s26_url" | awk '{s += $1} END {print s + 0}')"
 check "shim: every API call carried the token through a header file" "$(grep -c '^https://api.cloudflare.com/' "$WORK/shim.log")" "$(grep -c '^@/dev/fd/' "$WORK/shim.log")"
 check "shim: at least the add's five calls and rm's three reached the API" "1" "$([[ $(grep -c '^https://api.cloudflare.com/' "$WORK/shim.log") -ge 8 ]] && echo 1 || echo 0)"
-rm -f "$SHARE_CONFIG_DIR/config"   # host_zone learned zone= through the shim's DoH answer
+rm -f "$HANDOUT_CONFIG_DIR/config"   # host_zone learned zone= through the shim's DoH answer
 
 echo "--- the real probe parser: every wrong edge answer keeps the share unpublished and deletes the app ---"
-shim() { SHIM_LOG="$WORK/shim.log" SHIM_STATE="$WORK/shim-state" PATH="$WORK/shimcurl:$PATH" CLOUDFLARE_API_TOKEN=sentinel-t0k3n SHARE_ACCESS_POLL=1 SHARE_CLIPBOARD=0 bash "$SH" "$@"; }
+shim() { SHIM_LOG="$WORK/shim.log" SHIM_STATE="$WORK/shim-state" PATH="$WORK/shimcurl:$PATH" CLOUDFLARE_API_TOKEN=sentinel-t0k3n HANDOUT_ACCESS_POLL=1 HANDOUT_CLIPBOARD=0 bash "$SH" "$@"; }
 for edge in kid host 200 offsite; do
   rm -rf "$WORK/shim-state"; : >"$apending"
-  idx_before=$(cksum <"$SHARE_ROOT/index.tsv"); pub_before="$(find "$SHARE_ROOT/pub" -maxdepth 1 | sort)"
+  idx_before=$(cksum <"$HANDOUT_ROOT/index.tsv"); pub_before="$(find "$HANDOUT_ROOT/pub" -maxdepth 1 | sort)"
   # 12 s fits three passing rounds 5 s apart, so a parser that accepted this answer would publish before the timeout
-  out=$(SHIM_EDGE=$edge SHARE_ACCESS_WAIT=12 shim add "$WORK/gated.txt" --access email:a@x.io 2>&1 1>/dev/null); rc=$?
-  check "edge $edge: refused, no row, no pub/<id>, app deleted, pending empty" "1" "$([[ $rc == 1 && $(cksum <"$SHARE_ROOT/index.tsv") == "$idx_before" && "$(find "$SHARE_ROOT/pub" -maxdepth 1 | sort)" == "$pub_before" && ! -e $WORK/shim-state/app.json && ! -s $apending ]] && grep -c 'did not enforce on' <<<"$out")"
+  out=$(SHIM_EDGE=$edge HANDOUT_ACCESS_WAIT=12 shim add "$WORK/gated.txt" --access email:a@x.io 2>&1 1>/dev/null); rc=$?
+  check "edge $edge: refused, no row, no pub/<id>, app deleted, pending empty" "1" "$([[ $rc == 1 && $(cksum <"$HANDOUT_ROOT/index.tsv") == "$idx_before" && "$(find "$HANDOUT_ROOT/pub" -maxdepth 1 | sort)" == "$pub_before" && ! -e $WORK/shim-state/app.json && ! -s $apending ]] && grep -c 'did not enforce on' <<<"$out")"
 done
 
 echo "--- a network that blocks DoH: the probe falls back to the system resolver ---"
 rm -rf "$WORK/shim-state"
-d4_url=$(SHIM_EDGE=dohfail SHARE_ACCESS_WAIT=40 shim add "$WORK/gated.txt" --access email:a@x.io 2>/dev/null | head -1); d4_id=$(cut -d/ -f4 <<<"$d4_url")
+d4_url=$(SHIM_EDGE=dohfail HANDOUT_ACCESS_WAIT=40 shim add "$WORK/gated.txt" --access email:a@x.io 2>/dev/null | head -1); d4_id=$(cut -d/ -f4 <<<"$d4_url")
 check "DoH blocked: the gated add passes through the fallback probe and publishes" "1" "$([[ -n $d4_id ]] && row_of "$d4_id" | grep -c 'access=11111111-1111-4111-8111-111111111111')"
 [[ -n $d4_id ]] && shim rm "$d4_id" >/dev/null 2>&1
-rm -f "$SHARE_CONFIG_DIR/config"
+rm -f "$HANDOUT_CONFIG_DIR/config"
 
 echo "--- ls with an expired gated row and another account's token still lists ---"
 areset
 x2_url=$(acc add "$WORK/gated.txt" --access email:a@x.io 2>/dev/null | head -1); x2_id=$(cut -d/ -f4 <<<"$x2_url"); x2_app=$(app_of "$x2_id")
-awk -F'\t' -v OFS='\t' -v id="$x2_id" '$1 == id {$5 = 1} {print}' "$SHARE_ROOT/index.tsv" >"$WORK/i" && mv "$WORK/i" "$SHARE_ROOT/index.tsv"
-out=$(SHARE_ACCESS_DRY=1 SHARE_ACCESS_DRY_ZONES=0 CLOUDFLARE_API_TOKEN=faketoken bash "$SH" ls 2>/dev/null); rc=$?
+awk -F'\t' -v OFS='\t' -v id="$x2_id" '$1 == id {$5 = 1} {print}' "$HANDOUT_ROOT/index.tsv" >"$WORK/i" && mv "$WORK/i" "$HANDOUT_ROOT/index.tsv"
+out=$(HANDOUT_ACCESS_DRY=1 HANDOUT_ACCESS_DRY_ZONES=0 CLOUDFLARE_API_TOKEN=faketoken bash "$SH" ls 2>/dev/null); rc=$?
 check "ls, expired gated row, another account's token: exit 0 and the list printed" "1" "$([[ $rc == 0 ]] && grep -c "id=$md_id " <<<"$out")"
-check "ls, expired gated row: unpublished, the app waits with no owner, no DELETE" "1" "$([[ -z $(row_of "$x2_id") && ! -e $SHARE_ROOT/pub/$x2_id && $(grep -c 'DELETE app' "$alog") == 0 ]] && grep -c "^$x2_id	$x2_app	0	" "$apending")"
+check "ls, expired gated row: unpublished, the app waits with no owner, no DELETE" "1" "$([[ -z $(row_of "$x2_id") && ! -e $HANDOUT_ROOT/pub/$x2_id && $(grep -c 'DELETE app' "$alog") == 0 ]] && grep -c "^$x2_id	$x2_app	0	" "$apending")"
 acc prune >/dev/null 2>&1
 
 echo "--- bare prune with a failing api_token_cmd still expires ---"
 areset
 x7_url=$(acc add "$WORK/gated.txt" --access email:a@x.io 2>/dev/null | head -1); x7_id=$(cut -d/ -f4 <<<"$x7_url"); x7_app=$(app_of "$x7_id")
-awk -F'\t' -v OFS='\t' -v id="$x7_id" '$1 == id {$5 = 1} {print}' "$SHARE_ROOT/index.tsv" >"$WORK/i" && mv "$WORK/i" "$SHARE_ROOT/index.tsv"
-printf 'api_token_cmd=false\n' >"$SHARE_CONFIG_DIR/config"
-out=$(env -u CLOUDFLARE_API_TOKEN SHARE_ACCESS_DRY=1 bash "$SH" prune 2>&1 1>/dev/null); rc=$?
-rm -f "$SHARE_CONFIG_DIR/config"
+awk -F'\t' -v OFS='\t' -v id="$x7_id" '$1 == id {$5 = 1} {print}' "$HANDOUT_ROOT/index.tsv" >"$WORK/i" && mv "$WORK/i" "$HANDOUT_ROOT/index.tsv"
+printf 'api_token_cmd=false\n' >"$HANDOUT_CONFIG_DIR/config"
+out=$(env -u CLOUDFLARE_API_TOKEN HANDOUT_ACCESS_DRY=1 bash "$SH" prune 2>&1 1>/dev/null); rc=$?
+rm -f "$HANDOUT_CONFIG_DIR/config"
 check "prune, api_token_cmd fails: exit 0, one warning naming it" "1" "$([[ $rc == 0 ]] && grep -c 'api_token_cmd failed (exit 1)' <<<"$out")"
-check "prune, api_token_cmd fails: row and bytes gone, the app waits" "1" "$([[ -z $(row_of "$x7_id") && ! -e $SHARE_ROOT/pub/$x7_id ]] && grep -c "^$x7_id	$x7_app	0	" "$apending")"
+check "prune, api_token_cmd fails: row and bytes gone, the app waits" "1" "$([[ -z $(row_of "$x7_id") && ! -e $HANDOUT_ROOT/pub/$x7_id ]] && grep -c "^$x7_id	$x7_app	0	" "$apending")"
 y7_url=$(acc add "$WORK/gated.txt" --access email:a@x.io 2>/dev/null | head -1); y7_id=$(cut -d/ -f4 <<<"$y7_url")
-awk -F'\t' -v OFS='\t' -v id="$y7_id" '$1 == id {$5 = 1} {print}' "$SHARE_ROOT/index.tsv" >"$WORK/i" && mv "$WORK/i" "$SHARE_ROOT/index.tsv"
-SHARE_ACCESS_DRY=1 SHARE_ACCESS_DRY_ZONES=0 CLOUDFLARE_API_TOKEN=faketoken bash "$SH" prune >/dev/null 2>&1; rc=$?
+awk -F'\t' -v OFS='\t' -v id="$y7_id" '$1 == id {$5 = 1} {print}' "$HANDOUT_ROOT/index.tsv" >"$WORK/i" && mv "$WORK/i" "$HANDOUT_ROOT/index.tsv"
+HANDOUT_ACCESS_DRY=1 HANDOUT_ACCESS_DRY_ZONES=0 CLOUDFLARE_API_TOKEN=faketoken bash "$SH" prune >/dev/null 2>&1; rc=$?
 check "prune, pending apps and another account's token: exit 0, the expired row still goes" "1" "$([[ $rc == 0 && -z $(row_of "$y7_id") ]] && echo 1 || echo 0)"
 acc prune >/dev/null 2>&1
 
@@ -2811,10 +2814,10 @@ acc prune >/dev/null 2>&1
 check "a sweep with a working reload drops the route, then deletes the app" "1" "$([[ $(alast RELOAD) -lt $(aline 'DELETE app') && $(grep -c "^$r5_id	" "$apending") == 0 ]] && echo 1 || echo 0)"
 check "the live gated link is gone after that sweep" "404" "$(wait_code 404 "${r5_url}hello.txt")"
 
-echo "--- SHARE_ACCESS_DRY=1 with the tunnel on never fakes a Cloudflare answer ---"
+echo "--- HANDOUT_ACCESS_DRY=1 with the tunnel on never fakes a Cloudflare answer ---"
 areset
 g9_url=$(acc add "$WORK/gated.txt" --access email:a@x.io 2>/dev/null | head -1); g9_id=$(cut -d/ -f4 <<<"$g9_url")
-out=$(SHARE_TUNNEL=1 SHARE_ACCESS_DRY=1 CLOUDFLARE_API_TOKEN=faketoken bash "$SH" rm "$g9_id" 2>&1 1>/dev/null); rc=$?
+out=$(HANDOUT_TUNNEL=1 HANDOUT_ACCESS_DRY=1 CLOUDFLARE_API_TOKEN=faketoken bash "$SH" rm "$g9_id" 2>&1 1>/dev/null); rc=$?
 check "dry seam, tunnel on: rm refuses, row and app intact, no DELETE" "1" "$([[ $rc == 1 && -n $(row_of "$g9_id") && -e $adry/$(app_of "$g9_id").json && $(grep -c 'DELETE app' "$alog") == 0 ]] && grep -c 'HANDOUT_ACCESS_DRY=1 is a test seam for HANDOUT_TUNNEL=0 only' <<<"$out")"
 acc rm "$g9_id" >/dev/null 2>&1
 
@@ -2822,42 +2825,42 @@ echo "--- a token file wider than 600 is tightened on store (no security binary)
 mkdir -p "$WORK/nosec"
 for f in /usr/bin/*; do [[ ${f##*/} == security ]] || ln -sf "$f" "$WORK/nosec/${f##*/}"; done
 nosec_path="$WORK/nosec:$(dirname "$(command -v jq)"):$(dirname "$(command -v caddy)"):/bin:/usr/sbin:/sbin"
-(umask 022; echo old >"$SHARE_CONFIG_DIR/api-token")
-echo newtok | env PATH="$nosec_path" SHARE_ACCESS_DRY=1 CLOUDFLARE_API_TOKEN=faketoken bash "$SH" api-token >/dev/null 2>&1
-check "an existing 644 token file is 600 after a store" "600 newtok" "$(perm "$SHARE_CONFIG_DIR/api-token") $(cat "$SHARE_CONFIG_DIR/api-token")"
-rm -f "$SHARE_CONFIG_DIR/api-token"
+(umask 022; echo old >"$HANDOUT_CONFIG_DIR/api-token")
+echo newtok | env PATH="$nosec_path" HANDOUT_ACCESS_DRY=1 CLOUDFLARE_API_TOKEN=faketoken bash "$SH" api-token >/dev/null 2>&1
+check "an existing 644 token file is 600 after a store" "600 newtok" "$(perm "$HANDOUT_CONFIG_DIR/api-token") $(cat "$HANDOUT_CONFIG_DIR/api-token")"
+rm -f "$HANDOUT_CONFIG_DIR/api-token"
 
 echo "--- rows 12 and 12b: teardown never leaves a gated share behind ---"
 areset
 acc rm "$g_id" >/dev/null 2>&1; acc rm "$p_id" >/dev/null 2>&1; acc rm "$o6_id" >/dev/null 2>&1; acc rm "$l6_id" >/dev/null 2>&1
 : >"$alog"
 t_url=$(acc add "$WORK/gated.txt" --access email:a@x.io 2>/dev/null | head -1); t_id=$(cut -d/ -f4 <<<"$t_url"); t_app=$(app_of "$t_id")
-printf 'hostname=%s\ntunnel_id=abc123\ntunnel_name=share-test\nauth=api\nhosts=%s\nport=%s\nzone=example.test\n' "$SHARE_HOSTNAME" "$SHARE_HOSTS" "$SHARE_PORT" >"$SHARE_CONFIG_DIR/config"
-cfg_before=$(cksum <"$SHARE_CONFIG_DIR/config")
+printf 'hostname=%s\ntunnel_id=abc123\ntunnel_name=share-test\nauth=api\nhosts=%s\nport=%s\nzone=example.test\n' "$HANDOUT_HOSTNAME" "$HANDOUT_HOSTS" "$HANDOUT_PORT" >"$HANDOUT_CONFIG_DIR/config"
+cfg_before=$(cksum <"$HANDOUT_CONFIG_DIR/config")
 # the tunnel legs call cf() for real, so a curl that answers `success:false` ends a setup that got past the refusal
 mkdir -p "$WORK/nocurl"; printf '#!/bin/bash\necho "{\\"success\\":false,\\"errors\\":[{\\"code\\":0}]}"\n' >"$WORK/nocurl/curl"; chmod +x "$WORK/nocurl/curl"
 out=$(PATH="$WORK/nocurl:$PATH" acc setup other.example.test --no-service 2>&1 1>/dev/null); rc=$?
-check "row 12: setup with a new hostname over a gated share is refused before any change" "1" "$([[ $rc == 1 && $(cksum <"$SHARE_CONFIG_DIR/config") == "$cfg_before" && -n $(row_of "$t_id") ]] && grep -c "$SHARE_HOSTNAME has gated shares or Access apps awaiting deletion" <<<"$out")"
-out=$(PATH="$WORK/nocurl:$PATH" acc setup "$SHARE_HOSTNAME" --no-service 2>&1 1>/dev/null)
+check "row 12: setup with a new hostname over a gated share is refused before any change" "1" "$([[ $rc == 1 && $(cksum <"$HANDOUT_CONFIG_DIR/config") == "$cfg_before" && -n $(row_of "$t_id") ]] && grep -c "$HANDOUT_HOSTNAME has gated shares or Access apps awaiting deletion" <<<"$out")"
+out=$(PATH="$WORK/nocurl:$PATH" acc setup "$HANDOUT_HOSTNAME" --no-service 2>&1 1>/dev/null)
 check "row 12: setup with the same hostname is not refused for a gated share" "0" "$(grep -c 'has gated shares' <<<"$out")"
-out=$(env -u CLOUDFLARE_API_TOKEN SEC_LOG="$WORK/sec.log" PATH="$WORK/fakesec:$PATH" SHARE_ACCESS_DRY=1 bash "$SH" teardown --yes 2>&1 1>/dev/null); rc=$?
+out=$(env -u CLOUDFLARE_API_TOKEN SEC_LOG="$WORK/sec.log" PATH="$WORK/fakesec:$PATH" HANDOUT_ACCESS_DRY=1 bash "$SH" teardown --yes 2>&1 1>/dev/null); rc=$?
 check "row 12: teardown without a token dies before any change" "1" "$([[ $rc == 1 ]] && grep -c 'teardown would orphan 1 Access app(s); rerun with CLOUDFLARE_API_TOKEN$' <<<"$out")"
 check "row 12: teardown printed the guided block first" "1" "$(grep -c 'needs a Cloudflare API token' <<<"$out")"
-check "row 12: config, row, bytes, server intact" "1" "$([[ $(cksum <"$SHARE_CONFIG_DIR/config") == "$cfg_before" && -n $(row_of "$t_id") && -e $SHARE_ROOT/pub/$t_id ]] && bash "$SH" status | grep -c '^serving')"
+check "row 12: config, row, bytes, server intact" "1" "$([[ $(cksum <"$HANDOUT_CONFIG_DIR/config") == "$cfg_before" && -n $(row_of "$t_id") && -e $HANDOUT_ROOT/pub/$t_id ]] && bash "$SH" status | grep -c '^serving')"
 plant_app f3f3f3 "chat-staff"
 printf 'f3f3f3\t00000000-0000-4000-8000-000000f3f3f3\t0\t-\t%s\n' "$(date +%s)" >"$apending"
 out=$(acc teardown --yes 2>&1 1>/dev/null); rc=$?
 check "row 38: teardown dies before the tunnel goes when a delete is refused" "1" "$([[ $rc == 1 ]] && grep -c '1 Access app(s) could not be deleted (see above); teardown stops before the tunnel goes' <<<"$out")"
-check "row 38: the refused app was named, config and server intact" "1" "$([[ $(cksum <"$SHARE_CONFIG_DIR/config") == "$cfg_before" ]] && grep -c "not the app of share f3f3f3" <<<"$out")"
+check "row 38: the refused app was named, config and server intact" "1" "$([[ $(cksum <"$HANDOUT_CONFIG_DIR/config") == "$cfg_before" ]] && grep -c "not the app of share f3f3f3" <<<"$out")"
 : >"$apending"
 # the Access legs run dry; the tunnel legs after them hit cf() for real, so a curl that answers `success:false` ends teardown there
 mkdir -p "$WORK/nocurl"; printf '#!/bin/bash\necho "{\\"success\\":false,\\"errors\\":[{\\"code\\":0}]}"\n' >"$WORK/nocurl/curl"; chmod +x "$WORK/nocurl/curl"
 PATH="$WORK/nocurl:$PATH" acc teardown --yes >"$WORK/td.out" 2>&1
-check "row 12b: the gated row and its bytes are gone, DELETE app logged" "1" "$([[ -z $(row_of "$t_id") && ! -e $SHARE_ROOT/pub/$t_id ]] && grep -c "^DELETE app $t_app$" "$alog")"
-check "row 12b: the ungated row and its bytes stay" "1" "$([[ -n $(row_of "$md_id") && -e $SHARE_ROOT/pub/$md_id ]] && echo 1 || echo 0)"
+check "row 12b: the gated row and its bytes are gone, DELETE app logged" "1" "$([[ -z $(row_of "$t_id") && ! -e $HANDOUT_ROOT/pub/$t_id ]] && grep -c "^DELETE app $t_app$" "$alog")"
+check "row 12b: the ungated row and its bytes stay" "1" "$([[ -n $(row_of "$md_id") && -e $HANDOUT_ROOT/pub/$md_id ]] && echo 1 || echo 0)"
 check "row 12b: access-pending empty" "0" "$(awk 'NF' "$apending" 2>/dev/null | wc -l | tr -d ' ')"
-rm -f "$SHARE_CONFIG_DIR/config"; : >"$apending"
-SHARE_LIVE_CHECK=0 bash "$SH" start >/dev/null 2>&1
+rm -f "$HANDOUT_CONFIG_DIR/config"; : >"$apending"
+HANDOUT_LIVE_CHECK=0 bash "$SH" start >/dev/null 2>&1
 bash "$SH" rm "$(cut -d/ -f4 <<<"$pct_url")" >/dev/null 2>&1
 check "help shows the --access and api-token lines" "2" "$(bash "$SH" --help | grep -c '^  handout add ... --access\|^  handout api-token')"
 fi
@@ -2867,7 +2870,7 @@ check "skill prints a SKILL.md" "1" "$(bash "$SH" skill | grep -c '^name: handou
 check "skill teaches --access and api-token" "2" "$(bash "$SH" skill | grep -c -- '--access email:<a>,<b>\|handout api-token \[--cmd')"
 check "skill teaches --profile and handout profiles" "1" "$(bash "$SH" skill | grep -c -- '--profile <name> <command>.*handout profiles')"
 check "skill teaches the r2 backend" "1" "$(bash "$SH" skill | grep -c -- 'setup <hostname> --backend r2 --bucket <name>. | An R2 profile')"
-SHARE_SKILL_DIR="$WORK/skilldir" bash "$SH" skill --install >/dev/null
+HANDOUT_SKILL_DIR="$WORK/skilldir" bash "$SH" skill --install >/dev/null
 check "skill --install writes SKILL.md" "handout" "$(sed -n 's/^name: //p' "$WORK/skilldir/SKILL.md")"
 mkdir -p "$WORK/skillhome/.claude/skills/share" && printf -- '---\nname: share\n---\n' >"$WORK/skillhome/.claude/skills/share/SKILL.md"
 skill_note="$(env -u SHARE_SKILL_DIR -u HANDOUT_SKILL_DIR HOME="$WORK/skillhome" bash "$SH" skill --install 2>&1 >/dev/null)"
@@ -2877,9 +2880,9 @@ fi
 
 if section "r2 backend: setup argument refusals"; then
 R2H="$WORK/r2home"; mkdir -p "$R2H"
-r2p() { # r2p <verb...>: the r2 test profile under its own HOME, no SHARE_* path or port overrides
+r2p() { # r2p <verb...>: the r2 test profile under its own HOME, no HANDOUT_* path or port overrides
   env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND \
-    HOME="$R2H" SHARE_TUNNEL=0 bash "$SH" --profile r2x "$@"
+    HOME="$R2H" HANDOUT_TUNNEL=0 bash "$SH" --profile r2x "$@"
 }
 r2conf="$R2H/.config/share/profiles/r2x/config"
 out=$(r2p setup r2x.example.test --backend r2 2>&1); rc=$?
@@ -2951,7 +2954,7 @@ if git -C "$(dirname "$SH")/.." show v0.7.1:bin/share >"$old_bin" 2>/dev/null; t
   printf 'backend=r2\nhostname=r2x.example.test\nzone=example.test\nbucket=ok-bucket\nport=r2\n' >"$R22/.config/share/profiles/r2x/config"
   r22() { # r22 <verb...>: v0.7.1's share against the r2 profile
     env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND \
-      HOME="$R22" SHARE_TUNNEL=0 bash "$old_bin" --profile r2x "$@"
+      HOME="$R22" SHARE_TUNNEL=0 HANDOUT_TUNNEL=0 bash "$old_bin" --profile r2x "$@"
   }
   for verb in "add" "ls" "gated" "setup"; do
     case $verb in
@@ -2981,15 +2984,15 @@ if [[ -s $main_bin ]]; then
     mkdir -p "$CHOME/.config/share"; : >"$CHOME/.config/share/config"
     local envs=(
       -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND -u XDG_CONFIG_HOME
-      "HOME=$CHOME" SHARE_TUNNEL=1 SHARE_LIVE_CHECK=0 SHARE_CLIPBOARD=0
-      "SHARE_TEST_PORT_BASE=$base" SHARE_FAKE_QUICK_URL=compat-q "SHARE_SERVICE_LABEL=share-selftest-$$" "SHARE_HOSTS=${h%%.*}"
+      "HOME=$CHOME" SHARE_TUNNEL=1 HANDOUT_TUNNEL=1 SHARE_LIVE_CHECK=0 SHARE_CLIPBOARD=0 HANDOUT_CLIPBOARD=0
+      "HANDOUT_TEST_PORT_BASE=$base" SHARE_FAKE_QUICK_URL=compat-q "SHARE_SERVICE_LABEL=share-selftest-$$" HANDOUT_SERVICE_LABEL=share-selftest-$$" "SHARE_HOSTS=${h%%.*}" HANDOUT_HOSTS=${h%%.*}"
       "PATH=$QPATH"
     )
     env "${envs[@]}" bash "$bin" setup --quick --no-service >"$out/setup.out" 2>"$out/setup.err"
-    env "${envs[@]}" SHARE_TEST_IDS=c0a011 bash "$bin" add --ttl never "$WORK/wt/one.md" >"$out/add-file.out" 2>"$out/add-file.err"
-    env "${envs[@]}" SHARE_TEST_IDS=c0a012 bash "$bin" add --ttl never "$src" >"$out/add-dir.out" 2>"$out/add-dir.err"
-    env "${envs[@]}" SHARE_TEST_IDS=c0a013 bash "$bin" add --ttl never "$FIX_PORT" >"$out/add-live.out" 2>"$out/add-live.err"
-    env "${envs[@]}" SHARE_TEST_IDS=c0a014 SHARE_HOST_DRY=1 bash "$bin" add "$WORK/wt/one.md" --host hh.example.test >"$out/add-host.out" 2>"$out/add-host.err"
+    env "${envs[@]}" HANDOUT_TEST_IDS=c0a011 bash "$bin" add --ttl never "$WORK/wt/one.md" >"$out/add-file.out" 2>"$out/add-file.err"
+    env "${envs[@]}" HANDOUT_TEST_IDS=c0a012 bash "$bin" add --ttl never "$src" >"$out/add-dir.out" 2>"$out/add-dir.err"
+    env "${envs[@]}" HANDOUT_TEST_IDS=c0a013 bash "$bin" add --ttl never "$FIX_PORT" >"$out/add-live.out" 2>"$out/add-live.err"
+    env "${envs[@]}" HANDOUT_TEST_IDS=c0a014 SHARE_HOST_DRY=1 bash "$bin" add "$WORK/wt/one.md" --host hh.example.test >"$out/add-host.out" 2>"$out/add-host.err"
     env "${envs[@]}" bash "$bin" ls >"$out/ls.out" 2>"$out/ls.err"
     env "${envs[@]}" bash "$bin" state >"$out/state.out" 2>"$out/state.err"
     env "${envs[@]}" bash "$bin" profiles --json >"$out/profiles.out" 2>"$out/profiles.err"
@@ -3059,7 +3062,7 @@ if section "r2 backend: dry seam and r2_call"; then
 DRYD="$WORK/r2-dry-bucket"; mkdir -p "$DRYD"
 r2d() { # r2d <verb...>: the r2 profile with the dry bucket seam
   env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND \
-    HOME="$R2H" SHARE_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$DRYD" bash "$SH" --profile r2x "$@"
+    HOME="$R2H" HANDOUT_TUNNEL=0 HANDOUT_R2_DRY=1 HANDOUT_R2_DRY_DIR="$DRYD" bash "$SH" --profile r2x "$@"
 }
 printf 'backend=r2\nhostname=r2x.example.test\nzone=example.test\nbucket=ok-bucket\nport=r2\nr2_endpoint=https://acct.example.r2.cloudflarestorage.com\nr2_key_id=keyid42\n' >"$r2conf"
 rlog="$R2H/share/profiles/r2x/r2-calls.log"
@@ -3087,7 +3090,7 @@ check "dry PUT if-match wrong etag 412" "code=412" "$(head -1 <<<"$out" | cut -d
 # carrying our own bytes settles it to 200 instead of a false "id taken"
 rm -f "$DRYD/m/b15ok1"; rm -rf "$DRYD/.fx"
 : >"$rlog"
-out=$(SHARE_R2_DRY_RETRY=1 SHARE_R2_DRY_PUT=commit-500 r2d r2-call PUT m/b15ok1 "$WORK/wt/one.md" -H 'If-None-Match: *' 2>&1); rc=$?
+out=$(HANDOUT_R2_DRY_RETRY=1 HANDOUT_R2_DRY_PUT=commit-500 r2d r2-call PUT m/b15ok1 "$WORK/wt/one.md" -H 'If-None-Match: *' 2>&1); rc=$?
 check "B15: a committed PUT whose answer was lost settles 200 through the retry's 412" "code=200" "$(head -1 <<<"$out" | cut -d' ' -f1)"
 check "B15: the object is the body the first try sent" "single" "$(cat "$DRYD/m/b15ok1")"
 check "B15: two PUTs then the confirming GET" "2 1" "$(grep -c '^PUT m/b15ok1$' "$rlog") $(grep -c '^GET m/b15ok1$' "$rlog")"
@@ -3095,7 +3098,7 @@ rm -f "$DRYD/m/b15taken" "$DRYD/.fx/c500.done"
 printf 'theirs\n' >"$WORK/theirs.md"
 printf 'mine\n' >"$WORK/mine.md"
 : >"$rlog"
-out=$(SHARE_R2_DRY_RETRY=1 SHARE_R2_DRY_PUT=commit-500 SHARE_R2_DRY_PLANT="$WORK/theirs.md" r2d r2-call PUT m/b15taken "$WORK/mine.md" -H 'If-None-Match: *' 2>&1); rc=$?
+out=$(HANDOUT_R2_DRY_RETRY=1 HANDOUT_R2_DRY_PUT=commit-500 HANDOUT_R2_DRY_PLANT="$WORK/theirs.md" r2d r2-call PUT m/b15taken "$WORK/mine.md" -H 'If-None-Match: *' 2>&1); rc=$?
 check "B15: a 412 over a body that is not ours still answers 412" "code=412" "$(head -1 <<<"$out" | cut -d' ' -f1)"
 check "B15: the key still holds the foreign body" "theirs" "$(cat "$DRYD/m/b15taken")"
 check "B15: the foreign body was fetched once for the compare" "1" "$(grep -c '^GET m/b15taken$' "$rlog")"
@@ -3107,18 +3110,18 @@ check "dry weird-key GET body" "x" "$(sed -n 2p <<<"$out")"
 out=$(r2d r2-call LIST 'o/a1b2c3.' 2>&1); rc=$?
 check "dry LIST 200" "code=200" "$(head -1 <<<"$out" | cut -d' ' -f1)"
 check "dry LIST encoded key" "1" "$(grep -c 'a%20b%25q%3F.txt' <<<"$out")"
-out=$(SHARE_R2_DRY_LIST=500 r2d r2-call LIST 'o/' 2>&1); rc=$?
+out=$(HANDOUT_R2_DRY_LIST=500 r2d r2-call LIST 'o/' 2>&1); rc=$?
 check "dry LIST=500 knob" "code=500" "$(head -1 <<<"$out" | cut -d' ' -f1)"
-out=$(SHARE_R2_DRY_PUT=lost r2d r2-call PUT m/lost99 "$WORK/wt/one.md" 2>&1); rc=$?
+out=$(HANDOUT_R2_DRY_PUT=lost r2d r2-call PUT m/lost99 "$WORK/wt/one.md" 2>&1); rc=$?
 check "dry PUT lost answers 000" "code=000" "$(head -1 <<<"$out" | cut -d' ' -f1)"
 check "dry PUT lost still commits" "1" "$([[ -f $DRYD/m/lost99 ]] && echo 1 || echo 0)"
-out=$(SHARE_R2_DRY_DELETE=lost r2d r2-call DELETE m/a1b2c3 2>&1); rc=$?
+out=$(HANDOUT_R2_DRY_DELETE=lost r2d r2-call DELETE m/a1b2c3 2>&1); rc=$?
 check "dry DELETE lost answers 000" "code=000" "$(head -1 <<<"$out" | cut -d' ' -f1)"
 check "dry DELETE lost keeps the object" "1" "$([[ -f $DRYD/m/a1b2c3 ]] && echo 1 || echo 0)"
 out=$(r2d r2-call DELETE m/a1b2c3 2>&1); rc=$?
 check "dry DELETE 204" "code=204" "$(head -1 <<<"$out" | cut -d' ' -f1)"
 check "dry object gone" "0" "$([[ -f $DRYD/m/a1b2c3 ]] && echo 1 || echo 0)"
-SHARE_R2_DRY_PAUSE="PUT m/paused" r2d r2-call PUT m/paused "$WORK/wt/one.md" >/dev/null 2>&1 &
+HANDOUT_R2_DRY_PAUSE="PUT m/paused" r2d r2-call PUT m/paused "$WORK/wt/one.md" >/dev/null 2>&1 &
 ppid=$!
 sleep 0.3
 check "dry PAUSE knob holds the call" "0" "$([[ -f $DRYD/m/paused ]] && echo 1 || echo 0)"
@@ -3126,11 +3129,11 @@ sleep 0.6; : >"$DRYD/.resume"; wait "$ppid"
 check "dry PAUSE resumes on the file" "1" "$([[ -f $DRYD/m/paused ]] && echo 1 || echo 0)"
 rm -f "$DRYD/.resume"
 out=$(env -u SHARE_R2_DRY -u HANDOUT_R2_DRY -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND \
-    HOME="$R2H" SHARE_TUNNEL=0 SHARE_R2_DRY_DIR="$DRYD" bash "$SH" --profile r2x r2-call GET m/x 2>&1); rc=$?
+    HOME="$R2H" HANDOUT_TUNNEL=0 HANDOUT_R2_DRY_DIR="$DRYD" bash "$SH" --profile r2x r2-call GET m/x 2>&1); rc=$?
 check "no dry seam means the live path" "1" "$rc"
 check "live path names the missing token" "1" "$(grep -c 'no r2 publisher token' <<<"$out")"
 out=$(env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND \
-    HOME="$R2H" SHARE_TUNNEL=1 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$DRYD" bash "$SH" --profile r2x r2-call GET m/x 2>&1); rc=$?
+    HOME="$R2H" HANDOUT_TUNNEL=1 HANDOUT_R2_DRY=1 HANDOUT_R2_DRY_DIR="$DRYD" bash "$SH" --profile r2x r2-call GET m/x 2>&1); rc=$?
 check "dry seam refuses with the tunnel on" "1" "$rc"
 check "the refusal names the seam" "1" "$(grep -c 'HANDOUT_R2_DRY=1 is a test seam' <<<"$out")"
 out=$(r2d r2-call FROBNICATE m/x 2>&1); rc=$?
@@ -3138,7 +3141,7 @@ check "unknown dry method 400" "code=400" "$(head -1 <<<"$out" | cut -d' ' -f1)"
 mkdir -p "$R2H/.config/share/profiles/tun"
 printf 'hostname=tun.example.test\nport=8788\n' >"$R2H/.config/share/profiles/tun/config"
 out=$(env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND \
-    HOME="$R2H" SHARE_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$DRYD" bash "$SH" --profile tun r2-call GET m/x 2>&1); rc=$?
+    HOME="$R2H" HANDOUT_TUNNEL=0 HANDOUT_R2_DRY=1 HANDOUT_R2_DRY_DIR="$DRYD" bash "$SH" --profile tun r2-call GET m/x 2>&1); rc=$?
 check "r2-call refuses on a non-r2 profile" "1" "$rc"
 fi
 
@@ -3159,7 +3162,7 @@ SHIM
 chmod +x "$shimd/curl"
 r2l() { # r2l <verb...>: the r2 profile through the curl shim, sentinel token in the environment only
   env -u SHARE_R2_DRY -u HANDOUT_R2_DRY -u XDG_CONFIG_HOME -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND \
-    HOME="$R2H" SHARE_TUNNEL=0 SHARE_R2_TOKEN='SentInelT0ken_zzz' SHIM_LOG="$WORK/shim.log" PATH="$shimd:$PATH" bash "$SH" --profile r2x "$@"
+    HOME="$R2H" HANDOUT_TUNNEL=0 HANDOUT_R2_TOKEN='SentInelT0ken_zzz' SHIM_LOG="$WORK/shim.log" PATH="$shimd:$PATH" bash "$SH" --profile r2x "$@"
 }
 : >"$WORK/shim.log"; rm -f "$WORK/shim.log.count"
 out=$(r2l r2-call PUT m/shim01 "$WORK/wt/one.md" 2>&1); rc=$?
@@ -3177,7 +3180,7 @@ out=$(SHIM_ALWAYS=1 r2l r2-call GET m/x 2>&1); rc=$?
 check "shim: persistent 500 gives up after three" "3" "$(grep -c '^---$' "$WORK/shim.log")"
 check "shim: final code 500" "code=500" "$(head -1 <<<"$out" | cut -d' ' -f1)"
 : >"$WORK/shim.log"; rm -f "$WORK/shim.log.count"
-SHARE_STATE_BRIEF=1 r2l state >/dev/null 2>&1
+HANDOUT_STATE_BRIEF=1 r2l state >/dev/null 2>&1
 check "shim: the healthz probe resolves over DoH first (a new name's NXDOMAIN may sit in the local cache)" "2" "$(awk '/^---$/ {exit} {print}' "$WORK/shim.log" | grep -c -e '^--doh-url$' -e '/healthz$')"
 fi
 
@@ -3197,7 +3200,7 @@ o/a1b2c3.deadbeef/sp ace.txt
 o/a1b2c3.deadbeef/sub/deep.txt" "$out"
 check "put_tree: bytes round-trip" "q" "$(cat "$DRYD/o/a1b2c3.deadbeef/q?.txt")"
 rm -rf "$DRYD/.fx"; : >"$rlog"
-out=$(SHARE_R2_DRY_PUT=500-once r2d r2-put-tree "$STG" 'o/b1b2c3.deadbeef/' 2>&1); rc=$?
+out=$(HANDOUT_R2_DRY_PUT=500-once r2d r2-put-tree "$STG" 'o/b1b2c3.deadbeef/' 2>&1); rc=$?
 check "put_tree with one 500 transfer still exits 0" "0" "$rc"
 check "put_tree: the failed transfer was retried alone" "2" "$(awk '$1=="PUT" && $2=="o/b1b2c3.deadbeef/a%b.txt"' "$rlog" | grep -c .)"
 out=$(r2d r2-list 'o/b1b2c3.' 2>&1)
@@ -3208,7 +3211,7 @@ out=$(r2d r2-delete-prefix 'o/c1c2c3.' 2>&1); rc=$?
 check "delete_prefix exits 0" "0" "$rc"
 out=$(r2d r2-list 'o/c1c2c3.' 2>&1)
 check "delete_prefix: no key under either nonce remains" "" "$out"
-out=$(SHARE_R2_DRY_LIST=500 r2d r2-delete-prefix 'o/c1c2c3.' 2>&1); rc=$?
+out=$(HANDOUT_R2_DRY_LIST=500 r2d r2-delete-prefix 'o/c1c2c3.' 2>&1); rc=$?
 check "delete_prefix dies on a bad list page" "1" "$rc"
 fi
 
@@ -3233,17 +3236,17 @@ check "the row keeps its opts" "1" "$(grep -c 'noindex prefix=' <<<"$snap_rows")
 out=$(r2d ls 2>&1)
 check "ls shows the snapshot row with by=" "1" "$(grep -c '^    id=.*by=mini' <<<"$out")"
 check "ls prints the link" "1" "$(grep -c 'https://r2x.example.test/abc001/' <<<"$out")"
-out=$(SHARE_TEST_IDS="abc001 eee001" r2d r2-id 2>&1)
+out=$(HANDOUT_TEST_IDS="abc001 eee001" r2d r2-id 2>&1)
 check "rand_id skips an id with a record" "eee001" "$out"
 mkdir -p "$DRYD/o/f1f2f3.00000001"; printf 'x\n' >"$DRYD/o/f1f2f3.00000001/leftover.txt"
-out=$(SHARE_TEST_IDS="f1f2f3 eee002" r2d r2-id 2>&1)
+out=$(HANDOUT_TEST_IDS="f1f2f3 eee002" r2d r2-id 2>&1)
 check "rand_id skips an id with leftover objects" "eee002" "$out"
 : >"$rlog"
-out=$(SHARE_R2_DRY_LIST=500 r2d ls 2>&1); rc=$?
+out=$(HANDOUT_R2_DRY_LIST=500 r2d ls 2>&1); rc=$?
 check "LIST 500: ls exits 1" "1" "$rc"
-out=$(SHARE_R2_DRY_LIST=500 r2d r2-id 2>&1); rc=$?
+out=$(HANDOUT_R2_DRY_LIST=500 r2d r2-id 2>&1); rc=$?
 check "LIST 500: rand_id dies, no id picked" "1" "$rc"
-out=$(SHARE_R2_TOKEN=drytoken SHARE_R2_DRY_LIST=500 r2d add "$WORK/wt/one.md" 2>&1); rc=$?
+out=$(HANDOUT_R2_TOKEN=drytoken HANDOUT_R2_DRY_LIST=500 r2d add "$WORK/wt/one.md" 2>&1); rc=$?
 check "LIST 500: add exits 1" "1" "$rc"
 check "LIST 500: add dies in the id check, no id picked" "1" "$(grep -c 'prefix check for .* failed (HTTP 500); no id was picked' <<<"$out")"
 check "LIST 500: no object write was attempted" "0" "$(grep -c '^PUT ' "$rlog" || true)"
@@ -3267,7 +3270,7 @@ if section "r2 backend: add (rows 5, 6)"; then
 DRYA="$WORK/r2-add-bucket"; mkdir -p "$DRYA"
 r2a() { # r2a <verb...>: the r2x profile on its own dry bucket with a publisher token source
   env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND \
-    HOME="$R2H" SHARE_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$DRYA" SHARE_R2_TOKEN="${R2_TOK-drytoken}" bash "$SH" --profile r2x "$@"
+    HOME="$R2H" HANDOUT_TUNNEL=0 HANDOUT_R2_DRY=1 HANDOUT_R2_DRY_DIR="$DRYA" HANDOUT_R2_TOKEN="${R2_TOK-drytoken}" bash "$SH" --profile r2x "$@"
 }
 r2root="$R2H/share/profiles/r2x"
 aline() { grep -n -- "$1" "$rlog" | head -1 | cut -d: -f1; }
@@ -3276,7 +3279,7 @@ AF="$WORK/r2fold/deck"; mkdir -p "$AF/sub"
 for n in 'a%b.txt' 'q?.txt' 'h#.txt' 'sp ace.txt'; do printf '%s\n' "$n" >"$AF/$n"; done
 printf '# Deck\n' >"$AF/README.md"; printf 'SECRET=1\n' >"$AF/.env"; ln -s /etc/hosts "$AF/hosts-link"; printf 'z\n' >"$AF/sub/z.txt"
 : >"$rlog"
-out=$(SHARE_TEST_IDS=add001 r2a add "$AF" 2>/dev/null); rc=$?
+out=$(HANDOUT_TEST_IDS=add001 r2a add "$AF" 2>/dev/null); rc=$?
 check "row 5: folder add exits 0" "0" "$rc"
 check "row 5: the link is https://<host>/<id>/<name>/" "https://r2x.example.test/add001/deck/" "$(head -1 <<<"$out")"
 anonce="$(sed -n 's/^PUT o\/add001\.\([0-9a-f]\{8\}\)\/.*/\1/p' "$rlog" | head -1)"
@@ -3293,14 +3296,14 @@ check "row 5: no pub/ tree" "0" "$([[ -e $r2root/pub ]] && echo 1 || echo 0)"
 check "row 5: no stage left" "0" "$(find "$r2root" -maxdepth 1 -name '.stage.*' | grep -c . || true)"
 check "row 5: r2-own names the prefix and source" "add001	o/add001.$anonce/	$(realpath "$AF")" "$(r2a r2-own get add001)"
 printf 'note\n' >"$WORK/note.txt"
-out=$(SHARE_TEST_IDS=add002 r2a add --ttl 7d "$WORK/note.txt" 2>/dev/null); rc=$?
+out=$(HANDOUT_TEST_IDS=add002 r2a add --ttl 7d "$WORK/note.txt" 2>/dev/null); rc=$?
 check "row 5: a file add links the file" "0 https://r2x.example.test/add002/note.txt" "$rc $(head -1 <<<"$out")"
 check "row 5: a file add's expiry is seven days out" "1" "$(jq --argjson now "$(date +%s)" '.expires > $now + 604000 and .expires <= $now + 604800' "$DRYA/m/add002" | grep -c true)"
 out=$(r2a ls 2>&1)
 check "row 5: ls lists both adds" "2" "$(grep -c ' https://r2x.example.test/add00[12]/' <<<"$out")"
 # If-None-Match: a record that lands while the add waits at its publish wins; the add deletes only its own prefix
 : >"$rlog"; rm -f "$DRYA/.resume"
-(SHARE_TEST_IDS=add003 SHARE_R2_DRY_PAUSE="PUT m/add003" r2a add "$WORK/wt/one.md" >"$WORK/add3.out" 2>"$WORK/add3.err"; echo $? >"$WORK/add3.rc") &
+(HANDOUT_TEST_IDS=add003 HANDOUT_R2_DRY_PAUSE="PUT m/add003" r2a add "$WORK/wt/one.md" >"$WORK/add3.out" 2>"$WORK/add3.err"; echo $? >"$WORK/add3.rc") &
 for _ in $(seq 1 200); do grep -q '^LIST o/add003\.[0-9a-f]\{8\}/$' "$rlog" 2>/dev/null && break; sleep 0.05; done
 printf '%s\n' '{"v":1,"id":"add003","name":"x.txt","src":"/x","added":"2026-09-30","expires":0,"opts":"","prefix":"o/add003.00000000/","by":"peer"}' >"$DRYA/m/add003"
 mkdir -p "$DRYA/o/add003.00000000"; printf 'theirs\n' >"$DRYA/o/add003.00000000/x.txt"
@@ -3322,18 +3325,18 @@ mkdir -p "$WORK/three"; for n in 1 2 3; do echo "$n" >"$WORK/three/$n.txt"; done
 mkdir -p "$WORK/ctl"; printf 'x\n' >"$WORK/ctl/bad$(printf '\001')name.txt"
 r6 "a live port" "live shares and --host need a tunnel profile" r2a add 3000
 r6 "--host" "live shares and --host need a tunnel profile" r2a add --host x.example.test "$WORK/wt/one.md"
-SHARE_R2_MAX_BYTES=1024 r6 "a file over SHARE_R2_MAX_BYTES" "over the r2 cap of 1024 bytes" r2a add "$WORK/two-k.bin"
-SHARE_R2_MAX_FILES=2 r6 "three files over SHARE_R2_MAX_FILES=2" "over the r2 cap of 2 per add" r2a add "$WORK/three"
+HANDOUT_R2_MAX_BYTES=1024 r6 "a file over HANDOUT_R2_MAX_BYTES" "over the r2 cap of 1024 bytes" r2a add "$WORK/two-k.bin"
+HANDOUT_R2_MAX_FILES=2 r6 "three files over HANDOUT_R2_MAX_FILES=2" "over the r2 cap of 2 per add" r2a add "$WORK/three"
 r6 "a control character in a name" "holds a control character" r2a add "$WORK/ctl"
 R2_TOK="" CLOUDFLARE_API_TOKEN="" r6 "no token source" "needs a publisher token" r2a add "$WORK/wt/one.md"
 # a token from CLOUDFLARE_API_TOKEN gets the same publisher check a stored one gets (DEC-007), once, before any write
 mkdir -p "$DRYA/.cf"; echo '{}' >"$DRYA/.cf/script.json"   # the admin token reads the Worker's settings
 R2_TOK="" CLOUDFLARE_API_TOKEN=admintoken r6 "an admin token in CLOUDFLARE_API_TOKEN" "it is an admin token.*from CLOUDFLARE_API_TOKEN" r2a add "$WORK/wt/one.md"
 rm -f "$DRYA/.cf/script.json"
-R2_TOK="" CLOUDFLARE_API_TOKEN=widetoken SHARE_R2_DRY_ROLE=deny SHARE_R2_DRY_BUCKETS="ok-bucket payout" \
+R2_TOK="" CLOUDFLARE_API_TOKEN=widetoken HANDOUT_R2_DRY_ROLE=deny HANDOUT_R2_DRY_BUCKETS="ok-bucket payout" \
   r6 "an account-wide R2 token in CLOUDFLARE_API_TOKEN" "reaches other buckets (payout).*from CLOUDFLARE_API_TOKEN" r2a add "$WORK/wt/one.md"
 : >"$rlog"
-out=$(R2_TOK="" CLOUDFLARE_API_TOKEN=pubtoken SHARE_R2_DRY_ROLE=deny SHARE_TEST_IDS=e0e001 r2a add "$WORK/wt/one.md" 2>&1); rc=$?
+out=$(R2_TOK="" CLOUDFLARE_API_TOKEN=pubtoken HANDOUT_R2_DRY_ROLE=deny HANDOUT_TEST_IDS=e0e001 r2a add "$WORK/wt/one.md" 2>&1); rc=$?
 check "row 6: a bucket token in CLOUDFLARE_API_TOKEN publishes" "0 1" "$rc $(grep -c '^https://r2x.example.test/e0e001/one\.' <<<"$out")"
 check "row 6: its check ran once" "1 1" "$(grep -c '/workers/scripts/.*/settings$' "$rlog") $(grep -c '/r2/buckets$' "$rlog")"
 # curl unescapes a -K config value, so a backslash or a double quote in a staged name could name a file outside the stage
@@ -3370,7 +3373,7 @@ for _ in $(seq 1 100); do [[ -s $RC/port ]] && break; sleep 0.05; done
 printf 'backend=r2\nhostname=r2c.example.test\nzone=example.test\nbucket=ok-bucket\nport=r2\nr2_endpoint=http://127.0.0.1:%s\nr2_key_id=keyid42\n' "$(cat "$RC/port")" \
   >"$RC/home/.config/share/profiles/r2c/config"
 out=$(env -u SHARE_R2_DRY -u HANDOUT_R2_DRY -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND \
-  HOME="$RC/home" SHARE_TUNNEL=0 SHARE_R2_TOKEN=curltoken bash "$SH" --profile r2c r2-put-tree "$RCS" 'o/c0c0c0.deadbeef/' 2>&1); rc=$?
+  HOME="$RC/home" HANDOUT_TUNNEL=0 HANDOUT_R2_TOKEN=curltoken bash "$SH" --profile r2c r2-put-tree "$RCS" 'o/c0c0c0.deadbeef/' 2>&1); rc=$?
 kill "$rc_srv" 2>/dev/null; wait "$rc_srv" 2>/dev/null
 check "real curl: put_tree exits 0" "0" "$rc"
 rc_got="$(cd "$RCR/ok-bucket/o/c0c0c0.deadbeef" 2>/dev/null && find . -type f | LC_ALL=C sort | tr '\n' '|')"
@@ -3384,7 +3387,7 @@ if section "r2 backend: two publishers, ls, refresh, rm (rows 7, 8, 9, 25a)"; th
 R2B="$WORK/r2b"; mkdir -p "$R2B/.config/share/profiles/r2x"; cp "$r2conf" "$R2B/.config/share/profiles/r2x/config"
 r2b() { # r2b <verb...>: a second install (its own HOME) publishing to the same dry bucket as r2a
   env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND \
-    HOME="$R2B" SHARE_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$DRYA" SHARE_R2_TOKEN=drytoken bash "$SH" --profile r2x "$@"
+    HOME="$R2B" HANDOUT_TUNNEL=0 HANDOUT_R2_DRY=1 HANDOUT_R2_DRY_DIR="$DRYA" HANDOUT_R2_TOKEN=drytoken bash "$SH" --profile r2x "$@"
 }
 blog="$R2B/share/profiles/r2x/r2-calls.log"
 bline() { grep -n -- "$1" "$blog" | head -1 | cut -d: -f1; }
@@ -3393,8 +3396,8 @@ wnode() { # wnode <path>...: "<code> <path>" per path from the real Worker over 
 }
 rm -rf "$DRYA"; mkdir -p "$DRYA"; rm -f "$r2root/r2-own"
 printf 'alpha\n' >"$WORK/a7.txt"; printf 'beta\n' >"$WORK/b7.txt"
-a7=$(SHARE_TEST_IDS=a70001 r2a add "$WORK/a7.txt" 2>/dev/null | head -1)
-b7=$(SHARE_TEST_IDS=b70001 r2b add "$WORK/b7.txt" 2>/dev/null | head -1)
+a7=$(HANDOUT_TEST_IDS=a70001 r2a add "$WORK/a7.txt" 2>/dev/null | head -1)
+b7=$(HANDOUT_TEST_IDS=b70001 r2b add "$WORK/b7.txt" 2>/dev/null | head -1)
 check "row 7: A and B each publish" "https://r2x.example.test/a70001/a7.txt https://r2x.example.test/b70001/b7.txt" "$a7 $b7"
 out=$(r2a ls 2>&1)
 check "row 7: A's ls shows both rows with by=" "2" "$(grep -c 'id=[ab]70001 .* by=[a-z0-9.-]' <<<"$out")"
@@ -3430,7 +3433,7 @@ check "row 9: DELETE m/<id> < GET m/<id> < object DELETEs" "1" "$([[ -n $(aline 
 check "row 9: no record and no object under any nonce" "" "$(ls "$DRYA/m/b70001" 2>/dev/null)$(r2a r2-list o/b70001.)"
 check "row 7: B's ls no longer lists it" "0" "$(r2b ls 2>&1 | grep -c 'id=b70001' || true)"
 : >"$rlog"
-out=$(SHARE_R2_DRY_DELETE=lost r2a rm a70001 2>&1); rc=$?
+out=$(HANDOUT_R2_DRY_DELETE=lost r2a rm a70001 2>&1); rc=$?
 check "row 9: a lost record DELETE exits 1" "1" "$rc"
 check "row 9: named, nothing else deleted" "1 0" "$(grep -c 'still answers HTTP 200 after its delete' <<<"$out") $(grep -c '^DELETE o/' "$rlog" || true)"
 check "row 9: the record and objects stay" "1" "$([[ -f $DRYA/m/a70001 && -n $(r2a r2-list o/a70001.) ]] && echo 1 || echo 0)"
@@ -3438,10 +3441,10 @@ out=$(r2a rm ffffff 2>&1); rc=$?
 check "rm of an unknown id exits 1" "1 1" "$rc $(grep -c "no share with id 'ffffff'" <<<"$out")"
 
 printf 'gamma\n' >"$WORK/g.txt"
-SHARE_TEST_IDS=a25001 r2a add "$WORK/g.txt" >/dev/null 2>&1
+HANDOUT_TEST_IDS=a25001 r2a add "$WORK/g.txt" >/dev/null 2>&1
 g_old="$(jq -r .prefix "$DRYA/m/a25001")"
 : >"$rlog"; rm -f "$DRYA/.resume"
-(SHARE_R2_DRY_PAUSE="PUT m/a25001" r2a refresh a25001 >"$WORK/r25.out" 2>"$WORK/r25.err"; echo $? >"$WORK/r25.rc") &
+(HANDOUT_R2_DRY_PAUSE="PUT m/a25001" r2a refresh a25001 >"$WORK/r25.out" 2>"$WORK/r25.err"; echo $? >"$WORK/r25.rc") &
 for _ in $(seq 1 200); do grep -q '^LIST o/a25001\.[0-9a-f]\{8\}/$' "$rlog" 2>/dev/null && break; sleep 0.05; done
 g_new="$(sed -n 's/^LIST \(o\/a25001\.[0-9a-f]\{8\}\/\)$/\1/p' "$rlog" | head -1)"
 out=$(r2b rm a25001 2>&1); brc=$?
@@ -3450,10 +3453,10 @@ check "row 25a: B's rm during A's refresh exits 0" "0" "$brc"
 check "row 25a: A's refresh answers 412 and exits 1" "1" "$(cat "$WORK/r25.rc")"
 check "row 25a: named" "1" "$(grep -c 'a25001 changed during the refresh' "$WORK/r25.err")"
 check "row 25a: no record resurrected, no object left" "" "$(ls "$DRYA/m/a25001" 2>/dev/null)$(r2a r2-list o/a25001.)"
-SHARE_TEST_IDS=a25002 r2a add "$WORK/g.txt" >/dev/null 2>&1
+HANDOUT_TEST_IDS=a25002 r2a add "$WORK/g.txt" >/dev/null 2>&1
 g_old="$(jq -r .prefix "$DRYA/m/a25002")"
 : >"$rlog"
-(SHARE_R2_DRY_PAUSE="PUT m/a25002" r2a refresh a25002 >"$WORK/r25.out" 2>"$WORK/r25.err"; echo $? >"$WORK/r25.rc") &
+(HANDOUT_R2_DRY_PAUSE="PUT m/a25002" r2a refresh a25002 >"$WORK/r25.out" 2>"$WORK/r25.err"; echo $? >"$WORK/r25.rc") &
 for _ in $(seq 1 200); do grep -q '^LIST o/a25002\.[0-9a-f]\{8\}/$' "$rlog" 2>/dev/null && break; sleep 0.05; done
 g_new="$(sed -n 's/^LIST \(o\/a25002\.[0-9a-f]\{8\}\/\)$/\1/p' "$rlog" | head -1)"
 jq -c '.name = "renamed"' "$DRYA/m/a25002" >"$WORK/m.tmp" && mv -f "$WORK/m.tmp" "$DRYA/m/a25002"   # another refresh won: a new etag
@@ -3569,7 +3572,7 @@ check "row 14: status prints no version line when the pair matches" "0" "$(grep 
 printf '{"bindings":[{"type":"plain_text","name":"VERSION","text":"%s"},{"type":"plain_text","name":"SHA","text":"000000000000"}]}\n' "$wv14" >"$DRYA/.cf/script.json"
 out=$(r2a status 2>&1)
 check "row 14: status names a Worker on another version" "1" "$(grep -c "runs $wv14 000000000000; this handout ships $wv14 $wsha14" <<<"$out")"
-out=$(SHARE_R2_DRY_HEALTHZ=down r2a status 2>&1)
+out=$(HANDOUT_R2_DRY_HEALTHZ=down r2a status 2>&1)
 check "row 14: status names a Worker that is down" "1" "$(grep -c '^worker: *DOWN: 000$' <<<"$out")"
 printf 'not json\n' >"$DRYA/m/130009"
 out=$(r2a status 2>&1)
@@ -3614,7 +3617,7 @@ gteam() { # gteam <team>: the deployed Worker's bindings, with TEAM set or empty
 }
 gteam team.cloudflareaccess.com
 r2g() { # r2g <verb...>: r2a with the Access seam and an Access-capable token in the environment
-  SHARE_ACCESS_DRY=1 SHARE_ACCESS_POLL="${SHARE_ACCESS_POLL:-0}" CLOUDFLARE_API_TOKEN="${G_TOK-faketoken}" r2a "$@"
+  HANDOUT_ACCESS_DRY=1 HANDOUT_ACCESS_POLL="${HANDOUT_ACCESS_POLL:-0}" CLOUDFLARE_API_TOKEN="${G_TOK-faketoken}" r2a "$@"
 }
 gpend="$r2root/access-pending"; gfix="$r2root/access-probe-fixture"; gdry="$r2root/.access-dry"
 greset() { : >"$rlog"; rm -f "$gfix"; : >"$gpend"; }
@@ -3632,7 +3635,7 @@ rm -f "$WORK/g11.bad"
     if grep -q 'PROBE fail' "$rlog" 2>/dev/null && [[ -e $DRYA/m/ab1101 ]] && ! grep -q '^PUT m/ab1101$' "$rlog" 2>/dev/null; then echo bad >"$WORK/g11.bad"; fi
     sleep 0.05
   done ) & gw=$!
-out=$(SHARE_TEST_IDS=ab1101 r2g add --access email:A@x.io "$WORK/g.txt" 2>"$WORK/g11.err"); rc=$?
+out=$(HANDOUT_TEST_IDS=ab1101 r2g add --access email:A@x.io "$WORK/g.txt" 2>"$WORK/g11.err"); rc=$?
 kill "$gw" 2>/dev/null; wait "$gw" 2>/dev/null
 check "row 11: gated add exits 0 and prints the link" "0 https://r2x.example.test/ab1101/g.txt" "$rc $(head -1 <<<"$out")"
 check "row 11: the preflight's {} probe precedes the first object PUT" "1" "$([[ $(aline '^POST app {}') -lt $(aline '^PUT o/ab1101\.') ]] && echo 1 || echo 0)"
@@ -3657,7 +3660,7 @@ check "status says gated links are on once the Worker has a TEAM" "1" "$(r2a sta
 
 echo "--- row 12: SPEC-004 row 8 on r2: a gate that never passes publishes nothing ---"
 greset; printf 'fail\n' >"$gfix"
-out=$(SHARE_TEST_IDS=ab0801 SHARE_ACCESS_WAIT=2 SHARE_ACCESS_POLL=1 r2g add --access email:a@x.io "$WORK/g.txt" 2>&1); rc=$?
+out=$(HANDOUT_TEST_IDS=ab0801 HANDOUT_ACCESS_WAIT=2 HANDOUT_ACCESS_POLL=1 r2g add --access email:a@x.io "$WORK/g.txt" 2>&1); rc=$?
 check "row 12/8: exit 1 naming the wait" "1 1" "$rc $(grep -c 'did not enforce on r2x.example.test/ab0801 within 2s; nothing was published' <<<"$out")"
 check "row 12/8: DELETE app logged, no record PUT" "1 0" "$(grep -c '^DELETE app ' "$rlog") $(grep -c '^PUT m/' "$rlog" || true)"
 check "row 12/8: no record, no prefix, pending empty" "0 0 0" "$([[ -e $DRYA/m/ab0801 ]] && echo 1 || echo 0) $(r2a r2-list o/ab0801. | grep -c . || true) $(awk 'NF' "$gpend" | wc -l | tr -d ' ')"
@@ -3665,7 +3668,7 @@ check "row 12/8: no stage left" "0" "$(find "$r2root" -maxdepth 1 -name '.stage.
 
 echo "--- row 12: SPEC-004 row 25 on r2: a live owner's line is never swept ---"
 greset; printf 'fail\nfail\npass\n' >"$gfix"
-(SHARE_TEST_IDS=ab2501 SHARE_ACCESS_POLL=1 r2g add --access email:a@x.io "$WORK/g.txt" >"$WORK/g25.out" 2>&1; echo $? >"$WORK/g25.rc") &
+(HANDOUT_TEST_IDS=ab2501 HANDOUT_ACCESS_POLL=1 r2g add --access email:a@x.io "$WORK/g.txt" >"$WORK/g25.out" 2>&1; echo $? >"$WORK/g25.rc") &
 gadd=$!
 for _ in $(seq 1 100); do grep -q 'PROBE fail' "$rlog" 2>/dev/null && break; sleep 0.1; done
 r2g prune >/dev/null 2>&1
@@ -3675,11 +3678,11 @@ check "row 12/25: the add then published" "0 1" "$(cat "$WORK/g25.rc") $([[ -e $
 
 echo "--- row 12: SPEC-004 row 23c on r2: a sweep that claims the line during the wait stops the publish ---"
 greset; printf 'fail\nfail\nfail\nfail\npass\n' >"$gfix"
-(SHARE_TEST_IDS=ab2301 SHARE_ACCESS_POLL=1 r2g add --access email:a@x.io "$WORK/g.txt" >"$WORK/g23.out" 2>"$WORK/g23.err"; echo $? >"$WORK/g23.rc") &
+(HANDOUT_TEST_IDS=ab2301 HANDOUT_ACCESS_POLL=1 r2g add --access email:a@x.io "$WORK/g.txt" >"$WORK/g23.out" 2>"$WORK/g23.err"; echo $? >"$WORK/g23.rc") &
 gadd=$!
 for _ in $(seq 1 100); do grep -q 'PROBE fail' "$rlog" 2>/dev/null && break; sleep 0.1; done
 awk -F'\t' -v OFS='\t' -v d="$gdead" '{$3 = d} {print}' "$gpend" >"$WORK/gp" && mv "$WORK/gp" "$gpend"   # the owner forged dead
-SHARE_ACCESS_DRY_DELETE=lost r2g prune >/dev/null 2>&1
+HANDOUT_ACCESS_DRY_DELETE=lost r2g prune >/dev/null 2>&1
 wait "$gadd"
 check "row 12/23c: the sweep read m/<id> fresh (after rand_id's read), then claimed the app" "2" "$(awk '/^GET m\/ab2301$/ {n++} /^DELETE app .* \(lost\)$/ {print n + 0; exit}' "$rlog")"
 check "row 12/23c: the add finds its line gone, publishes nothing, dies" "1 1 0" "$(cat "$WORK/g23.rc") $(grep -c 'claimed by a sweep during the wait; nothing was published' "$WORK/g23.err") $(grep -c '^PUT m/ab2301' "$rlog" || true)"
@@ -3689,7 +3692,7 @@ check "row 12/23c: the next sweep deletes the kept app and drops the line" "1 0"
 
 echo "--- rows 9 and 12: gated rm: record, a 404 read, every nonce, then the app ---"
 greset
-out=$(SHARE_R2_DRY_DELETE=lost r2g rm ab2501 2>&1); rc=$?
+out=$(HANDOUT_R2_DRY_DELETE=lost r2g rm ab2501 2>&1); rc=$?
 check "row 9: a lost record DELETE: exit 1 naming the kept app" "1 1" "$rc $(grep -c 'm/ab2501 still answers HTTP 200 after its delete (HTTP 000); its objects and its Access app were kept' <<<"$out")"
 check "row 9: lost: no DELETE app, no object DELETE, the pending line kept" "0 0 1" "$(grep -c '^DELETE app' "$rlog" || true) $(grep -c '^DELETE o/' "$rlog" || true) $(grep -c '^ab2501	' "$gpend")"
 check "row 9: lost: the record is still there" "1" "$([[ -e $DRYA/m/ab2501 ]] && echo 1 || echo 0)"
@@ -3707,11 +3710,11 @@ check "row 9: gated rm with no token: the guided block, record intact" "1 1 1" "
 
 echo "--- row 29: a token without Access: Apps and Policies Edit never touches a gated share ---"
 greset
-out=$(SHARE_ACCESS_DRY_APPS=deny r2g rm ab9001 2>&1); rc=$?
+out=$(HANDOUT_ACCESS_DRY_APPS=deny r2g rm ab9001 2>&1); rc=$?
 check "row 29: rm exits 1 naming the missing scope" "1 1" "$rc $(grep -c "the token lacks 'Access: Apps and Policies Edit'" <<<"$out")"
 check "row 29: rm logged no DELETE and wrote no pending line" "0 0" "$(grep -c '^DELETE' "$rlog" || true) $(awk 'NF' "$gpend" | wc -l | tr -d ' ')"
 forge ab2901 1000 "access=00000000-0000-4000-8000-000000ab2901 access_rule=email:a@x.io" "$aud64"
-out=$(SHARE_ACCESS_DRY_APPS=deny r2g prune 2>&1); rc=$?
+out=$(HANDOUT_ACCESS_DRY_APPS=deny r2g prune 2>&1); rc=$?
 check "row 29: prune exits 0 and prints the waiting line" "0 1" "$rc $(grep -c 'expired gated share ab2901 waits for a publisher with the Access token' <<<"$out")"
 check "row 29: prune kept the record and the bytes" "1 1" "$([[ -e $DRYA/m/ab2901 ]] && echo 1 || echo 0) $(r2a r2-list o/ab2901. | grep -c .)"
 
@@ -3729,7 +3732,7 @@ r2g rm ab9001 >/dev/null 2>&1
 
 echo "--- row 25b: another publisher takes the id while the add waits in its gate ---"
 greset; printf 'fail\nfail\npass\npass\npass\n' >"$gfix"
-(SHARE_TEST_IDS=ab25b1 SHARE_ACCESS_POLL=1 r2g add --access email:a@x.io "$WORK/g.txt" >"$WORK/g25b.out" 2>"$WORK/g25b.err"; echo $? >"$WORK/g25b.rc") &
+(HANDOUT_TEST_IDS=ab25b1 HANDOUT_ACCESS_POLL=1 r2g add --access email:a@x.io "$WORK/g.txt" >"$WORK/g25b.out" 2>"$WORK/g25b.err"; echo $? >"$WORK/g25b.rc") &
 gadd=$!
 for _ in $(seq 1 100); do grep -q 'PROBE fail' "$rlog" 2>/dev/null && break; sleep 0.1; done
 mkdir -p "$DRYA/m" "$DRYA/o/ab25b1.00000000"; printf 'theirs\n' >"$DRYA/o/ab25b1.00000000/x.txt"
@@ -3741,7 +3744,7 @@ check "row 25b: the other publisher's record and prefix stay; the add's own pref
 
 echo "--- row 25d: a lost gated publish that committed; the sweep keeps the app ---"
 greset
-out=$(SHARE_TEST_IDS=ab25d1 SHARE_R2_DRY_PUT=lost-record r2g add --access email:a@x.io "$WORK/g.txt" 2>&1); rc=$?
+out=$(HANDOUT_TEST_IDS=ab25d1 HANDOUT_R2_DRY_PUT=lost-record r2g add --access email:a@x.io "$WORK/g.txt" 2>&1); rc=$?
 check "row 25d: the add dies naming the prune" "1 1" "$rc $(grep -c "answered HTTP 000; rerun the same handout --profile r2x add (the next 'handout --profile r2x prune' with the token settles its Access app)" <<<"$out")"
 check "row 25d: the record landed, the trap kept its prefix, the line stays" "1 1 1" "$([[ -e $DRYA/m/ab25d1 ]] && echo 1 || echo 0) $([[ -n $(r2a r2-list "$(gpfx ab25d1)") ]] && echo 1 || echo 0) $(grep -c '^ab25d1	' "$gpend")"
 : >"$rlog"
@@ -3763,15 +3766,15 @@ chmod +x "$WORK/r2sec/security"
 gat() { R2SEC_LOG="$WORK/r2sec.log" PATH="$WORK/r2sec:$PATH" G_TOK="" r2g api-token "$@"; }
 out=$(printf 'admintoken' | gat 2>&1); rc=$?
 check "api-token: a token that reads the Worker settings is refused as admin" "1 1" "$rc $(grep -c 'it is an admin token' <<<"$out")"
-out=$(printf 'widetoken' | SHARE_R2_DRY_ROLE=deny SHARE_R2_DRY_BUCKETS="ok-bucket payout" gat 2>&1); rc=$?
+out=$(printf 'widetoken' | HANDOUT_R2_DRY_ROLE=deny HANDOUT_R2_DRY_BUCKETS="ok-bucket payout" gat 2>&1); rc=$?
 check "api-token: a token that lists another bucket is refused, naming it" "1 1" "$rc $(grep -c 'reaches other buckets (payout): an account-wide R2 token' <<<"$out")"
 check "api-token: neither refused token reached the keychain" "0" "$(grep -c . "$WORK/r2sec.log" || true)"
-out=$(SHARE_R2_DRY_ROLE=deny SHARE_R2_DRY_BUCKETS="ok-bucket payout" gat --cmd 'printf widetoken' 2>&1); rc=$?
+out=$(HANDOUT_R2_DRY_ROLE=deny HANDOUT_R2_DRY_BUCKETS="ok-bucket payout" gat --cmd 'printf widetoken' 2>&1); rc=$?
 check "api-token --cmd: the command's token is checked before the line is stored" "1 0" "$rc $(grep -c '^api_token_cmd=' "$r2conf" || true)"
-out=$(printf 'pubtoken' | SHARE_R2_DRY_ROLE=deny gat 2>&1); rc=$?
+out=$(printf 'pubtoken' | HANDOUT_R2_DRY_ROLE=deny gat 2>&1); rc=$?
 check "api-token: a bucket-scoped token is stored, exit 0" "0 1" "$rc $(grep -c '^add-generic-password$' "$WORK/r2sec.log")"
 check "api-token: the check names the publisher token" "1" "$(grep -c 'a publisher token for bucket ok-bucket: not an admin token, no other bucket in reach' <<<"$out")"
-out=$(CLOUDFLARE_API_TOKEN=admintoken R2SEC_LOG="$WORK/r2sec.log" PATH="$WORK/r2sec:$PATH" SHARE_ACCESS_DRY=1 r2a api-token --check 2>&1); rc=$?
+out=$(CLOUDFLARE_API_TOKEN=admintoken R2SEC_LOG="$WORK/r2sec.log" PATH="$WORK/r2sec:$PATH" HANDOUT_ACCESS_DRY=1 r2a api-token --check 2>&1); rc=$?
 check "api-token --check refuses an admin token too" "1 1" "$rc $(grep -c 'it is an admin token' <<<"$out")"
 fi
 
@@ -3789,7 +3792,7 @@ expect eof
 EXP
   : >"$WORK/r2sec.log"
   out=$(env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND \
-    HOME="$R2H" SHARE_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$DRYA" SHARE_R2_DRY_ROLE=deny SHARE_ACCESS_DRY=1 SSH_CONNECTION="1.2.3.4 1 5.6.7.8 22" \
+    HOME="$R2H" HANDOUT_TUNNEL=0 HANDOUT_R2_DRY=1 HANDOUT_R2_DRY_DIR="$DRYA" HANDOUT_R2_DRY_ROLE=deny HANDOUT_ACCESS_DRY=1 SSH_CONNECTION="1.2.3.4 1 5.6.7.8 22" \
     R2SEC_LOG="$WORK/r2sec.log" PATH="$WORK/r2sec:$PATH" expect -f "$WORK/tty-r2.exp" "$SH" 2>&1 | tr -d '\r')
   p_url=$(grep -o 'https://dash.cloudflare.com/[^ ]*' <<<"$out" | head -1)
   check "r2 api-token: the link is the user-token form, not the Access one" "1 0" "$(grep -c '^https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=' <<<"$p_url") $(sed '/Paste the new token/q' <<<"$out" | grep -c 'share%20access')"
@@ -3814,8 +3817,8 @@ pscript() { # pscript <host>: the deployed Worker's bindings, naming <host> and 
 pscript r2x.example.test
 tsec() { R2SEC_LOG="$WORK/r2sec.log" PATH="$WORK/r2sec:$PATH" "$@"; }   # api_token_forget reaches the stub, never the real keychain
 greset
-SHARE_TEST_IDS=ab1501 r2a add "$WORK/g.txt" >/dev/null 2>&1
-SHARE_TEST_IDS=ab1502 r2g add --access email:a@x.io "$WORK/g.txt" >/dev/null 2>&1
+HANDOUT_TEST_IDS=ab1501 r2a add "$WORK/g.txt" >/dev/null 2>&1
+HANDOUT_TEST_IDS=ab1502 r2g add --access email:a@x.io "$WORK/g.txt" >/dev/null 2>&1
 printf 'not json\n' >"$DRYA/m/ab1503"                                                   # a record no share can read
 mkdir -p "$DRYA/o/ab1504.0000abcd"; printf 'x\n' >"$DRYA/o/ab1504.0000abcd/f.txt"         # an upload no record names
 plant_g ab1509                                                                            # an app parked in a teammate's pending file
@@ -3843,14 +3846,14 @@ rpurge() { # rpurge <label> <message> <cmd...>: exit 1, the message, no write lo
   check "row 15: $1 kept the config and the bucket" "1 $b" "$([[ -e $r2conf ]] && echo 1 || echo 0) $(bsum)"
 }
 G_TOK="" rpurge "--purge with no admin token" "teardown --purge needs the admin token: set CLOUDFLARE_API_TOKEN, or store a command that prints it" tsec r2g teardown --yes --purge
-SHARE_R2_DRY_ROLE=deny rpurge "--purge with a publisher token" "purge needs the admin token" tsec r2g teardown --yes --purge
+HANDOUT_R2_DRY_ROLE=deny rpurge "--purge with a publisher token" "purge needs the admin token" tsec r2g teardown --yes --purge
 pscript other.example.test
 rpurge "--purge with a foreign Worker (bindings name another host)" "is not handout's Worker for r2x.example.test on bucket ok-bucket" tsec r2g teardown --yes --purge
 pscript r2x.example.test
 printf '{"v":1,"host":"other.example.test"}\n' >"$DRYA/share.json"
 rpurge "--purge with a marker for another host" "share.json does not name r2x.example.test" tsec r2g teardown --yes --purge
 printf '{"v":1,"host":"r2x.example.test"}\n' >"$DRYA/share.json"
-SHARE_ACCESS_DRY_APPS=deny rpurge "--purge with a gated record and no Apps Edit (row 29)" "lacks 'Access: Apps and Policies Edit'" tsec r2g teardown --yes --purge
+HANDOUT_ACCESS_DRY_APPS=deny rpurge "--purge with a gated record and no Apps Edit (row 29)" "lacks 'Access: Apps and Policies Edit'" tsec r2g teardown --yes --purge
 
 : >"$rlog"
 out=$(tsec r2g teardown --yes --purge 2>&1); rc=$?
@@ -3874,7 +3877,7 @@ DRYS="$WORK/r2-setup-bucket"
 s2conf="$R2H/.config/share/profiles/r2s/config"; slog="$R2H/share/profiles/r2s/r2-calls.log"
 r2s() { # r2s <setup args...>: dry admin setup of profile r2s against $DRYS
   env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND \
-    HOME="$R2H" SHARE_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$DRYS" CLOUDFLARE_API_TOKEN="${S_TOKEN-faketoken}" SHARE_R2_WAIT="${SHARE_R2_WAIT:-2}" \
+    HOME="$R2H" HANDOUT_TUNNEL=0 HANDOUT_R2_DRY=1 HANDOUT_R2_DRY_DIR="$DRYS" CLOUDFLARE_API_TOKEN="${S_TOKEN-faketoken}" HANDOUT_R2_WAIT="${HANDOUT_R2_WAIT:-2}" \
     bash "$SH" --profile r2s setup r2s.example.test --backend r2 --bucket ok-bucket "$@"
 }
 s_fresh() { rm -rf "$DRYS" "$s2conf"; mkdir -p "$DRYS/.cf"; : >"$slog" 2>/dev/null || { mkdir -p "${slog%/*}"; : >"$slog"; }; }
@@ -3890,10 +3893,10 @@ bind() { jq -r --arg n "$1" '.bindings[] | select(.name == $n) | .text' "$DRYS/.
 
 echo "--- the custom-domain add retries a Cloudflare 5xx, three tries in all ---"
 s_fresh; echo acme.cloudflareaccess.com >"$DRYS/.cf/team"
-out=$(SHARE_R2_DRY_FAIL="API PUT /accounts/*/workers/domains" SHARE_R2_DRY_FAIL_TIMES=2 r2s 2>&1); rc=$?
+out=$(HANDOUT_R2_DRY_FAIL="API PUT /accounts/*/workers/domains" HANDOUT_R2_DRY_FAIL_TIMES=2 r2s 2>&1); rc=$?
 check "custom domain: two 500s then success: setup exits 0 after three PUTs" "0 3 2" "$rc $(grep -c '^API PUT .*/workers/domains$' "$slog") $(grep -c 'retrying in' <<<"$out")"
 s_fresh; echo acme.cloudflareaccess.com >"$DRYS/.cf/team"
-out=$(SHARE_R2_DRY_FAIL="API PUT /accounts/*/workers/domains" r2s 2>&1); rc=$?
+out=$(HANDOUT_R2_DRY_FAIL="API PUT /accounts/*/workers/domains" r2s 2>&1); rc=$?
 check "custom domain: a persistent 500 fails loud after three PUTs" "1 3 1" "$rc $(grep -c '^API PUT .*/workers/domains$' "$slog") $(grep -c "custom domain answered HTTP 500 (after up to 3 tries)" <<<"$out")"
 
 s_fresh
@@ -3984,15 +3987,15 @@ s_refuse "another Worker's domain, even with --force" "custom domain of another 
 s_fresh; echo '{"bindings":[{"type":"plain_text","name":"HOST","text":"other.example.test"},{"type":"r2_bucket","name":"BUCKET","bucket_name":"ok-bucket"},{"type":"plain_text","name":"VERSION","text":"1"}]}' >"$DRYS/.cf/script.json"
 s_refuse "a script bound to another host" "not handout's Worker"
 s_fresh
-SHARE_R2_DRY_DOMAINS=500 s_refuse "a 500 on the domains read" "custom domains answered HTTP 500"
+HANDOUT_R2_DRY_DOMAINS=500 s_refuse "a 500 on the domains read" "custom domains answered HTTP 500"
 s_fresh; : >"$slog"
-out=$(SHARE_R2_DRY_SUBDOMAIN=stuck r2s 2>&1); rc=$?
+out=$(HANDOUT_R2_DRY_SUBDOMAIN=stuck r2s 2>&1); rc=$?
 check "subdomain read-back on: exit 1" "1" "$rc"
 check "subdomain read-back on: named" "1" "$(grep -c 'still reads on' <<<"$out")"
 check "subdomain read-back on: no domain PUT" "0" "$(grep -c 'API PUT .*/workers/domains' "$slog" || true)"
 check "subdomain read-back on: no config" "0" "$([[ -f $s2conf ]] && echo 1 || echo 0)"
 s_fresh
-out=$(SHARE_R2_DRY_HEALTHZ=down SHARE_R2_WAIT=1 r2s 2>&1); rc=$?
+out=$(HANDOUT_R2_DRY_HEALTHZ=down HANDOUT_R2_WAIT=1 r2s 2>&1); rc=$?
 check "healthz never up: exit 1" "1" "$rc"
 check "healthz never up: names the host" "1" "$(grep -c 'https://r2s.example.test/healthz did not answer' <<<"$out")"
 check "healthz never up: no config" "0" "$([[ -f $s2conf ]] && echo 1 || echo 0)"
@@ -4004,8 +4007,8 @@ R2J="$WORK/r2join"; mkdir -p "$R2J"
 jconf="$R2J/.config/handout/profiles/r2s/config"; jlog="$R2J/handout/profiles/r2s/r2-calls.log"
 r2j() { # r2j [env...]: a second HOME joins r2s.example.test with a publisher token (script and bucket reads answer 403)
   env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND \
-    HOME="$R2J" SHARE_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$DRYS" CLOUDFLARE_API_TOKEN=pubtoken SHARE_R2_WAIT="${SHARE_R2_WAIT:-2}" \
-    SHARE_R2_DRY_ROLE=deny SHARE_R2_DRY_BUCKETDOM=deny "$@" bash "$SH" --profile r2s setup r2s.example.test --backend r2 --bucket ok-bucket
+    HOME="$R2J" HANDOUT_TUNNEL=0 HANDOUT_R2_DRY=1 HANDOUT_R2_DRY_DIR="$DRYS" CLOUDFLARE_API_TOKEN=pubtoken HANDOUT_R2_WAIT="${HANDOUT_R2_WAIT:-2}" \
+    HANDOUT_R2_DRY_ROLE=deny HANDOUT_R2_DRY_BUCKETDOM=deny "$@" bash "$SH" --profile r2s setup r2s.example.test --backend r2 --bucket ok-bucket
 }
 jwrites() { grep -cE '^(API (PUT|POST|DELETE) |PUT |DELETE )' "$jlog" || true; }
 s_fresh; echo acme.cloudflareaccess.com >"$DRYS/.cf/team"
@@ -4032,11 +4035,11 @@ check "join, no marker: exit 1" "1" "$rc"
 check "join, no marker: names the admin step" "1" "$(grep -c 'has no share.json; whoever holds the admin token' <<<"$out")"
 check "join, no marker: no write, no config" "0 0" "$(jwrites) $([[ -f $jconf ]] && echo 1 || echo 0)"
 rm -f "$DRYS/.cf/bucket"; : >"$jlog"
-out=$(r2j SHARE_R2_DRY_BUCKETDOM= 2>&1); rc=$?
+out=$(r2j HANDOUT_R2_DRY_BUCKETDOM= 2>&1); rc=$?
 check "join, no bucket: exit 1" "1" "$rc"
 check "join, no bucket: named" "1" "$(grep -c 'bucket ok-bucket does not exist' <<<"$out")"
 s_fresh; out=$(r2s 2>&1); : >"$jlog"
-out=$(r2j SHARE_R2_DRY_HEALTHZ=down SHARE_R2_WAIT=1 2>&1); rc=$?
+out=$(r2j HANDOUT_R2_DRY_HEALTHZ=down HANDOUT_R2_WAIT=1 2>&1); rc=$?
 check "join, Worker down: exit 1, no config" "1 0" "$rc $([[ -f $jconf ]] && echo 1 || echo 0)"
 rm -f "$s2conf"
 fi
@@ -4049,8 +4052,8 @@ printf 'hostname=off.example.test\ntunnel_id=tid-off\ntunnel_name=share-off-exam
 tn() { # tn <profile> <verb...>: a tunnel origin under its own HOME on a dry bucket, Access dry; hosts names no machine, so nothing serves
   local p=$1; shift
   env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND -u SHARE_HOSTS -u HANDOUT_HOSTS \
-    HOME="$T2H" SHARE_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$DRYT" SHARE_R2_TOKEN="${TN_TOK-drytoken}" \
-    SHARE_ACCESS_DRY=1 SHARE_ACCESS_POLL=0 CLOUDFLARE_API_TOKEN="${TN_CF-faketoken}" bash "$SH" --profile "$p" "$@"
+    HOME="$T2H" HANDOUT_TUNNEL=0 HANDOUT_R2_DRY=1 HANDOUT_R2_DRY_DIR="$DRYT" HANDOUT_R2_TOKEN="${TN_TOK-drytoken}" \
+    HANDOUT_ACCESS_DRY=1 HANDOUT_ACCESS_POLL=0 CLOUDFLARE_API_TOKEN="${TN_CF-faketoken}" bash "$SH" --profile "$p" "$@"
 }
 tline() { grep -n -- "$1" "$tlog" | head -1 | cut -d: -f1; }
 trow() { awk -F'\t' -v id="$1" '$1 == id' "$2/index.tsv" 2>/dev/null; }
@@ -4059,44 +4062,44 @@ tputs() { grep -c '^PUT ' "$tlog" 2>/dev/null || true; }
 mkdir -p "$WORK/tn"; printf '%%PDF-1.4\n' >"$WORK/tn/Report.PDF"; tf="$WORK/tn/Report.PDF"
 lport=$((base + 45))
 # R2 off: today's add, no bucket call; --cloud is refused with the admin's command
-out=$(SHARE_TEST_IDS=f00001 tn off add "$tf" 2>&1); rc=$?
+out=$(HANDOUT_TEST_IDS=f00001 tn off add "$tf" 2>&1); rc=$?
 check "row 2: R2 off, add f is local" "0 1 1" "$rc $(trow f00001 "$toffroot" | grep -c .) $([[ -d $toffroot/pub/f00001 ]] && echo 1 || echo 0)"
-out=$(SHARE_TEST_IDS=f00002 tn off add --local "$tf" 2>&1); rc=$?
+out=$(HANDOUT_TEST_IDS=f00002 tn off add --local "$tf" 2>&1); rc=$?
 check "row 2: R2 off, add --local f is local" "0 1" "$rc $(trow f00002 "$toffroot" | grep -c .)"
-out=$(SHARE_TEST_IDS=f00003 tn off add --cloud "$tf" 2>&1); rc=$?
+out=$(HANDOUT_TEST_IDS=f00003 tn off add --cloud "$tf" 2>&1); rc=$?
 check "row 2: R2 off, add --cloud f is refused" "1" "$rc"
 check "row 2: R2 off, the refusal names the admin's command" "1" "$(grep -c "R2 is off for off.example.test; the tenant admin enables it with 'handout --profile off setup off.example.test --r2 --bucket <name>'" <<<"$out")"
 check "row 2: R2 off, no bucket call and no new row" "0 2" "$([[ -e $toffroot/r2-calls.log ]] && echo 1 || echo 0) $(tnrows "$toffroot")"
 # R2 on, storage_default=local
 mkdir -p "$troot"; : >"$tlog"
-out=$(SHARE_TEST_IDS=a00001 tn org add "$tf" 2>&1); rc=$?
+out=$(HANDOUT_TEST_IDS=a00001 tn org add "$tf" 2>&1); rc=$?
 check "row 2: R2 on, add f is local" "0 1 1" "$rc $(trow a00001 "$troot" | grep -c .) $([[ -d $troot/pub/a00001 ]] && echo 1 || echo 0)"
 check "row 2: R2 on, add f writes its pointer" "2 machine Report.PDF pdf " "$(jq -r '"\(.v) \(.storage) \(.name) \(.type) \(.opts)"' "$DRYT/m/a00001" 2>/dev/null)"
 check "row 2: the pointer's by and added" "1 $(date +%F)" "$(jq -r '.by' "$DRYT/m/a00001" | grep -c '^[a-z0-9.-]*$') $(jq -r .added "$DRYT/m/a00001")"
-out=$(SHARE_TEST_IDS=a00002 tn org add --cloud "$tf" 2>&1); rc=$?
+out=$(HANDOUT_TEST_IDS=a00002 tn org add --cloud "$tf" 2>&1); rc=$?
 check "row 2: R2 on, add --cloud f is cloud" "0 0 0 1 pdf" "$rc $(trow a00002 "$troot" | grep -c .) $([[ -e $troot/pub/a00002 ]] && echo 1 || echo 0) $(jq -r .v "$DRYT/m/a00002" 2>/dev/null) $(jq -r .type "$DRYT/m/a00002" 2>/dev/null)"
 check "row 2: the cloud link" "https://org.example.test/a00002/Report.PDF" "$(grep '^https://' <<<"$out")"
 check "row 2: the cloud upload sits under its own prefix" "1" "$(find "$DRYT/o" -path '*/a00002.*/Report.PDF' | grep -c .)"
-out=$(SHARE_TEST_IDS=a00003 tn org add "$lport" 2>&1); rc=$?
+out=$(HANDOUT_TEST_IDS=a00003 tn org add "$lport" 2>&1); rc=$?
 check "row 2: R2 on, add <port> is live with a pointer" "0 1 2 live site" "$rc $(trow a00003 "$troot" | grep -c .) $(jq -r '"\(.v) \(.opts) \(.type)"' "$DRYT/m/a00003" 2>/dev/null)"
 nrows="$(tnrows "$troot")"; nput="$(tputs)"
-out=$(SHARE_TEST_IDS=a00009 tn org add --cloud "$lport" 2>&1); rc=$?
+out=$(HANDOUT_TEST_IDS=a00009 tn org add --cloud "$lport" 2>&1); rc=$?
 check "row 2: R2 on, add --cloud <port> is refused" "1 1" "$rc $(grep -c "live links and --host stay on the origin's tunnel" <<<"$out")"
-out=$(SHARE_TEST_IDS=a00009 tn org add --cloud --host x.example.test "$tf" 2>&1); rc=$?
+out=$(HANDOUT_TEST_IDS=a00009 tn org add --cloud --host x.example.test "$tf" 2>&1); rc=$?
 check "row 2: R2 on, add --cloud --host is refused" "1 1" "$rc $(grep -c "live links and --host stay on the origin's tunnel" <<<"$out")"
-out=$(SHARE_TEST_IDS=a00009 tn org add --cloud --local "$tf" 2>&1); rc=$?
+out=$(HANDOUT_TEST_IDS=a00009 tn org add --cloud --local "$tf" 2>&1); rc=$?
 check "row 2: R2 on, add --cloud --local is a usage error" "1 1" "$rc $(grep -c 'usage: handout add' <<<"$out")"
 check "row 2: the refusals log no PUT and write no row" "$nput $nrows 0" "$(tputs) $(tnrows "$troot") $([[ -e $DRYT/m/a00009 ]] && echo 1 || echo 0)"
 # R2 on, storage_default=cloud
 sed -i.bak 's/^storage_default=local$/storage_default=cloud/' "$torg" && rm -f "$torg.bak"
-out=$(SHARE_TEST_IDS=a00004 tn org add "$tf" 2>&1); rc=$?
+out=$(HANDOUT_TEST_IDS=a00004 tn org add "$tf" 2>&1); rc=$?
 check "row 2: default cloud, add f is cloud" "0 0 1" "$rc $(trow a00004 "$troot" | grep -c .) $(jq -r .v "$DRYT/m/a00004" 2>/dev/null)"
-out=$(SHARE_TEST_IDS=a00005 tn org add --local "$tf" 2>&1); rc=$?
+out=$(HANDOUT_TEST_IDS=a00005 tn org add --local "$tf" 2>&1); rc=$?
 check "row 2: default cloud, add --local f is local with a pointer" "0 1 2" "$rc $(trow a00005 "$troot" | grep -c .) $(jq -r .v "$DRYT/m/a00005" 2>/dev/null)"
 sed -i.bak 's/^storage_default=cloud$/storage_default=local/' "$torg" && rm -f "$torg.bak"
 # row 4: the pointer is the first write; a 412 takes a fresh id; the record carries the gated flag, never the rule or the host
 : >"$tlog"; rm -rf "$DRYT/.fx"
-out=$(SHARE_TEST_IDS="b00001 b00002" SHARE_R2_DRY_PUT=race-once tn org add --access email:a@example.test "$tf" 2>&1); rc=$?
+out=$(HANDOUT_TEST_IDS="b00001 b00002" HANDOUT_R2_DRY_PUT=race-once tn org add --access email:a@example.test "$tf" 2>&1); rc=$?
 check "row 4: the gated add exits 0 on the second id" "0 1 0" "$rc $(trow b00002 "$troot" | grep -c .) $(trow b00001 "$troot" | grep -c .)"
 check "row 4: GET m/<id> and the prefix scan precede the pointer PUT" "1" "$([[ -n $(tline '^PUT m/b00001$') && $(tline '^GET m/b00001$') -lt $(tline '^LIST o/b00001\.$') && $(tline '^LIST o/b00001\.$') -lt $(tline '^PUT m/b00001$') ]] && echo 1 || echo 0)"
 check "row 4: the 412 leaves the other publisher's record (If-None-Match: *)" "1 theirs.txt" "$(jq -r '"\(.v) \(.name)"' "$DRYT/m/b00001")"
@@ -4104,7 +4107,7 @@ check "row 4: the fresh id is checked, then reserved" "1" "$([[ $(tline '^PUT m/
 check "row 4: the pointer: v:2, machine, gated, no rule, no host" "2 machine gated 0" "$(jq -r '"\(.v) \(.storage) \(.opts)"' "$DRYT/m/b00002") $(grep -c 'access\|host=\|example.test' "$DRYT/m/b00002" || true)"
 check "row 4: a gated add's pointer PUT precedes POST app" "1" "$([[ -n $(tline '^POST app$') && $(tline '^PUT m/b00002$') -lt $(tline '^POST app$') ]] && echo 1 || echo 0)"
 : >"$tlog"; rm -f "$DRYT/.resume" "$DRYT/.paused"
-(SHARE_TEST_IDS=c00001 SHARE_R2_DRY_PAUSE="PUT m/c00001" tn org add "$tf" >/dev/null 2>&1; echo $? >"$WORK/tn/c1.rc") &
+(HANDOUT_TEST_IDS=c00001 HANDOUT_R2_DRY_PAUSE="PUT m/c00001" tn org add "$tf" >/dev/null 2>&1; echo $? >"$WORK/tn/c1.rc") &
 for _ in $(seq 1 200); do [[ -f $DRYT/.paused ]] && break; sleep 0.05; done
 check "row 4: held at the pointer PUT, pub/<id> does not exist yet" "1 0" "$([[ -f $DRYT/.paused ]] && echo 1 || echo 0) $([[ -e $troot/pub/c00001 ]] && echo 1 || echo 0)"
 : >"$DRYT/.resume"; wait "$!"; rm -f "$DRYT/.resume" "$DRYT/.paused"
@@ -4113,7 +4116,7 @@ check "row 4: released, the add publishes" "0 1" "$(cat "$WORK/tn/c1.rc") $([[ -
 for g in "" "--access email:a@example.test"; do
   : >"$tlog"
   # shellcheck disable=SC2086 # $g is zero or two words on purpose
-  out=$(SHARE_TEST_IDS=d00001 SHARE_R2_DRY_PUT=500 tn org add $g "$tf" 2>&1); rc=$?
+  out=$(HANDOUT_TEST_IDS=d00001 HANDOUT_R2_DRY_PUT=500 tn org add $g "$tf" 2>&1); rc=$?
   check "row 5: pointer PUT 500 ${g:+(gated) }exits 1 naming R2" "1 1" "$rc $(grep -c 'R2 did not take the pointer record m/d00001 (HTTP 500' <<<"$out")"
   check "row 5: ${g:+(gated) }no pub/<id>, no row, no app, no stage" "0 0 0 0" "$([[ -e $troot/pub/d00001 ]] && echo 1 || echo 0) $(trow d00001 "$troot" | grep -c .) $(grep -c '^POST app$' "$tlog") $(find "$troot" -maxdepth 1 -name '.stage.*' | grep -c .)"
 done
@@ -4130,7 +4133,7 @@ out=$(TN_TOK="" TN_CF="" tn org rm a00003 2>&1); rc=$?
 check "rm: with no token the pointer stays and is named" "0 2 1" "$rc $(jq -r .v "$DRYT/m/a00003") $(grep -c 'the pointer m/a00003 stays' <<<"$out")"
 # api-token on an origin keys the publisher refusals on bucket=, and the Access preflight still runs
 : >"$tlog"
-out=$(SHARE_R2_DRY_ROLE=deny tn org api-token --check 2>&1); rc=$?
+out=$(HANDOUT_R2_DRY_ROLE=deny tn org api-token --check 2>&1); rc=$?
 check "api-token, R2-on origin: a publisher token passes and the Access preflight runs" "0 1 1" "$rc $(grep -c 'a publisher token for bucket ok-bucket' <<<"$out") $(grep -c '^GET orgs$' "$tlog")"
 mkdir -p "$DRYT/.cf"; echo '{}' >"$DRYT/.cf/script.json"
 out=$(tn org api-token --check 2>&1); rc=$?
@@ -4144,22 +4147,22 @@ TMH="$WORK/tenant-member"; mkdir -p "$TMH/.config/share/profiles/org"
 printf 'backend=r2\nhostname=org.example.test\nzone=example.test\nbucket=ok-bucket\nport=r2\nr2_endpoint=https://acct.example.r2.cloudflarestorage.com\nr2_key_id=keyid42\n' >"$TMH/.config/share/profiles/org/config"
 tm() { # tm <verb...>: a member of the same tenant, an r2 profile on the origin's dry bucket
   env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND -u SHARE_HOSTS -u HANDOUT_HOSTS \
-    HOME="$TMH" SHARE_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$DRYT" SHARE_R2_TOKEN=drytoken \
-    SHARE_ACCESS_DRY=1 SHARE_ACCESS_POLL=0 CLOUDFLARE_API_TOKEN=faketoken bash "$SH" --profile org "$@"
+    HOME="$TMH" HANDOUT_TUNNEL=0 HANDOUT_R2_DRY=1 HANDOUT_R2_DRY_DIR="$DRYT" HANDOUT_R2_TOKEN=drytoken \
+    HANDOUT_ACCESS_DRY=1 HANDOUT_ACCESS_POLL=0 CLOUDFLARE_API_TOKEN=faketoken bash "$SH" --profile org "$@"
 }
 mlog="$TMH/share/profiles/org/r2-calls.log"; mkdir -p "$TMH/share/profiles/org"
 mdel() { grep -c "^DELETE m/$1\$" "$2" 2>/dev/null || true; }
 md5of() { [[ -f $1 ]] && r2_md5_of "$1" || echo none; }
 r2_md5_of() { if command -v md5 >/dev/null; then md5 -q "$1"; else md5sum "$1" | cut -d' ' -f1; fi; }
 printf 'hello\n' >"$WORK/tn/note.txt"; tn2="$WORK/tn/note.txt"
-out=$(SHARE_TEST_IDS=e10001 tn org add "$tn2" 2>&1); rc=$?
+out=$(HANDOUT_TEST_IDS=e10001 tn org add "$tn2" 2>&1); rc=$?
 check "row 3: the origin's local add, with its pointer" "0 2" "$rc $(jq -r .v "$DRYT/m/e10001" 2>/dev/null)"
 # row 3: a member publishes cloud links only and never removes, refreshes, or counts a machine link
-out=$(SHARE_TEST_IDS=e20001 tm add "$tn2" 2>&1); rc=$?
+out=$(HANDOUT_TEST_IDS=e20001 tm add "$tn2" 2>&1); rc=$?
 check "row 3: member add f is cloud" "0 1" "$rc $(jq -r .v "$DRYT/m/e20001" 2>/dev/null)"
-out=$(SHARE_TEST_IDS=e20002 tm add --local "$tn2" 2>&1); rc=$?
+out=$(HANDOUT_TEST_IDS=e20002 tm add --local "$tn2" 2>&1); rc=$?
 check "row 3: member add --local f is refused" "1 1" "$rc $(grep -c 'org.example.test serves local links from its origin; this machine publishes cloud links only' <<<"$out")"
-out=$(SHARE_TEST_IDS=e20003 tm add "$lport" 2>&1); rc=$?
+out=$(HANDOUT_TEST_IDS=e20003 tm add "$lport" 2>&1); rc=$?
 check "row 3: member add <port> is refused" "1 0" "$rc $([[ -e $DRYT/m/e20003 ]] && echo 1 || echo 0)"
 : >"$mlog"
 out=$(tm rm e10001 2>&1); rc=$?
@@ -4178,7 +4181,7 @@ check "row 3: member hits of its own cloud link is the bare count" "0 hits, 0 vi
 out=$(tm rm e20001 2>&1); rc=$?
 check "row 3: member rm of a cloud row runs the r2 path" "0 1 0" "$rc $(mdel e20001 "$mlog") $([[ -e $DRYT/m/e20001 ]] && echo 1 || echo 0)"
 # row 27: on the origin each verb dispatches on the row's storage
-out=$(SHARE_TEST_IDS=e30001 tn org add --cloud "$tn2" 2>&1); rc=$?
+out=$(HANDOUT_TEST_IDS=e30001 tn org add --cloud "$tn2" 2>&1); rc=$?
 check "row 27: the origin's cloud add" "0 1" "$rc $(jq -r .v "$DRYT/m/e30001" 2>/dev/null)"
 idx0="$(md5of "$troot/index.tsv")"; cad0="$(md5of "$troot/Caddyfile")"
 mkdir -p "$DRYT/.cf"; printf '{"meta":[],"data":[{"hits":"3","visitors":"2","last":"2026-10-01 10:00:00"}],"rows":1}' >"$DRYT/.cf/sql.json"
@@ -4207,7 +4210,7 @@ check "row 27: the cloud rm never wrote index.tsv or the Caddyfile" "$idx0 $cad0
 out=$(tn org rm e10001 2>&1); rc=$?
 check "row 27: rm of a machine row takes the tunnel path plus the pointer DELETE" "0 1 0 0" "$rc $(mdel e10001 "$tlog") $(trow e10001 "$troot" | grep -c .) $([[ -e $troot/pub/e10001 ]] && echo 1 || echo 0)"
 # the origin's cloud expiry runs through its own reader: a cloud row expires, index.tsv is never written
-out=$(SHARE_TEST_IDS=e40001 tn org add "$tn2" 2>&1)
+out=$(HANDOUT_TEST_IDS=e40001 tn org add "$tn2" 2>&1)
 jq -nc '{v: 1, id: "e00001", name: "f.txt", src: "/elsewhere/f.txt", added: "2026-09-01", expires: 1000, opts: "", prefix: "o/e00001.00000001/", by: "peer"}' >"$DRYT/m/e00001"
 mkdir -p "$DRYT/o/e00001.00000001"; printf 'x\n' >"$DRYT/o/e00001.00000001/f.txt"
 idx0="$(md5of "$troot/index.tsv")"; cad0="$(md5of "$troot/Caddyfile")"
@@ -4222,8 +4225,8 @@ out=$(tm prune 2>&1); rc=$?
 check "member prune: the expired pointer goes, the live one stays" "0 1 1 2" "$rc $(grep -c '^removed expired pointer m/e50001$' <<<"$out") $(mdel e50001 "$mlog") $(jq -r .v "$DRYT/m/e40001")"
 # row 6: the origin's reconcile on ls
 rm -rf "$DRYT" "$troot"; mkdir -p "$DRYT" "$troot"
-out=$(SHARE_TEST_IDS=f10001 tn org add "$tn2" 2>&1); rm -f "$DRYT/m/f10001"   # a local row with no pointer (an older CLI added it)
-out=$(SHARE_TEST_IDS=f10002 tn org add "$tn2" 2>&1)   # a local row whose id holds a cloud record (a pre-existing collision)
+out=$(HANDOUT_TEST_IDS=f10001 tn org add "$tn2" 2>&1); rm -f "$DRYT/m/f10001"   # a local row with no pointer (an older CLI added it)
+out=$(HANDOUT_TEST_IDS=f10002 tn org add "$tn2" 2>&1)   # a local row whose id holds a cloud record (a pre-existing collision)
 jq -nc '{v: 1, id: "f10002", name: "x.txt", src: "/x", added: "2026-09-01", expires: 0, opts: "", prefix: "o/f10002.00000002/", by: "peer"}' >"$DRYT/m/f10002"
 orphan() { jq -nc --arg id "$1" --arg by "$2" '{v: 2, id: $id, storage: "machine", name: "gone.txt", by: $by, added: "2026-09-01", expires: 0, opts: "", type: "text"}' >"$DRYT/m/$1"; aged "$3" "$DRYT/m/$1"; }
 orphan f20001 "$(uname -n | cut -d. -f1 | tr '[:upper:]' '[:lower:]')" 660
@@ -4240,19 +4243,19 @@ check "row 6: a pointer written for the bare row (If-None-Match, its own added d
 check "row 6: the shadow is named, nothing written or deleted" "1 1 0 0" "$(grep -c 'f10002 is shadowed by a cloud link; rm one of them' <<<"$out") $(jq -r .v "$DRYT/m/f10002") $(grep -c '^PUT m/f10002$' "$tlog") $(mdel f10002 "$tlog")"
 rm -f "$troot/.lock-add-f20005"
 # rm and prune of local rows: the pointer goes with a token, stays without one
-out=$(SHARE_TEST_IDS=f30001 tn org add "$tn2" 2>&1); out=$(SHARE_TEST_IDS=f30002 tn org add "$tn2" 2>&1)
+out=$(HANDOUT_TEST_IDS=f30001 tn org add "$tn2" 2>&1); out=$(HANDOUT_TEST_IDS=f30002 tn org add "$tn2" 2>&1)
 awk -F'\t' 'BEGIN {OFS = "\t"} $1 == "f30001" || $1 == "f30002" {$5 = 1000} {print}' "$troot/index.tsv" >"$troot/index.tmp" && mv "$troot/index.tmp" "$troot/index.tsv"
 out=$(TN_TOK="" TN_CF="" tn org prune 2>&1); rc=$?
 check "row 6: prune with no token expires both rows, the pointers stay" "0 0 2 2" "$rc $(trow f30001 "$troot" | grep -c .) $(jq -r .v "$DRYT/m/f30001") $(jq -r .v "$DRYT/m/f30002")"
 check "row 6: prune with no token says the cloud side was not checked" "1" "$(grep -c 'were not checked: no publisher token' <<<"$out")"
-out=$(SHARE_TEST_IDS=f30003 tn org add "$tn2" 2>&1)
+out=$(HANDOUT_TEST_IDS=f30003 tn org add "$tn2" 2>&1)
 awk -F'\t' 'BEGIN {OFS = "\t"} $1 == "f30003" {$5 = 1000} {print}' "$troot/index.tsv" >"$troot/index.tmp" && mv "$troot/index.tmp" "$troot/index.tsv"
 : >"$tlog"
 out=$(tn org prune 2>&1); rc=$?
 check "row 6: prune with a token deletes the expired row's pointer" "0 1 0" "$rc $(mdel f30003 "$tlog") $([[ -e $DRYT/m/f30003 ]] && echo 1 || echo 0)"
 # row 26: pointers never block the orphan sweep, on the origin and on a member
 rm -rf "$DRYT" "$troot"; mkdir -p "$DRYT" "$troot"
-out=$(SHARE_TEST_IDS=d10001 tn org add "$tn2" 2>&1)
+out=$(HANDOUT_TEST_IDS=d10001 tn org add "$tn2" 2>&1)
 mkdir -p "$DRYT/o/d20001.00000001"; printf 'x\n' >"$DRYT/o/d20001.00000001/f.txt"; aged 90000 "$DRYT/o/d20001.00000001/f.txt"
 : >"$tlog"
 out=$(tn org prune 2>&1); rc=$?
@@ -4277,11 +4280,11 @@ check "sweep: a published gated cloud link's stale line is dropped, its app kept
 rm -f "$DRYT/m/c00c01"
 # api-token warns 14 days before the publisher token expires
 fut() { date -u -v+"$1"d +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d "+$1 days" +%Y-%m-%dT%H:%M:%SZ; }
-out=$(SHARE_R2_DRY_ROLE=deny SHARE_R2_DRY_EXPIRES="$(fut 5)" tn org api-token --check 2>&1); rc=$?
+out=$(HANDOUT_R2_DRY_ROLE=deny HANDOUT_R2_DRY_EXPIRES="$(fut 5)" tn org api-token --check 2>&1); rc=$?
 check "expiry: an origin token five days from expiry warns" "0 1" "$rc $(grep -Ec 'the publisher token expires on [0-9-]{10} \(in [45] days\); then every add to org.example.test fails' <<<"$out")"
-out=$(SHARE_R2_DRY_ROLE=deny SHARE_R2_DRY_EXPIRES="$(fut 60)" tn org api-token --check 2>&1); rc=$?
+out=$(HANDOUT_R2_DRY_ROLE=deny HANDOUT_R2_DRY_EXPIRES="$(fut 60)" tn org api-token --check 2>&1); rc=$?
 check "expiry: sixty days out says nothing" "0 0" "$rc $(grep -c 'the publisher token expire' <<<"$out")"
-out=$(SHARE_R2_DRY_ROLE=deny SHARE_R2_DRY_EXPIRES="2026-01-01T00:00:00Z" tm api-token --check 2>&1); rc=$?
+out=$(HANDOUT_R2_DRY_ROLE=deny HANDOUT_R2_DRY_EXPIRES="2026-01-01T00:00:00Z" tm api-token --check 2>&1); rc=$?
 check "expiry: a member token already expired says so" "0 1" "$rc $(grep -c 'the publisher token expired on 2026-01-01' <<<"$out")"
 fi
 
@@ -4291,10 +4294,10 @@ rm -rf "$DRYA"; mkdir -p "$DRYA/.cf"; rm -f "$r2root/r2-own"
 printf '{"hostname":"r2x.example.test","service":"share-r2x-example-test"}\n' >"$DRYA/.cf/domain.json"
 gteam team.cloudflareaccess.com
 for mode in tunnel-down 503-bare; do
-  out=$(SHARE_R2_DRY_HEALTHZ=$mode r2a state 2>/dev/null); rc=$?
+  out=$(HANDOUT_R2_DRY_HEALTHZ=$mode r2a state 2>/dev/null); rc=$?
   check "row 29 ($mode): state" "$([[ $mode == tunnel-down ]] && echo '0 true' || echo '0 false')" "$rc $(jq -r .ready <<<"$out")"
   greset; printf 'pass\npass\npass\n' >"$gfix"
-  out=$(SHARE_R2_DRY_HEALTHZ=$mode SHARE_TEST_IDS=ab2901 r2g add --access email:A@x.io "$WORK/g.txt" 2>&1); rc=$?
+  out=$(HANDOUT_R2_DRY_HEALTHZ=$mode HANDOUT_TEST_IDS=ab2901 r2g add --access email:A@x.io "$WORK/g.txt" 2>&1); rc=$?
   if [[ $mode == tunnel-down ]]; then
     check "row 29 (tunnel-down): a member's gated add publishes" "0 https://r2x.example.test/ab2901/g.txt 1" "$rc $(grep '^https://' <<<"$out") $(jq -r .v "$DRYA/m/ab2901" 2>/dev/null)"
   else
@@ -4303,7 +4306,7 @@ for mode in tunnel-down 503-bare; do
   s_fresh; echo acme.cloudflareaccess.com >"$DRYS/.cf/team"; out=$(r2s 2>&1)
   rm -f "$jconf"; mkdir -p "${jlog%/*}"; : >"$jlog"
   # the wait counts whole seconds, so a 1 s window can close mid-loop on a slow runner; the passing mode gets room, the failing one stays short
-  out=$(r2j SHARE_R2_DRY_HEALTHZ=$mode SHARE_R2_WAIT="$([[ $mode == tunnel-down ]] && echo 8 || echo 1)" 2>&1); rc=$?
+  out=$(r2j HANDOUT_R2_DRY_HEALTHZ=$mode HANDOUT_R2_WAIT="$([[ $mode == tunnel-down ]] && echo 8 || echo 1)" 2>&1); rc=$?
   check "row 29 ($mode): a member joins" "$([[ $mode == tunnel-down ]] && echo '0 1' || echo '1 0')" "$rc $([[ -f $jconf ]] && echo 1 || echo 0)"
 done
 rm -f "$jconf" "$s2conf"
@@ -4312,10 +4315,10 @@ fi
 if section "tenant: setup --r2 and --no-r2 on the origin (rows 11, 12, 13, 32)"; then
 T5H="$WORK/tenant-admin"; DRYV="$WORK/tenant-admin-bucket"
 vdir="$T5H/.config/share/profiles/ten"; vconf="$vdir/config"; vroot="$T5H/share/profiles/ten"; vlog="$vroot/r2-calls.log"
-tv() { # tv <verb...>: the tunnel origin of ten.example.test with the admin token; hosts names this machine only through SHARE_HOSTS (TV_HOSTS=nobody for adds, so nothing serves)
+tv() { # tv <verb...>: the tunnel origin of ten.example.test with the admin token; hosts names this machine only through HANDOUT_HOSTS (TV_HOSTS=nobody for adds, so nothing serves)
   env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND \
-    HOME="$T5H" SHARE_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$DRYV" SHARE_R2_TOKEN=drytoken SHARE_ACCESS_DRY=1 SHARE_ACCESS_POLL=0 \
-    CLOUDFLARE_API_TOKEN="${TV_TOK-admintoken}" SHARE_R2_WAIT="${SHARE_R2_WAIT:-2}" SHARE_HOSTS="${TV_HOSTS-$SHARE_HOSTS}" bash "$SH" --profile ten "$@"
+    HOME="$T5H" HANDOUT_TUNNEL=0 HANDOUT_R2_DRY=1 HANDOUT_R2_DRY_DIR="$DRYV" HANDOUT_R2_TOKEN=drytoken HANDOUT_ACCESS_DRY=1 HANDOUT_ACCESS_POLL=0 \
+    CLOUDFLARE_API_TOKEN="${TV_TOK-admintoken}" HANDOUT_R2_WAIT="${HANDOUT_R2_WAIT:-2}" HANDOUT_HOSTS="${TV_HOSTS-$HANDOUT_HOSTS}" bash "$SH" --profile ten "$@"
 }
 tvsetup() { tv setup ten.example.test --r2 --bucket ok-bucket; }
 vwrites() { grep -cE '^(API (PUT|POST|DELETE) |PUT |DELETE )' "$vlog" 2>/dev/null || true; }
@@ -4327,8 +4330,8 @@ vord() { # vord <pattern>...: 1 when each first match in the setup log sits belo
 vfresh() { # the origin with three local rows (a file, a live port, a gated file) and R2 off; the bucket exists with its marker and one member's cloud link
   rm -rf "$T5H" "$DRYV"; mkdir -p "$vdir" "$DRYV/.cf" "$DRYV/m" "$DRYV/o/0b0001.0000000b"
   printf 'hostname=ten.example.test\ntunnel_id=tid-ten\ntunnel_name=share-ten-example-test\nauth=api\nhosts=nobody\nport=%s\n' $((base + 50)) >"$vconf"
-  SHARE_TEST_IDS=0a0001 TV_HOSTS=nobody tv add "$tn2" >/dev/null 2>&1
-  SHARE_TEST_IDS=0a0002 TV_HOSTS=nobody tv add $((base + 55)) >/dev/null 2>&1
+  HANDOUT_TEST_IDS=0a0001 TV_HOSTS=nobody tv add "$tn2" >/dev/null 2>&1
+  HANDOUT_TEST_IDS=0a0002 TV_HOSTS=nobody tv add $((base + 55)) >/dev/null 2>&1
   mkdir -p "$vroot/pub/0a0003"; printf 'g\n' >"$vroot/pub/0a0003/g.txt"
   printf '0a0003\tg.txt\t/x/g.txt\t2026-10-01\t0\taccess=00000000-0000-4000-8000-0000000a0003 access_rule=email:a@example.test\n' >>"$vroot/index.tsv"
   : >"$DRYV/.cf/bucket"; printf '{"v":1,"host":"ten.example.test"}\n' >"$DRYV/share.json"
@@ -4362,9 +4365,9 @@ check "rerun: the config is the same" "$(cat "$WORK/ten.config.on")" "$(cat "$vc
 # a member's join sees the tenant Worker; the version hint names the tenant command; a member purge is refused
 TVM="$WORK/tenant-admin-member"; mkdir -p "$TVM"
 tvm() { env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND -u SHARE_HOSTS -u HANDOUT_HOSTS \
-  HOME="$TVM" SHARE_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$DRYV" CLOUDFLARE_API_TOKEN="${TVM_TOK-pubtoken}" SHARE_R2_WAIT=2 ${TVM_ENV[@]+"${TVM_ENV[@]}"} bash "$SH" --profile ten "$@"; }
+  HOME="$TVM" HANDOUT_TUNNEL=0 HANDOUT_R2_DRY=1 HANDOUT_R2_DRY_DIR="$DRYV" CLOUDFLARE_API_TOKEN="${TVM_TOK-pubtoken}" HANDOUT_R2_WAIT=2 ${TVM_ENV[@]+"${TVM_ENV[@]}"} bash "$SH" --profile ten "$@"; }
 jq -c '(.bindings[] | select(.name == "SHA")).text = "000000000000"' "$DRYV/.cf/script.json" >"$DRYV/.cf/s.tmp" && cp "$DRYV/.cf/script.json" "$WORK/ten.script" && mv -f "$DRYV/.cf/s.tmp" "$DRYV/.cf/script.json"
-TVM_ENV=(SHARE_R2_DRY_ROLE=deny SHARE_R2_DRY_BUCKETDOM=deny)
+TVM_ENV=(HANDOUT_R2_DRY_ROLE=deny HANDOUT_R2_DRY_BUCKETDOM=deny)
 out=$(tvm setup ten.example.test --backend r2 --bucket ok-bucket 2>&1); rc=$?
 check "join: a member joins a tenant; the hint names --r2 on the origin" "0 1" "$rc $(grep -c "runs '.* setup ten.example.test --r2 --bucket ok-bucket' on the tenant's origin" <<<"$out")"
 cp "$WORK/ten.script" "$DRYV/.cf/script.json"; TVM_ENV=(); : >"$TVM/handout/profiles/ten/r2-calls.log"
@@ -4376,7 +4379,7 @@ out=$(tv setup ten.example.test --no-r2 2>&1); rc=$?
 check "row 13: --no-r2 exits 0 and deletes the route" "0 1 0" "$rc $(grep -c '^API DELETE /zones/zone-dry/workers/routes/route-1$' "$vlog") $(jq length "$DRYV/.cf/routes.json")"
 check "row 13: the config is the one before setup --r2" "$(cat "$WORK/ten.config.before")" "$(cat "$vconf")"
 : >"$vlog"
-out=$(SHARE_TEST_IDS=0a0004 TV_HOSTS=nobody tv add "$tn2" 2>&1); rc=$?
+out=$(HANDOUT_TEST_IDS=0a0004 TV_HOSTS=nobody tv add "$tn2" 2>&1); rc=$?
 check "row 13: the next add writes no pointer" "0 0" "$rc $(grep -c '^PUT m/' "$vlog" 2>/dev/null || true)"
 check "row 13: index.tsv equals the one before setup --r2 plus that add" "$(cat "$WORK/ten.index.before")" "$(grep -v '^0a0004' "$vroot/index.tsv")"
 check "row 13: the bucket, its records, and the Worker stay" "1 1 1" "$([[ -f $DRYV/m/0a0001 ]] && echo 1 || echo 0) $([[ -f $DRYV/m/0b0001 ]] && echo 1 || echo 0) $([[ -f $DRYV/.cf/script.json ]] && echo 1 || echo 0)"
@@ -4396,7 +4399,7 @@ vrefuse() { # vrefuse <label> <message> <env...>: setup --r2 dies naming it, wit
 }
 vfresh
 vrefuse "a non-origin" "run this on the origin, nobody" TV_HOSTS=nobody
-vrefuse "a publisher token" "only the tenant admin enables R2" SHARE_R2_DRY_ROLE=deny
+vrefuse "a publisher token" "only the tenant admin enables R2" HANDOUT_R2_DRY_ROLE=deny
 printf '[{"id":"route-9","pattern":"*.example.test/*","script":"other-worker","request_limit_fail_open":false}]\n' >"$DRYV/.cf/routes.json"
 vrefuse "a wider route naming another script" "Worker route \*.example.test/\* names script other-worker" X=1
 rm -f "$DRYV/.cf/routes.json"
@@ -4422,7 +4425,7 @@ s_fresh; out=$(r2s 2>&1)
 printf '[{"id":"route-1","pattern":"r2s.example.test/*","script":"share-r2s-example-test","request_limit_fail_open":true}]\n' >"$DRYS/.cf/routes.json"
 : >"$slog"; out=$(r2s --force 2>&1); rc=$?
 check "row 32: a route on <host>/* is refused with --force, before any write" "1 1 0" "$rc $(grep -c 'has a Worker route on r2s.example.test/\*' <<<"$out") $(grep -cE '^(API (PUT|POST|DELETE) |PUT |DELETE )' "$slog" || true)"
-s_fresh; : >"$slog"; out=$(SHARE_R2_DRY_ROUTES=deny r2s 2>&1); rc=$?
+s_fresh; : >"$slog"; out=$(HANDOUT_R2_DRY_ROUTES=deny r2s 2>&1); rc=$?
 check "row 32: a 403 on the routes read alone is tolerated" "0 1" "$rc $(grep -c '^API GET /zones/zone-dry/workers/routes$' "$slog")"
 s_fresh; rm -f "$s2conf"
 fi
@@ -4474,16 +4477,16 @@ check "row 14: a rerun converges with no write but the idempotent workers.dev of
 check "row 14: rm of a folded gated link on the tenant deletes its app" "0 1 0 0" "$rc $(grep -c "^DELETE app $fu1\$" "$vlog") $([[ -f $vroot/.access-dry/$fu1.json ]] && echo 1 || echo 0) $([[ -f $DRYV/m/0c0001 ]] && echo 1 || echo 0)"
 # a member joining after the fold keeps the alias the 301 confirms, and its rm of a folded link deletes the app too
 rm -rf "$TVM"; mkdir -p "$TVM"
-TVM_ENV=(SHARE_R2_DRY_ROLE=deny SHARE_R2_DRY_BUCKETDOM=deny)
+TVM_ENV=(HANDOUT_R2_DRY_ROLE=deny HANDOUT_R2_DRY_BUCKETDOM=deny)
 out=$(tvm setup ten.example.test --backend r2 --bucket ok-bucket 2>&1); rc=$?
 check "row 14 (member): the join keeps the alias the 301 confirms" "0 aliases=f.example.test 0" "$rc $(grep '^aliases=' "$TVM/.config/handout/profiles/ten/config") $(grep -c 'not kept' <<<"$out")"
 mkdir -p "$TVM/handout/profiles/ten/.access-dry"; cp "$vroot/.access-dry/$fu2.json" "$TVM/handout/profiles/ten/.access-dry/"
-TVM_ENV=(SHARE_ACCESS_DRY=1 SHARE_ACCESS_POLL=0 SHARE_R2_TOKEN=drytoken); : >"$TVM/handout/profiles/ten/r2-calls.log"
+TVM_ENV=(HANDOUT_ACCESS_DRY=1 HANDOUT_ACCESS_POLL=0 HANDOUT_R2_TOKEN=drytoken); : >"$TVM/handout/profiles/ten/r2-calls.log"
 out=$(tvm rm 0c0002 2>&1); rc=$?
 check "row 14 (member): rm of a folded gated link deletes its app" "0 1 0" "$rc $(grep -c "^DELETE app $fu2\$" "$TVM/handout/profiles/ten/r2-calls.log") $([[ -f $TVM/handout/profiles/ten/.access-dry/$fu2.json ]] && echo 1 || echo 0)"
 TVM_ENV=()
 printf '{"v":1,"host":"ten.example.test","aliases":["g.example.test"]}\n' >"$DRYV/share.json"; rm -rf "$TVM"; mkdir -p "$TVM"
-TVM_ENV=(SHARE_R2_DRY_ROLE=deny SHARE_R2_DRY_BUCKETDOM=deny)
+TVM_ENV=(HANDOUT_R2_DRY_ROLE=deny HANDOUT_R2_DRY_BUCKETDOM=deny)
 out=$(tvm setup ten.example.test --backend r2 --bucket ok-bucket 2>&1); rc=$?
 check "row 14 (member): a marker alias that does not 301 here is not kept" "0 0 1" "$rc $(grep -c '^aliases=' "$TVM/.config/handout/profiles/ten/config") $(grep -c 'alias g.example.test: .* not kept' <<<"$out")"
 TVM_ENV=()
@@ -4505,10 +4508,10 @@ printf '{"hostname":"f.example.test","service":"share-f-example-test"}\n' >"$DRY
 jq -c '.name = "share 0c0001 third.example.test 0000000c"' "$vroot/.access-dry/$fu1.json" >"$WORK/app.tmp" && mv -f "$WORK/app.tmp" "$vroot/.access-dry/$fu1.json"
 arefuse "a gated app named for a third host" "named 'share 0c0001 third.example.test 0000000c', not 'share 0c0001 f.example.test <nonce>'" f.example.test X=1
 afresh
-arefuse "a token without Access Apps Edit" "the token lacks Access: Apps and Policies Edit" f.example.test SHARE_ACCESS_DRY_APPS=deny
+arefuse "a token without Access Apps Edit" "the token lacks Access: Apps and Policies Edit" f.example.test HANDOUT_ACCESS_DRY_APPS=deny
 # the gate probe fails: the added destinations go again, no marker, no route, no config
 afresh; printf 'fail\n' >"$vroot/access-probe-fixture"
-out=$(SHARE_ACCESS_WAIT=1 afold 2>&1); rc=$?
+out=$(HANDOUT_ACCESS_WAIT=1 afold 2>&1); rc=$?
 check "row 14: a probe timeout dies naming Access" "1 1" "$rc $(grep -c 'Cloudflare Access did not enforce on ten.example.test/0c000[12]' <<<"$out")"
 check "row 14: probe timeout: the added destinations removed, no marker PUT, no route, no config" "f.example.test/0c0001 f.example.test/0c0001/* 0 0 0 0" \
   "$(adests $fu1) $(grep -c '^PUT share.json$' "$vlog") $(grep -c '^API POST /zones/' "$vlog") $(grep -c '^CONFIG' "$vlog") $(grep -c '^aliases=' "$vconf")"
@@ -4516,7 +4519,7 @@ rm -f "$vroot/access-probe-fixture"
 # row 30: a die at steps 12 to 15 prints the alias rollback list, --no-r2 refuses, a rerun converges
 for inj in "PUT share.json" "API POST /zones/*/workers/routes" "API PUT /accounts/*/workers/domains" "ALIAS-301"; do
   afresh
-  out=$(SHARE_R2_DRY_FAIL="$inj" afold 2>&1); rc=$?
+  out=$(HANDOUT_R2_DRY_FAIL="$inj" afold 2>&1); rc=$?
   check "row 30 ($inj): the die prints the alias rollback list, not --no-r2 alone" "1 1 1 1 0" "$rc $(grep -c '^alias rollback for f.example.test, in this order' <<<"$out") \
 $(grep -c '^  6. handout --profile ten setup ten.example.test --no-r2$' <<<"$out") $(grep -c 'roll back with the alias rollback list above' <<<"$out") $(grep -c 'roll back with: share' <<<"$out")"
   : >"$vlog"; out=$(tv setup ten.example.test --no-r2 2>&1); rc=$?
@@ -4542,10 +4545,10 @@ check "row 30: after the list, the alias's own Worker serves its cloud records a
 check "row 30: the fold again converges to row 14's end state" "0 $row14end" "$rc $(aend)"
 # the alias domain PUT: two 500s then success converges; a persistent 500 dies after three tries with the alias rollback list
 afresh; : >"$vlog"
-out=$(SHARE_R2_DRY_FAIL="API PUT /accounts/*/workers/domains" SHARE_R2_DRY_FAIL_TIMES=2 afold 2>&1); rc=$?
+out=$(HANDOUT_R2_DRY_FAIL="API PUT /accounts/*/workers/domains" HANDOUT_R2_DRY_FAIL_TIMES=2 afold 2>&1); rc=$?
 check "alias domain: two 500s then success: the fold exits 0 after three PUTs" "0 3" "$rc $(grep -c '^API PUT .*/workers/domains$' "$vlog")"
 afresh; : >"$vlog"
-out=$(SHARE_R2_DRY_FAIL="API PUT /accounts/*/workers/domains" afold 2>&1); rc=$?
+out=$(HANDOUT_R2_DRY_FAIL="API PUT /accounts/*/workers/domains" afold 2>&1); rc=$?
 check "alias domain: a persistent 500 fails loud after three PUTs and prints the rollback list" "1 3 1 1" \
   "$rc $(grep -c '^API PUT .*/workers/domains$' "$vlog") $(grep -c 'answered HTTP 500 (after up to 3 tries)' <<<"$out") $(grep -c '^alias rollback for f.example.test' <<<"$out")"
 afresh; out=$(afold 2>&1); rc=$?
@@ -4559,7 +4562,7 @@ check "row 30: with no local rows and no pointers, --no-r2 still refuses and pri
 mv -f "$WORK/row30-aside/index.tsv" "$vroot/index.tsv"
 for ptr in "$WORK/row30-aside"/0a000?; do [[ -f $ptr ]] && mv -f "$ptr" "$DRYV/m/"; done
 # without an alias the step-15 die names --no-r2
-vfresh; out=$(SHARE_R2_DRY_HEALTHZ=down tvsetup 2>&1); rc=$?
+vfresh; out=$(HANDOUT_R2_DRY_HEALTHZ=down tvsetup 2>&1); rc=$?
 check "row 30: with no alias the step-15 die names --no-r2" "1 1 0" "$rc $(grep -c 'roll back with: handout --profile ten setup ten.example.test --no-r2$' <<<"$out") $(grep -c 'alias rollback' <<<"$out")"
 rm -rf "$T5H/.config/share/profiles/f" "$T5H/share/profiles/f"
 fi
@@ -4574,20 +4577,20 @@ printf 'backend=r2\nhostname=lst.example.test\nzone=example.test\nbucket=ok-buck
 printf '{"v":1,"host":"lst.example.test"}\n' >"$DRYL/share.json"
 tl() { # tl <verb...>: the origin of lst.example.test (R2 on) on its own dry bucket; TLP=off picks the R2-off profile
   env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND -u SHARE_HOSTS -u HANDOUT_HOSTS \
-    HOME="$L6H" SHARE_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$DRYL" SHARE_R2_TOKEN="${TL_TOK-drytoken}" \
-    SHARE_ACCESS_DRY=1 SHARE_ACCESS_POLL=0 CLOUDFLARE_API_TOKEN="${TL_CF-faketoken}" bash "$SH" --profile "${TLP:-lst}" "$@"
+    HOME="$L6H" HANDOUT_TUNNEL=0 HANDOUT_R2_DRY=1 HANDOUT_R2_DRY_DIR="$DRYL" HANDOUT_R2_TOKEN="${TL_TOK-drytoken}" \
+    HANDOUT_ACCESS_DRY=1 HANDOUT_ACCESS_POLL=0 CLOUDFLARE_API_TOKEN="${TL_CF-faketoken}" bash "$SH" --profile "${TLP:-lst}" "$@"
 }
 tml() { # tml <verb...>: a member of the same tenant
   env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND -u SHARE_HOSTS -u HANDOUT_HOSTS \
-    HOME="$LMH" SHARE_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$DRYL" SHARE_R2_TOKEN=drytoken CLOUDFLARE_API_TOKEN=faketoken bash "$SH" --profile lst "$@"
+    HOME="$LMH" HANDOUT_TUNNEL=0 HANDOUT_R2_DRY=1 HANDOUT_R2_DRY_DIR="$DRYL" HANDOUT_R2_TOKEN=drytoken CLOUDFLARE_API_TOKEN=faketoken bash "$SH" --profile lst "$@"
 }
 lforge() { printf '%s\n' "$2" >"$DRYL/m/$1"; }
 me_by="$(uname -n | cut -d. -f1 | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9.-')"; me_by="${me_by:-unknown}"
 lport=$((base + 65))
 mkdir -p "$WORK/l6"; printf '%%PDF-1.4\n' >"$WORK/l6/Report.PDF"; printf 'g\n' >"$WORK/l6/g.txt"
-SHARE_TEST_IDS=1a0001 tl add "$WORK/l6/Report.PDF" >/dev/null 2>&1
-SHARE_TEST_IDS=1a0002 tl add "$lport" >/dev/null 2>&1
-SHARE_TEST_IDS=1a0003 tl add --access email:a@example.test "$WORK/l6/g.txt" >/dev/null 2>&1
+HANDOUT_TEST_IDS=1a0001 tl add "$WORK/l6/Report.PDF" >/dev/null 2>&1
+HANDOUT_TEST_IDS=1a0002 tl add "$lport" >/dev/null 2>&1
+HANDOUT_TEST_IDS=1a0003 tl add --access email:a@example.test "$WORK/l6/g.txt" >/dev/null 2>&1
 lforge 1b0001 '{"v":1,"id":"1b0001","name":"pic.png","src":"/o/pic.png","added":"2026-10-01","expires":0,"opts":"","prefix":"o/1b0001.0000001b/","by":"other-mac","type":"image"}'
 lforge 1b0002 "{\"v\":1,\"id\":\"1b0002\",\"name\":\"p.pdf\",\"src\":\"/o/p.pdf\",\"added\":\"2026-10-01\",\"expires\":0,\"opts\":\"access=00000000-0000-4000-8000-0000001b0002 access_rule=email:a@example.test\",\"prefix\":\"o/1b0002.0000001b/\",\"by\":\"other-mac\",\"type\":\"pdf\",\"aud\":\"$(printf x | shasum -a 256 | cut -c1-64)\"}"
 lforge 1b0003 '{"v":1,"id":"1b0003","name":"guide","src":"/o/guide","added":"2026-10-01","expires":0,"opts":"","prefix":"o/1b0003.0000001b/","by":"other-mac"}'
@@ -4614,13 +4617,13 @@ check "row 15 (member): state shows the gated pointer as gated, the live one as 
 for f in a.pdf b.PNG c.mp4 d.mp3 e.md f.zip a.tar.gz g.json h.html i.weird noext; do printf 'x\n' >"$WORK/l6/$f"; done
 mkdir -p "$WORK/l6/plain" "$WORK/l6/site"; printf 'x\n' >"$WORK/l6/plain/x.txt"; printf '<p>\n' >"$WORK/l6/site/index.html"
 n=0; for f in a.pdf b.PNG c.mp4 d.mp3 e.md f.zip a.tar.gz g.json h.html i.weird noext plain site Report.PDF; do
-  n=$((n + 1)); SHARE_TEST_IDS="$(printf '2c%04d' "$n")" TLP=off tl add "$WORK/l6/$f" >/dev/null 2>&1
+  n=$((n + 1)); HANDOUT_TEST_IDS="$(printf '2c%04d' "$n")" TLP=off tl add "$WORK/l6/$f" >/dev/null 2>&1
 done
 check "row 16: one type per table row, case ignored" "pdf image video audio markdown archive archive text site other other folder site pdf" \
   "$(TLP=off tl state 2>/dev/null | jq -r '[.shares | sort_by(.id)[] | .type] | join(" ")')"
 check "row 16: an R2-off profile reads no bucket and says r2: false" "false 0" "$(TLP=off tl state 2>/dev/null | jq -r .r2) $([[ -e $L6H/share/profiles/off/r2-calls.log ]] && echo 1 || echo 0)"
 # row 17: the menu never loses machine links to an R2 problem, and never runs a token command
-out=$(SHARE_R2_DRY_LIST=500 tl state 2>/dev/null); rc=$?
+out=$(HANDOUT_R2_DRY_LIST=500 tl state 2>/dev/null); rc=$?
 check "row 17: a failing listing: local rows plus cloud_error, exit 0" "0 3 1" "$rc $(jq '.shares | length' <<<"$out") $(jq -r '.cloud_error // ""' <<<"$out" | grep -c 'HTTP 500')"
 printf 'api_token_cmd=touch %s; echo tok\n' "$WORK/l6/sentinel" >>"$lconf"
 out=$(TL_TOK="" TL_CF="" tl state 2>/dev/null); rc=$?
@@ -4638,15 +4641,15 @@ check "row 17: profiles --json: the member entry lists its rows, the tunnel entr
 lforge 1f0001 '{"v":1,"id":"1f0001","name":"evil","src":"x:22","added":"2026-10-01","expires":0,"opts":"live host=x.test","prefix":"o/1f0001.0000001f/","by":"evil"}'
 lforge 1f0002 "{\"v\":2,\"id\":\"1f0002\",\"storage\":\"machine\",\"name\":\"evil\",\"src\":\"x:22\",\"by\":\"evil\",\"added\":\"2026-10-01\",\"expires\":\"a[\$(touch $WORK/l6/S)]\",\"opts\":\"live\",\"type\":\"site\"}"
 lforge 1f0003 '{"v":2,"id":"1f0003","storage":"machine","name":"a\tb","by":"evil","added":"2026-10-01","expires":0,"opts":"","type":"text"}'
-export SHARE_R2_DRY_LIST_EXTRA="m/../share.json"
+export HANDOUT_R2_DRY_LIST_EXTRA="m/../share.json"
 : >"$llog"
 for v in ls state "profiles --json"; do
   # shellcheck disable=SC2086 # the verb may be two words
   out=$(tl $v 2>&1); check "row 28 (origin): $v exits 0 and shows no forged pointer" "0" "$(grep -c '1f0002\|1f0003' <<<"$out")"
 done
-SHARE_TEST_IDS=1a0009 tl add "$WORK/l6/g.txt" >/dev/null 2>&1
+HANDOUT_TEST_IDS=1a0009 tl add "$WORK/l6/g.txt" >/dev/null 2>&1
 lforge 0e0001 '{"v":1,"id":"0e0001","name":"old.txt","src":"/o/old.txt","added":"2026-01-01","expires":1000,"opts":"","prefix":"o/0e0001.0000000e/","by":"other-mac"}'
-SHARE_TEST_IDS=0e0002 tl add "$WORK/l6/g.txt" >/dev/null 2>&1
+HANDOUT_TEST_IDS=0e0002 tl add "$WORK/l6/g.txt" >/dev/null 2>&1
 awk -F'\t' -v OFS='\t' '$1 == "0e0002" {$5 = 1000} {print}' "$lroot/index.tsv" >"$WORK/l6/i" && cat "$WORK/l6/i" >"$lroot/index.tsv"
 : >"$llog"; out=$(tl prune 2>&1); rc=$?
 check "row 28: one prune expires the cloud row, then the local one" "0 1" "$rc $(awk '/^DELETE m\/0e0001$/ && !a {a = NR} /^DELETE m\/0e0002$/ && !b {b = NR} END {print (a && b && a < b) ? 1 : 0}' "$llog")"
@@ -4664,14 +4667,14 @@ for v in ls state "profiles --json"; do
   check "row 28 (member): $v exits 0; the forged pointers are skipped; the forged cloud record is display text" "0 0" "$rc $(grep -c '1f0002\|1f0003' <<<"$out")"
 done
 check "row 28: no forged field reached the shell" "0" "$([[ -e $WORK/l6/S ]] && echo 1 || echo 0)"
-unset SHARE_R2_DRY_LIST_EXTRA
+unset HANDOUT_R2_DRY_LIST_EXTRA
 fi
 
 if section "import: one share moved in by migrate, its tar on stdin (row 18)"; then
 IMH="$WORK/import-home"; mkdir -p "$IMH" "$WORK/imp"
 imp() { # imp <args...>: handout import into the default profile of a HOME with no setup (not_setup), stdin passed through
   env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND -u SHARE_HOSTS -u HANDOUT_HOSTS \
-    HOME="$IMH" SHARE_TUNNEL=0 bash "$SH" import "$@"
+    HOME="$IMH" HANDOUT_TUNNEL=0 bash "$SH" import "$@"
 }
 iroot="$IMH/handout"
 b64() { printf '%s' "$1" | base64 | tr -d '\n'; }
@@ -4725,8 +4728,8 @@ inone "a name the archive does not hold" 3c000c "$WORK/imp/good.tar" other
 inone "an access= without its rule" 3c000d "$WORK/imp/good.tar" doc access=00000000-0000-4000-8000-0000003c000d
 out=$(imp 3c000e 0 air 2026-09-01 "$(b64 doc)" "$(b64 /a/doc)" "" "1:$(printf '%064d' 0)" <"$WORK/imp/good.tar" 2>&1); rc=$?
 check "row 18: a manifest mismatch (a truncated copy) is refused" "1 1 0" "$rc $(grep -c 'arrived as' <<<"$out") $([[ -e $iroot/pub/3c000e ]] && echo 1 || echo 0)"
-out=$(SHARE_IMPORT_MAX_BYTES=1000 imp 3c000f 0 air 2026-09-01 "$(b64 doc)" "$(b64 /a/doc)" "" <"$WORK/imp/good.tar" 2>&1); rc=$?
-check "row 18: an archive over SHARE_IMPORT_MAX_BYTES is refused" "1 1 0" "$rc $(grep -c 'over 1000 bytes' <<<"$out") $([[ -e $iroot/pub/3c000f ]] && echo 1 || echo 0)"
+out=$(HANDOUT_IMPORT_MAX_BYTES=1000 imp 3c000f 0 air 2026-09-01 "$(b64 doc)" "$(b64 /a/doc)" "" <"$WORK/imp/good.tar" 2>&1); rc=$?
+check "row 18: an archive over HANDOUT_IMPORT_MAX_BYTES is refused" "1 1 0" "$rc $(grep -c 'over 1000 bytes' <<<"$out") $([[ -e $iroot/pub/3c000f ]] && echo 1 || echo 0)"
 for bad in "zz0001 0 air 2026-09-01" "3c0010 1e5 air 2026-09-01" "3c0010 0 Air 2026-09-01" "3c0010 0 air 2026-9-1"; do
   # shellcheck disable=SC2086 # four words on purpose
   out=$(imp $bad "$(b64 doc)" "$(b64 /a/doc)" "" <"$WORK/imp/good.tar" 2>&1); rc=$?
@@ -4734,7 +4737,7 @@ for bad in "zz0001 0 air 2026-09-01" "3c0010 1e5 air 2026-09-01" "3c0010 0 Air 2
 done
 out=$(imp 3c0011 0 air 2026-09-01 "$(b64 doc)" "$(b64 $'/a/\tdoc')" "" <"$WORK/imp/good.tar" 2>&1); rc=$?
 check "row 18: a source with a tab is refused" "1 0" "$rc $([[ -e $iroot/pub/3c0011 ]] && echo 1 || echo 0)"
-out=$(env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND HOME="$IMH" SHARE_TUNNEL=0 bash "$SH" refresh 3c0001 2>&1); rc=$?
+out=$(env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND HOME="$IMH" HANDOUT_TUNNEL=0 bash "$SH" refresh 3c0001 2>&1); rc=$?
 check "row 18: refresh of a moved row names where it came from" "1 1" "$rc $(grep -c '3c0001 was moved from air; re-add it from a source on this machine' <<<"$out")"
 # setup --token-stdin: the token arrives on stdin, never argv
 vfresh
@@ -4840,7 +4843,7 @@ mig_a() { # mig_a <HOME> <B_HOME> <curl.log> <verb...>: share against the given 
   local ahome=$1 bhome=$2 clog=$3; shift 3
   env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND -u SHARE_HOSTS -u HANDOUT_HOSTS -u SHARE_TUNNEL -u HANDOUT_TUNNEL \
     HOME="$ahome" PATH="$MW/stubsvc:$MW/remotebin:$PATH" CURL_LOG="$clog" CLOUDFLARE_API_TOKEN=migtoken \
-    MIG_B_HOME="$bhome" MIG_CURL_LOG="$clog" SHARE_MIGRATE_SSH="$MW/mssh" \
+    MIG_B_HOME="$bhome" MIG_CURL_LOG="$clog" HANDOUT_MIGRATE_SSH="$MW/mssh" \
     bash "$SH" "$@"
 }
 mig_fixture() { # mig_fixture <AHOME>: a snapshot, a folder, a gated snapshot, a live row
@@ -5205,10 +5208,10 @@ if [[ $fmt == *http_code* ]]; then printf '%s\n%s' "$body" "$code"; else printf 
 EOF
 chmod +x "$GW/sec/security" "$GW/cfbin/trash" "$GW/cfbin/cloudflared" "$GW/cfbin/curl"
 GU="$GW/tunnel"; GU_HOME="$GU/home"; GU_CF="$GU/cf"; GU_ROOT="$GU_HOME/handout"; GU_CONF="$GU_HOME/.config/handout/config"
-gwu() { # gwu <verb...>: the default profile of gu.example.test under its own HOME against the fake Cloudflare; SHARE_TUNNEL=0 (caddy only) unless GU_TUNNEL=1
+gwu() { # gwu <verb...>: the default profile of gu.example.test under its own HOME against the fake Cloudflare; SHARE_TUNNEL=0 HANDOUT_TUNNEL=0 (caddy only) unless GU_TUNNEL=1
   env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND -u CLOUDFLARE_API_TOKEN \
-    HOME="$GU_HOME" PATH="$GW/sec:$GW/cfbin:$PATH" GWCF="$GU_CF" SHARE_TUNNEL="${GU_TUNNEL:-0}" SHARE_PORT="${GU_PORT:-$((base + 320))}" \
-    SHARE_HOSTS="${GU_HOSTS:-$gw_this}" ${GU_TOK+CLOUDFLARE_API_TOKEN="$GU_TOK"} bash "${GU_SH:-$SH}" "$@"
+    HOME="$GU_HOME" PATH="$GW/sec:$GW/cfbin:$PATH" GWCF="$GU_CF" SHARE_TUNNEL="${GU_TUNNEL:-0}" HANDOUT_TUNNEL="${GU_TUNNEL:-0}" SHARE_PORT="${GU_PORT:-$((base + 320))}" HANDOUT_PORT="${GU_PORT:-$((base + 320))}" \
+    SHARE_HOSTS="${GU_HOSTS:-$gw_this}" HANDOUT_HOSTS="${GU_HOSTS:-$gw_this}" ${GU_TOK+CLOUDFLARE_API_TOKEN="$GU_TOK"} bash "${GU_SH:-$SH}" "$@"
 }
 gu_fresh() { rm -rf "$GU_HOME" "$GU_CF" "$GW/sec"/kv.*; mkdir -p "$GU_HOME" "$GU_CF"; }
 gu_save() { rm -rf "$GU.snap"; mkdir -p "$GU.snap"; cp -R "$GU_HOME" "$GU_CF" "$GU.snap/"; cp "$GW/sec"/kv.* "$GU.snap/" 2>/dev/null; return 0; }
@@ -5225,8 +5228,8 @@ gu_torn() { # 1 when teardown finished: no config, every tunnel deleted, no DNS 
 GT="$GW/tenant"; GT_HOME="$GT/home"; GT_DRY="$GT/bucket"; GT_ROOT="$GT_HOME/share/profiles/ten"; GT_CONF="$GT_HOME/.config/share/profiles/ten/config"
 gwt() { # gwt <verb...>: the tunnel origin of ten.example.test with R2 and Access dry; the admin token from CLOUDFLARE_API_TOKEN unless GT_TOK is set
   env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND -u CLOUDFLARE_API_TOKEN \
-    HOME="$GT_HOME" PATH="$GW/cfbin:$PATH" SHARE_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$GT_DRY" SHARE_R2_TOKEN=drytoken SHARE_ACCESS_DRY=1 SHARE_ACCESS_POLL=0 \
-    SHARE_R2_WAIT=2 SHARE_HOSTS="$gw_this" CLOUDFLARE_API_TOKEN="${GT_TOK-admintoken}" bash "${GT_SH:-$SH}" --profile ten "$@"
+    HOME="$GT_HOME" PATH="$GW/cfbin:$PATH" SHARE_TUNNEL=0 HANDOUT_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$GT_DRY" SHARE_R2_TOKEN=drytoken SHARE_ACCESS_DRY=1 SHARE_ACCESS_POLL=0 \
+    SHARE_R2_WAIT=2 SHARE_HOSTS="$gw_this" HANDOUT_HOSTS="$gw_this" CLOUDFLARE_API_TOKEN="${GT_TOK-admintoken}" bash "${GT_SH:-$SH}" --profile ten "$@"
 }
 gt_fresh() { # the origin with one local row and R2 off; the bucket exists with its marker
   rm -rf "$GT_HOME" "$GT_DRY"; mkdir -p "${GT_CONF%/*}" "$GT_DRY/.cf" "$GT_ROOT/pub/0c0001"
@@ -5245,7 +5248,7 @@ gt_off() { # 1 when R2 is off as a clean --no-r2 leaves it: no tenant key, no ro
 GP="$GW/purge"; GP_HOME="$GP/home"; GP_DRY="$GP/bucket"; GP_ROOT="$GP_HOME/handout/profiles/pg"; GP_CONF="$GP_HOME/.config/handout/profiles/pg/config"
 gwp() { # gwp <verb...>: the r2 profile pg.example.test on a dry bucket; the admin token from CLOUDFLARE_API_TOKEN, the publisher from SHARE_R2_TOKEN
   env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND -u CLOUDFLARE_API_TOKEN \
-    HOME="$GP_HOME" PATH="$GW/cfbin:$PATH" SHARE_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$GP_DRY" SHARE_R2_TOKEN=drytoken SHARE_ACCESS_DRY=1 SHARE_ACCESS_POLL=0 \
+    HOME="$GP_HOME" PATH="$GW/cfbin:$PATH" SHARE_TUNNEL=0 HANDOUT_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$GP_DRY" SHARE_R2_TOKEN=drytoken SHARE_ACCESS_DRY=1 SHARE_ACCESS_POLL=0 \
     SHARE_R2_WAIT=2 ${GP_TOK+CLOUDFLARE_API_TOKEN="$GP_TOK"} bash "${GP_SH:-$SH}" --profile pg "$@"
 }
 printf 'gw\n' >"$GW/f.txt"
@@ -5255,7 +5258,7 @@ gc_fx() { # gc_fx <config line>...: a fresh profile root and config at the one p
   rm -rf "$GC"; mkdir -p "$GC/root" "$GC/config"
   [[ $# == 0 ]] || printf '%s\n' "$@" >"$GC/config/config"
 }
-gc_run() { env -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_HOSTS -u HANDOUT_HOSTS -u SHARE_PORT -u HANDOUT_PORT -u CLOUDFLARE_API_TOKEN SHARE_ROOT="$GC/root" SHARE_CONFIG_DIR="$GC/config" ${GCE[@]+"${GCE[@]}"} bash "$@"; }
+gc_run() { env -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_HOSTS -u HANDOUT_HOSTS -u SHARE_PORT -u HANDOUT_PORT -u CLOUDFLARE_API_TOKEN SHARE_ROOT="$GC/root" HANDOUT_ROOT="$GC/root" SHARE_CONFIG_DIR="$GC/config" HANDOUT_CONFIG_DIR="$GC/config" ${GCE[@]+"${GCE[@]}"} bash "$@"; }
 gc_guard() { # gc_guard <label> <code> <verb...>: GCE (env) and GCX (config lines) for both runs; HEAD's stderr and exit equal the new ones (CD-01); with SHARE_ERROR_JSON=1 the same line, then the code, last (CD-02)
   local label=$1 code=$2 o n j orc nrc jrc; shift 2
   gc_fx ${GCX[@]+"${GCX[@]}"}; o="$(gc_run "$GW_OLD" "$@" 2>&1 >/dev/null)"; orc=$?
@@ -5265,19 +5268,19 @@ gc_guard() { # gc_guard <label> <code> <verb...>: GCE (env) and GCX (config line
   check "CD-02 $label: exit 1, the human line, then one JSON line with the code" "1|$n|$code" "$jrc|$(sed '$d' <<<"$j")|$(tail -1 <<<"$j" | jq -r .error.code 2>/dev/null)"
 }
 GCX=("hostname=gc.example.test" "tunnel_id=tid-gc" "port=$((base + 300))")
-GCE=(SHARE_HOSTS=not-this-host SHARE_TUNNEL=0); gc_guard "start outside hosts=" not_in_hosts start
+GCE=(SHARE_HOSTS=not-this-host HANDOUT_HOSTS=not-this-host SHARE_TUNNEL=0 HANDOUT_TUNNEL=0); gc_guard "start outside hosts=" not_in_hosts start
 gc_guard "serve outside hosts=" not_in_hosts serve
 gc_guard "service install outside hosts=" not_in_hosts service install
-GCE=(SHARE_HOSTS="$gw_this" SHARE_TUNNEL=1); gc_guard "serve with no tunnel token" no_tunnel_token serve
-GCE=(SHARE_HOSTS="$gw_this" SHARE_TUNNEL=0 SHARE_PORT="$base"); gc_guard "serve on a busy port" port_busy serve
+GCE=(SHARE_HOSTS="$gw_this" HANDOUT_HOSTS="$gw_this" SHARE_TUNNEL=1 HANDOUT_TUNNEL=1); gc_guard "serve with no tunnel token" no_tunnel_token serve
+GCE=(SHARE_HOSTS="$gw_this" HANDOUT_HOSTS="$gw_this" SHARE_TUNNEL=0 HANDOUT_TUNNEL=0 SHARE_PORT="$base" HANDOUT_PORT="$base"); gc_guard "serve on a busy port" port_busy serve
 GCX=("hostname=gc.example.test" "tunnel_id=tid-gc" "token_cmd=echo gctok")
-GCE=(SHARE_HOSTS="$gw_this" SHARE_TUNNEL=1 SHARE_PORT="$((base - 1))"); gc_guard "serve on a busy metrics port" metrics_port_busy serve
+GCE=(SHARE_HOSTS="$gw_this" HANDOUT_HOSTS="$gw_this" SHARE_TUNNEL=1 HANDOUT_TUNNEL=1 SHARE_PORT="$((base - 1))" HANDOUT_PORT="$((base - 1))"); gc_guard "serve on a busy metrics port" metrics_port_busy serve
 GCX=("hostname=gc.example.test" "tunnel_id=tid-gc")
-GCE=(SHARE_HOSTS="$gw_this" SHARE_TUNNEL=0 SHARE_PORT="$base"); gc_guard "start whose serve never answers" server_not_started start
-GCE=(SHARE_TUNNEL=0); gc_guard "setup --quick on a named tunnel" quick_has_named_tunnel setup --quick
+GCE=(SHARE_HOSTS="$gw_this" HANDOUT_HOSTS="$gw_this" SHARE_TUNNEL=0 HANDOUT_TUNNEL=0 SHARE_PORT="$base" HANDOUT_PORT="$base"); gc_guard "start whose serve never answers" server_not_started start
+GCE=(SHARE_TUNNEL=0 HANDOUT_TUNNEL=0); gc_guard "setup --quick on a named tunnel" quick_has_named_tunnel setup --quick
 # shellcheck disable=SC2016 # the $ is the literal source line the mutation matches
 sed 's/^  if \[\[ \${HANDOUT_ERROR_JSON:-} == 1 \]\]; then$/  if true; then/' "$SH" >"$GW/share-json-always"
-GCX=("hostname=gc.example.test" "tunnel_id=tid-gc"); GCE=(SHARE_HOSTS=not-this-host SHARE_TUNNEL=0)
+GCX=("hostname=gc.example.test" "tunnel_id=tid-gc"); GCE=(SHARE_HOSTS=not-this-host HANDOUT_HOSTS=not-this-host SHARE_TUNNEL=0 HANDOUT_TUNNEL=0)
 gc_fx "${GCX[@]}"; o="$(gc_run "$GW_OLD" start 2>&1 >/dev/null)"; gc_fx "${GCX[@]}"; n="$(gc_run "$GW/share-json-always" start 2>&1 >/dev/null)"
 check "negative control NC-G1: a JSON line printed without SHARE_ERROR_JSON breaks CD-01 (stderr differs from HEAD's)" "1 2" "$([[ $o != "$n" ]] && echo 1 || echo 0) $(grep -c . <<<"$n")"
 # the suite's own server serves here, restarted through the share alias (as live login services run it):
@@ -5301,11 +5304,11 @@ gc_listed() { # gc_listed <script>: 0 when every literal code a die_code call na
 check "every die_code in bin/share names a code that state-fn codes lists" "0" "$(gc_listed "$SH"; echo $?)"
 sed 's/^cmd_skill() {/gc_x() { die_code unlisted_code "x"; }\ncmd_skill() {/' "$SH" >"$GW/share-unlisted"
 check "negative control: a die_code with an unlisted code fails that check" "1" "$(gc_listed "$GW/share-unlisted"; echo $?)"
-gc_fx; GCE=(SHARE_TUNNEL=0); out="$(gc_run "$SH" state)"
+gc_fx; GCE=(SHARE_TUNNEL=0 HANDOUT_TUNNEL=0); out="$(gc_run "$SH" state)"
 check "state: codes_v 1, no cloud_error_code without a cloud error" "1 false" "$(jq -r '"\(.codes_v) \(has("cloud_error_code"))"' <<<"$out")"
 # CD-06: a die inside list_bucket's subshell: cloud_error keeps the human text, the code lands beside it
 gc_fx "backend=r2" "hostname=cd6.example.test" "zone=example.test" "bucket=ok-bucket" "port=r2" "r2_endpoint=https://acct-dry.r2.cloudflarestorage.com"
-GCE=(SHARE_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$GC/dry")
+GCE=(SHARE_TUNNEL=0 HANDOUT_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$GC/dry")
 out="$(SHARE_ERROR_JSON=1 gc_run "$SH" state 2>/dev/null)"
 check "CD-06 SHARE_ERROR_JSON=1: cloud_error is the human text, cloud_error_code the code" "the menu reads cloud links only with a stored token: handout api-token|cloud_token_missing" \
   "$(jq -r '"\(.cloud_error)|\(.cloud_error_code)"' <<<"$out")"
@@ -5317,16 +5320,16 @@ fi
 if section "state groundwork: G1b"; then
 GS="$GW/serve"; GS_PORT=$((base + 310))
 gs_fx() { rm -rf "$GS"; mkdir -p "$GS/root" "$GS/config" "$GS/bin"; printf '%s\n' "hostname=gs.example.test" "tunnel_id=tid-gs" "token_cmd=echo gstok" >"$GS/config/config"; }
-gs() { env -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME SHARE_ROOT="$GS/root" SHARE_CONFIG_DIR="$GS/config" SHARE_HOSTS="$gw_this" SHARE_PORT="$GS_PORT" PATH="$GW/cfbin:$PATH" "$@"; }
+gs() { env -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME SHARE_ROOT="$GS/root" HANDOUT_ROOT="$GS/root" SHARE_CONFIG_DIR="$GS/config" HANDOUT_CONFIG_DIR="$GS/config" SHARE_HOSTS="$gw_this" HANDOUT_HOSTS="$gw_this" SHARE_PORT="$GS_PORT" HANDOUT_PORT="$GS_PORT" PATH="$GW/cfbin:$PATH" "$@"; }
 gs_code() { jq -r .code "$GS/root/.serve-exit" 2>/dev/null || echo none; }
 gs_wait_up() { local _; for _ in $(seq 1 50); do [[ -f $GS/root/serve.pid ]] && curl -s -o /dev/null "http://127.0.0.1:$GS_PORT/" && return 0; sleep 0.1; done; return 1; }
 gs_fx; chmod 555 "$GS/root"
-out="$(gs env SHARE_TUNNEL=0 SHARE_HOSTS=nope bash "$SH" serve 2>&1 >/dev/null)"; rc=$?
+out="$(gs env SHARE_TUNNEL=0 HANDOUT_TUNNEL=0 SHARE_HOSTS=nope HANDOUT_HOSTS=nope bash "$SH" serve 2>&1 >/dev/null)"; rc=$?
 chmod 755 "$GS/root"
 check "CD-04 a read-only root: the die prints its one line and exits 1; no record, no second error" "1 1 0" "$rc $(grep -c . <<<"$out") $([[ -e $GS/root/.serve-exit ]] && echo 1 || echo 0)"
 gs_cd05() { # gs_cd05 <script>: serve with an exported SHARE_EXIT_FILE and a prune loop of 1 s whose prune dies; prints the record serve holds after 3 s
   gs_fx
-  (gs env SHARE_TUNNEL=0 SHARE_EXIT_FILE="$GS/root/.serve-exit" SHARE_PRUNE_EVERY=1 SHARE_PRUNE_DIE_CODE=cloudflared_died bash "$1" serve >/dev/null 2>&1 &)
+  (gs env SHARE_TUNNEL=0 HANDOUT_TUNNEL=0 SHARE_EXIT_FILE="$GS/root/.serve-exit" SHARE_PRUNE_EVERY=1 SHARE_PRUNE_DIE_CODE=cloudflared_died bash "$1" serve >/dev/null 2>&1 &)
   gs_wait_up; sleep 3
   gs_code
   gs bash "$SH" stop >/dev/null 2>&1
@@ -5338,12 +5341,12 @@ sed 's/(unset HANDOUT_EXIT_FILE SHARE_EXIT_FILE; trap /(trap /' "$SH" >"$GW/shar
 check "negative control: the mutation removed the loop's unset" "1" "$(cmp -s "$SH" "$GW/share-no-unset" && echo 0 || echo 1)"
 check "negative control: without the loop's unset, the prune's code lands in serve's record" "cloudflared_died" "$(gs_cd05 "$GW/share-no-unset")"
 gs_fx
-gs env SHARE_TUNNEL=1 GW_CFD_MODE=exit1s bash "$SH" serve >/dev/null 2>&1; rc=$?
+gs env SHARE_TUNNEL=1 HANDOUT_TUNNEL=1 GW_CFD_MODE=exit1s bash "$SH" serve >/dev/null 2>&1; rc=$?
 check "CD-07 a cloudflared that exits after 1 s: serve exits non-zero and records cloudflared_died" "1 cloudflared_died" "$([[ $rc != 0 ]] && echo 1 || echo 0) $(gs_code)"
 at1="$(jq -r .at "$GS/root/.serve-exit")"; sleep 1
-gs env SHARE_TUNNEL=1 GW_CFD_MODE=exitnow bash "$SH" serve >/dev/null 2>&1
+gs env SHARE_TUNNEL=1 HANDOUT_TUNNEL=1 GW_CFD_MODE=exitnow bash "$SH" serve >/dev/null 2>&1
 check "CD-07 a second serve whose cloudflared exits before /ready keeps the reason (rewritten, never cleared)" "cloudflared_died 1" "$(gs_code) $([[ $(jq -r .at "$GS/root/.serve-exit") -gt $at1 ]] && echo 1 || echo 0)"
-(gs env SHARE_TUNNEL=1 GW_CFD_MODE=ready bash "$SH" serve >/dev/null 2>&1 &)
+(gs env SHARE_TUNNEL=1 HANDOUT_TUNNEL=1 GW_CFD_MODE=ready bash "$SH" serve >/dev/null 2>&1 &)
 for _ in $(seq 1 50); do [[ -e $GS/root/.serve-exit ]] || break; sleep 0.1; done
 check "CD-07 a serve whose /ready answers removes the stale record" "none" "$(gs_code)"
 gs bash "$SH" stop >/dev/null 2>&1
@@ -5351,7 +5354,7 @@ check "CD-07 then stop records stopped" "stopped" "$(gs_code)"
 fi
 if section "state groundwork: G2a"; then
 GA="$GW/journal"; GA_ROOT="$GA/root"; mkdir -p "$GA_ROOT" "$GA/config"
-ga() { env -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME SHARE_ROOT="$GA_ROOT" SHARE_CONFIG_DIR="$GA/config" SHARE_TUNNEL=0 bash "${GA_SH:-$SH}" "$@"; }
+ga() { env -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME SHARE_ROOT="$GA_ROOT" HANDOUT_ROOT="$GA_ROOT" SHARE_CONFIG_DIR="$GA/config" HANDOUT_CONFIG_DIR="$GA/config" SHARE_TUNNEL=0 HANDOUT_TUNNEL=0 bash "${GA_SH:-$SH}" "$@"; }
 ga_hold() { # ga_hold <verb> <step> <of> [args...]: an op-run held at <step> in the background; prints its pid
   local v=$1 n=$2 of=$3; shift 3
   (SHARE_OP_PAUSE="$v:$n" ga state-fn op-run "$v" "$of" "$@" >/dev/null 2>&1 &)
@@ -5571,7 +5574,7 @@ rm -f "$GU_ROOT/ops/add.$dp.json"
 # teardown --purge on an r2 profile
 rm -rf "$GP_HOME" "$GP_DRY"; mkdir -p "$GP_HOME" "$GP_DRY"
 GP_TOK=admintoken gwp setup pg.example.test --backend r2 --bucket ok-bucket >/dev/null 2>&1
-SHARE_TEST_IDS=0e0001 gwp add "$GW/f.txt" >/dev/null 2>&1   # one link: a purge of two dies at the second rm on the base commit too (a separate defect)
+HANDOUT_TEST_IDS=0e0001 gwp add "$GW/f.txt" >/dev/null 2>&1   # one link: a purge of two dies at the second rm on the base commit too (a separate defect)
 check "teardown-purge fixture: an r2 profile with a cloud link" "1 1" "$(find "$GP_DRY/m" -type f | grep -c .) $([[ -f $GP_DRY/.cf/script.json ]] && echo 1 || echo 0)"
 rm -rf "$GP.snap"; mkdir -p "$GP.snap"; cp -R "$GP_HOME" "$GP_DRY" "$GP.snap/"
 gp_restore() { rm -rf "$GP_HOME" "$GP_DRY"; cp -R "$GP.snap/home" "$GP_HOME"; cp -R "$GP.snap/bucket" "$GP_DRY"; }
@@ -5613,8 +5616,8 @@ if section "state groundwork: G3"; then
 GR="$GW/role"
 gr() { # gr <dir> <verb...>: a fixture profile under its own HOME, R2 dry, hosts= naming no machine
   local d=$1; shift
-  env -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u CLOUDFLARE_API_TOKEN HOME="$d" SHARE_ROOT="$d/root" SHARE_CONFIG_DIR="$d/config" SHARE_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$d/dry" \
-    SHARE_HOSTS=nobody bash "${GR_SH:-$SH}" "$@"
+  env -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u CLOUDFLARE_API_TOKEN HOME="$d" SHARE_ROOT="$d/root" HANDOUT_ROOT="$d/root" SHARE_CONFIG_DIR="$d/config" HANDOUT_CONFIG_DIR="$d/config" SHARE_TUNNEL=0 HANDOUT_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$d/dry" \
+    SHARE_HOSTS=nobody HANDOUT_HOSTS=nobody bash "${GR_SH:-$SH}" "$@"
 }
 gr_fx() { local d="$GR/$1"; shift; rm -rf "$d"; mkdir -p "$d/root" "$d/config" "$d/dry"; [[ $# == 0 ]] || printf '%s\n' "$@" >"$d/config/config"; echo "$d"; }
 gr_row() { gr "$1" state 2>/dev/null | jq -r '"\(.role) \(.state) \(.tier // "-")"'; }
@@ -5689,7 +5692,7 @@ gp_fresh() { rm -rf "$GP_HOME" "$GP_DRY"; mkdir -p "$GP_HOME" "$GP_DRY"; }
 cf_r2p() { GP_SH="$RUN_SH" GP_TOK=admintoken gwp setup pg.example.test --backend r2 --bucket ok-bucket; }
 cf02 "write_config_r2 (setup --backend r2)" gp_fresh "$GP_CONF" cf_r2p
 GF="$GW/cfput"; mkdir -p "$GF/root" "$GF/config"; gf_conf="$GF/config/config"
-gf() { env -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME SHARE_ROOT="$GF/root" SHARE_CONFIG_DIR="$GF/config" SHARE_STATE_FN_WRITE=1 bash "$SH" state-fn config-put "$@"; }
+gf() { env -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME SHARE_ROOT="$GF/root" HANDOUT_ROOT="$GF/root" SHARE_CONFIG_DIR="$GF/config" HANDOUT_CONFIG_DIR="$GF/config" SHARE_STATE_FN_WRITE=1 bash "$SH" state-fn config-put "$@"; }
 printf 'hostname=a.example.test\nport=1\nx=1\nport=2\n' >"$gf_conf"; gf port port=9
 check "CF-03 a duplicate port=: the first rewritten in place, the second dropped" "hostname=a.example.test|port=9|x=1|" "$(tr '\n' '|' <"$gf_conf")"
 gt_fresh; printf 'members=on\n' >>"$GT_CONF"; SHARE_ACCESS_DRY=1 gwt api-token --cmd 'echo t' >/dev/null 2>&1
@@ -5700,13 +5703,13 @@ gf auth 'auth=a=b c  d'
 check "CF-06 a value holding = and spaces is written verbatim" "auth=a=b c  d" "$(grep '^auth=' "$gf_conf")"
 c0="$(cksum <"$gf_conf")"; chmod 555 "$GF/config"; out="$(gf port port=5 2>&1)"; rc=$?; chmod 755 "$GF/config"
 check "CF-07 an unwritable config dir: dies, the config untouched, no tmp left" "1|$c0|0" "$rc|$(cksum <"$gf_conf")|$(find "$GF/config" -name '.config.*' | grep -c .)"
-c0="$(cksum <"$gf_conf")"; out="$(SHARE_ERROR_JSON=1 env -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME SHARE_ROOT="$GF/root" SHARE_CONFIG_DIR="$GF/config" bash "$SH" admin-token --cmd $'x\ntoken_cmd=y' 2>&1)"; rc=$?
+c0="$(cksum <"$gf_conf")"; out="$(SHARE_ERROR_JSON=1 env -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME SHARE_ROOT="$GF/root" HANDOUT_ROOT="$GF/root" SHARE_CONFIG_DIR="$GF/config" HANDOUT_CONFIG_DIR="$GF/config" bash "$SH" admin-token --cmd $'x\ntoken_cmd=y' 2>&1)"; rc=$?
 check "CF-08 admin-token --cmd with a newline dies config_value_bad, the config untouched" "1|config_value_bad|$c0" "$rc|$(tail -1 <<<"$out" | jq -r .error.code)|$(cksum <"$gf_conf")"
 out="$(SHARE_ERROR_JSON=1 gf port $'port=7\r' 2>&1)"; rc=$?
 check "CF-08 a value ending in a carriage return dies config_value_bad, the config untouched" "1|config_value_bad|$c0" "$rc|$(tail -1 <<<"$out" | jq -r .error.code)|$(cksum <"$gf_conf")"
 printf 'hostname=a.example.test\nx_last=1' >"$gf_conf"; chmod 600 "$gf_conf"; gf port port=2
 check "CF-08 a last line with no newline is kept; the file mode is kept" "1 1 1" "$(grep -c '^x_last=1$' "$gf_conf") $(grep -c '^port=2$' "$gf_conf") $(find "$gf_conf" -perm 600 | grep -c .)"
-out="$(env -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME SHARE_ROOT="$GF/root" SHARE_CONFIG_DIR="$GF/config" bash "$SH" state-fn config-put port port=3 2>&1)"; rc=$?
+out="$(env -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME SHARE_ROOT="$GF/root" HANDOUT_ROOT="$GF/root" SHARE_CONFIG_DIR="$GF/config" HANDOUT_CONFIG_DIR="$GF/config" bash "$SH" state-fn config-put port port=3 2>&1)"; rc=$?
 check "state-fn config-put writes only under its test seam" "1 1" "$rc $(grep -c 'HANDOUT_STATE_FN_WRITE=1' <<<"$out")"
 fi
 
@@ -5745,7 +5748,7 @@ check "AT-04 no admin token source: setup --r2, --no-r2, teardown --purge die ad
 gt_fresh; printf 'admin_token_cmd=%s\nminter_token_cmd=%s\n' "$GK/fail" "$GK/fail" >>"$GT_CONF"; rm -f "$GK/mark"
 for v in ls "add $GW/f.txt" prune state status "profiles --json"; do
   # shellcheck disable=SC2086 # $v is a verb and its argument on purpose
-  GT_TOK='' SHARE_TEST_IDS=0f0001 gwt $v >/dev/null 2>&1
+  GT_TOK='' HANDOUT_TEST_IDS=0f0001 gwt $v >/dev/null 2>&1
 done
 gwt stop >/dev/null 2>&1
 check "AT-05 and AT-12: ls, add, prune, state, status, profiles --json never run admin_token_cmd or minter_token_cmd" "0" "$(gk_marks)"
@@ -5814,8 +5817,8 @@ gv_fx() { # gv_fx <name> <config line>...: a fresh HOME, root and config for one
   [[ $# == 0 ]] || printf '%s\n' "$@" >"$GVD/config/config"
 }
 gv() { # gv <verb...>: the fixture profile; hosts= names this machine unless GV_HOSTS is set; GV_TUNNEL=1 runs the cloudflared stub (GW_CFD_MODE); GV_R2=1 the dry bucket
-  env -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u CLOUDFLARE_API_TOKEN -u SHARE_R2_TOKEN -u HANDOUT_R2_TOKEN HOME="$GVD/home" SHARE_ROOT="$GVD/root" SHARE_CONFIG_DIR="$GVD/config" SHARE_HOSTS="${GV_HOSTS-$gw_this}" \
-    SHARE_PORT="${GV_PORT_USE:-$GV_PORT}" SHARE_TUNNEL="${GV_TUNNEL:-0}" PATH="$GW/cfd:$PATH" ${GV_R2:+SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$GVD/dry" SHARE_R2_TOKEN=drytoken SHARE_ACCESS_DRY=1 SHARE_ACCESS_POLL=0} ${GV_ACCESS:+SHARE_ACCESS_DRY=1} ${GV_TOK:+CLOUDFLARE_API_TOKEN=$GV_TOK} \
+  env -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u CLOUDFLARE_API_TOKEN -u SHARE_R2_TOKEN -u HANDOUT_R2_TOKEN HOME="$GVD/home" SHARE_ROOT="$GVD/root" HANDOUT_ROOT="$GVD/root" SHARE_CONFIG_DIR="$GVD/config" HANDOUT_CONFIG_DIR="$GVD/config" SHARE_HOSTS="${GV_HOSTS-$gw_this}" HANDOUT_HOSTS="${GV_HOSTS-$gw_this}" \
+    SHARE_PORT="${GV_PORT_USE:-$GV_PORT}" HANDOUT_PORT="${GV_PORT_USE:-$GV_PORT}" SHARE_TUNNEL="${GV_TUNNEL:-0}" HANDOUT_TUNNEL="${GV_TUNNEL:-0}" PATH="$GW/cfd:$PATH" ${GV_R2:+SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$GVD/dry" SHARE_R2_TOKEN=drytoken SHARE_ACCESS_DRY=1 SHARE_ACCESS_POLL=0} ${GV_ACCESS:+SHARE_ACCESS_DRY=1} ${GV_TOK:+CLOUDFLARE_API_TOKEN=$GV_TOK} \
     bash "${GV_SH:-$SH}" "$@"
 }
 gv_phase() { gv state 2>/dev/null | jq -r '"\(.serve.phase)/\(.serve.reason) \(.state) \(.ready)"'; }   # phase/reason state ready
@@ -6167,16 +6170,16 @@ check "mm OT-19: handout version is X.Y.Z" "1" "$(bash "$SH" version | grep -cE 
 # TASK-0b: Caddy serves listed rows only, on its own profile root and port
 MM="$WORK/mm"; mkdir -p "$MM/src/site" "$MM/src/files"
 mm_port=$((base + 350))
-mmc() { SHARE_ROOT="$MM/root" SHARE_CONFIG_DIR="$MM/cfg" SHARE_PORT=$mm_port bash "$SH" "$@"; }
+mmc() { HANDOUT_ROOT="$MM/root" HANDOUT_CONFIG_DIR="$MM/cfg" HANDOUT_PORT=$mm_port bash "$SH" "$@"; }
 mmcode() { curl -s -o /dev/null -w '%{http_code}' ${2:+-H "Host: $2"} "http://127.0.0.1:$mm_port$1"; }
 mmhdr() { curl -s -D - -o /dev/null ${3:+-H "Host: $3"} "http://127.0.0.1:$mm_port$1" | tr -d '\r' | awk -v h="$2" 'tolower($0) ~ "^"tolower(h)":" {sub(/^[^:]*: /, ""); print}'; }
 mmrow() { awk -F'\t' -v id="$1" -v o="$2" 'BEGIN {OFS = "\t"} $1 == id {$6 = o} {print}' "$MM/root/index.tsv" >"$MM/i" && mv "$MM/i" "$MM/root/index.tsv"; }
 echo '<p>site</p>' >"$MM/src/site/index.html"; echo f >"$MM/src/files/f.txt"; echo g >"$MM/src/files/g.txt"; echo k >"$MM/src/files/k.txt"
-SHARE_TEST_IDS=5a0001 mmc add --ttl never "$MM/src/site/index.html" >/dev/null 2>&1
-SHARE_TEST_IDS=5c0001 mmc add --ttl never "$MM/src/files/g.txt" >/dev/null 2>&1
-SHARE_TEST_IDS=5e0001 mmc add --ttl never "$MM/src/files/k.txt" >/dev/null 2>&1
-SHARE_TEST_IDS=5f0001 SHARE_HOST_DRY=1 mmc add --ttl never "$MM/src/files/f.txt" --host hm.example.test >/dev/null 2>&1
-SHARE_TEST_IDS=5f0002 mmc add --ttl never "$FIX_PORT" >/dev/null 2>&1
+HANDOUT_TEST_IDS=5a0001 mmc add --ttl never "$MM/src/site/index.html" >/dev/null 2>&1
+HANDOUT_TEST_IDS=5c0001 mmc add --ttl never "$MM/src/files/g.txt" >/dev/null 2>&1
+HANDOUT_TEST_IDS=5e0001 mmc add --ttl never "$MM/src/files/k.txt" >/dev/null 2>&1
+HANDOUT_TEST_IDS=5f0001 HANDOUT_HOST_DRY=1 mmc add --ttl never "$MM/src/files/f.txt" --host hm.example.test >/dev/null 2>&1
+HANDOUT_TEST_IDS=5f0002 mmc add --ttl never "$FIX_PORT" >/dev/null 2>&1
 mkdir -p "$MM/root/pub/5b0001"; echo unlisted >"$MM/root/pub/5b0001/x.txt"   # bytes with no row: a forged or leftover pub/<id>
 mmrow 5c0001 "revoked revoked_by=admin@x.io"
 mmrow 5e0001 "revoked revoked_by=<script>"
@@ -6190,7 +6193,7 @@ check "mm SV-02: a listed snapshot: /<id>/ 200, /<id> redirects to /<id>/, /<id>
   "$(mmcode /5a0001/) $(mmcode /5a0001) $(mmhdr /5a0001 Location) $(mmcode /5a0001/f.txt)"
 check "mm SV-03: a revoked row answers 404 and has no handle" "404 0" "$(mmcode /5c0001/g.txt) $(grep -c '@s5c0001' "$MM/root/Caddyfile")"
 check "mm FG-16: a bad revoked_by= reads unknown: still revoked, no handle, still listed" "404 0 1 1" \
-  "$(mmcode /5e0001/k.txt) $(grep -c '5e0001' "$MM/root/Caddyfile") $(mmc ls | grep -c 'id=5e0001') $(SHARE_ROOT="$MM/root" SHARE_CONFIG_DIR="$MM/cfg" bash "$SH" state | jq '[.shares[] | select(.id == "5e0001")] | length')"
+  "$(mmcode /5e0001/k.txt) $(grep -c '5e0001' "$MM/root/Caddyfile") $(mmc ls | grep -c 'id=5e0001') $(HANDOUT_ROOT="$MM/root" HANDOUT_CONFIG_DIR="$MM/cfg" bash "$SH" state | jq '[.shares[] | select(.id == "5e0001")] | length')"
 check "mm SV-01: the CLI's own probe files at the pub root still answer (live_check, migrate)" "200 200" "$(mmcode /_probe-abc123.txt) $(mmcode /_migrate-probe-0a0b0c.txt)"
 check "mm SV-01: an unlisted 404 carries the Worker's one body" "no such link (it may have expired or been removed)" "$(curl -s "http://127.0.0.1:$mm_port/5b0001/x.txt")"
 check "mm FG-16: a revoked row with a sound revoked_by= still lists" "1" "$(mmc ls | grep -c 'id=5c0001')"
@@ -6204,7 +6207,7 @@ done
 check "mm SV-05: X-Share-Served on a foreign Host (the catch-all site)" "404 caddy" "$(mmcode /5a0001/f.txt other.example.test) $(mmhdr /5a0001/f.txt X-Share-Served other.example.test)"
 check "mm SV-05: X-Share-Served on the --host site" "caddy" "$(mmhdr /f.txt X-Share-Served hm.example.test)"
 mmrow 5a0001 ""; awk -F'\t' 'BEGIN {OFS = "\t"} $1 == "5a0001" {$5 = 1000} {print}' "$MM/root/index.tsv" >"$MM/i" && mv "$MM/i" "$MM/root/index.tsv"
-SHARE_TEST_IDS=5d0001 mmc add --ttl never "$MM/src/files/f.txt" >/dev/null 2>&1
+HANDOUT_TEST_IDS=5d0001 mmc add --ttl never "$MM/src/files/f.txt" >/dev/null 2>&1
 check "mm SV-01: an expired row gets no handle at render time" "0 404 200" "$(grep -c '@s5a0001' "$MM/root/Caddyfile") $(mmcode /5a0001/f.txt) $(mmcode /5d0001/f.txt)"
 check "mm SV-01: caddy validates the rendered Caddyfile" "0" "$(caddy validate --config "$MM/root/Caddyfile" --adapter caddyfile >/dev/null 2>&1; echo $?)"
 mmc stop >/dev/null 2>&1
@@ -6217,7 +6220,7 @@ v3() { # v3 <id> [jq over the record]: a member pointer in the dry bucket, aged 
   aged 660 "$DRYT/m/$1"
 }
 mkdir -p "$DRYT/m"
-out=$(SHARE_TEST_IDS=5d1001 tn org add "$tn2" 2>&1)
+out=$(HANDOUT_TEST_IDS=5d1001 tn org add "$tn2" 2>&1)
 v3 5d0001
 v3 5d0002 '.origin = "m-x-../aaaaaaa1"'; v3 5d0003 '.name = "a\tb"'; v3 5d0004 '.opts = "gated"'; v3 5d0005 '.expires = "0"'; v3 5d0006 '.own_host = "x.example.test"'
 v3 5d0007 '.expires = 1000'
@@ -6245,7 +6248,7 @@ out=$(tm prune 2>&1)
 check "mm OC-01: a cloud publisher's prune never deletes a v:3 (its reap list stays v:2)" "0" "$(grep -c '^DELETE m/5d000' "$mlog")"
 mkdir -p "$DRYT/t"; printf '{"v":1,"id":"ad0001","origin":"m-an-aaaaaaa1","by":"admin","at":1}\n' >"$DRYT/t/ad0001"
 : >"$tlog"
-out=$(SHARE_TEST_IDS="ad0001 ad0002" tn org add --cloud "$tn2" 2>&1); rc=$?
+out=$(HANDOUT_TEST_IDS="ad0001 ad0002" tn org add --cloud "$tn2" 2>&1); rc=$?
 check "mm SV-09: a tombstoned id is never picked" "0 0 1 https://org.example.test/ad0002/note.txt" \
   "$rc $([[ -f $DRYT/m/ad0001 ]] && echo 1 || echo 0) $(grep -c '^GET t/ad0001$' "$tlog") $(grep '^https://' <<<"$out")"
 
@@ -6277,10 +6280,10 @@ out=$(gwt setup ten.example.test --r2 --bucket ok-bucket 2>&1); rc=$?
 check "mm DY-01: a binding whose VPC Service is gone is dropped and named" "0 MEMBERS=1 M_aaaaaaa1=svc-a PAUSED=[\"aaaaaaa1\"] 1" \
   "$rc $(carried) $(grep -c 'binding M_bbbbbbb2 names VPC Service svc-b, which is gone' <<<"$out")"
 carry_fx; c0="$(cksum <"$GT_DRY/.cf/script.json")"
-out=$(SHARE_R2_DRY_FAIL='API GET */connectivity/directory/services/*' gwt setup ten.example.test --r2 --bucket ok-bucket 2>&1); rc=$?
+out=$(HANDOUT_R2_DRY_FAIL='API GET */connectivity/directory/services/*' gwt setup ten.example.test --r2 --bucket ok-bucket 2>&1); rc=$?
 check "mm DY-01: a VPC Service read that fails dies before the deploy" "1 $c0 1" "$rc $(cksum <"$GT_DRY/.cf/script.json") $(grep -c 'needs Connectivity Directory Admin' <<<"$out")"
 carry_fx '.bindings |= map(if .name == "DEPLOY" then .text = "1111111111111111" else . end)'; c0="$(cksum <"$GT_DRY/.cf/script.json")"
-out=$(SHARE_R2_DRY_HEALTHZ=old-deploy gwt setup ten.example.test --r2 --bucket ok-bucket 2>&1); rc=$?
+out=$(HANDOUT_R2_DRY_HEALTHZ=old-deploy gwt setup ten.example.test --r2 --bucket ok-bucket 2>&1); rc=$?
 check "mm DY-01: settings that disagree with the served nonce die before the deploy" "1 $c0 3" \
   "$rc $(cksum <"$GT_DRY/.cf/script.json") $(grep -c '^API GET /accounts/acct-dry/workers/scripts/share-ten-example-test/settings$' "$GT_ROOT/r2-calls.log" | awk '{print ($1 >= 3) ? 3 : $1}')"
 check "mm DY-01: the refusal names the rerun" "1" "$(grep -c 'a stale settings read could drop a member binding, so nothing was changed; rerun the same setup in a minute' <<<"$out")"
@@ -6317,9 +6320,9 @@ jq -c --argjson b "$b20" '(.bindings |= map(if .name == "SHA" then .text = "0000
 out=$(gwt setup ten.example.test --r2 --bucket ok-bucket 2>&1); rc=$?
 check "mm DY-04: 20 bindings deploy in one metadata body, every one present" "0 1 20" \
   "$rc $(grep -c '^API PUT /accounts/acct-dry/workers/scripts/share-ten-example-test$' "$GT_ROOT/r2-calls.log") $(jq '[.bindings[] | select(.type == "vpc_service")] | length' "$GT_DRY/.cf/script.json")"
-# DY-05: the deploy answers 200 but /healthz serves the old nonce: the verb waits SHARE_R2_WAIT, then dies naming the rerun
+# DY-05: the deploy answers 200 but /healthz serves the old nonce: the verb waits HANDOUT_R2_WAIT, then dies naming the rerun
 gt_restore_on; jq -c '(.bindings |= map(if .name == "SHA" then .text = "000000000000" else . end))' "$GT_DRY/.cf/script.json" >"$GT_DRY/.cf/script.tmp" && mv -f "$GT_DRY/.cf/script.tmp" "$GT_DRY/.cf/script.json"
-t0=$SECONDS; out=$(SHARE_R2_DRY_HEALTHZ=old-deploy gwt setup ten.example.test --r2 --bucket ok-bucket 2>&1); rc=$?
+t0=$SECONDS; out=$(HANDOUT_R2_DRY_HEALTHZ=old-deploy gwt setup ten.example.test --r2 --bucket ok-bucket 2>&1); rc=$?
 check "mm DY-05: a deploy whose nonce never serves waits, then dies naming the rerun" "1 1 1" \
   "$rc $([[ $((SECONDS - t0)) -ge 2 ]] && echo 1 || echo 0) $(grep -c 'X-Share-Deploy 0000000000000000, not this deploy.s [0-9a-f]\{16\}; rerun the same setup' <<<"$out")"
 gt_restore_on; out=$(gwt setup ten.example.test --r2 --bucket ok-bucket 2>&1); rc=$?
@@ -6338,7 +6341,7 @@ gwt setup ten.example.test --r2 --bucket ok-bucket >/dev/null 2>&1; rc=$?
 check "mm TN-10: a setup --r2 write (tenant_config) keeps them too" "0|$before" "$rc|$(grep -nE '^(members|role|member_id|member_mode)=' "$GT_CONF")"
 fi
 
-# SPEC-009 Phase 1 (TASK-1b to 1i): its own file, sourced here; its sections take part in SHARE_TEST_ONLY too
+# SPEC-009 Phase 1 (TASK-1b to 1i): its own file, sourced here; its sections take part in HANDOUT_TEST_ONLY too
 # shellcheck disable=SC1091 # tests/members.sh is linted on its own (ci.yml)
 . "$(dirname "$SH")/../tests/members.sh"
 
@@ -6358,13 +6361,13 @@ bash "$SH" stop >/dev/null
 [[ -z ${md_url:-} ]] || check "stop takes links down" 000 "$(code "$md_url")"   # md_url comes from the add section: a filtered run without it only stops the server
 
 section_always "NEGATIVE CONTROL: a host outside hosts must not serve"
-SHARE_HOSTS=not-this-host bash "$SH" start >/dev/null 2>&1
+HANDOUT_HOSTS=not-this-host bash "$SH" start >/dev/null 2>&1
 check "start refused on another host" 1 "$?"
 
 section_always "self-test: an aborted run reports ABORTED, never a clean summary"
 ABORT_SELFTEST="$WORK/abort-selftest.sh"
 sed -n '1,/^# share-test-abort-anchor:/p' "$0" >"$ABORT_SELFTEST"
-aout=$(SHARE_TEST_PORT_BASE=$((base + 2000)) bash "$ABORT_SELFTEST" 2>&1); arc=$?
+aout=$(HANDOUT_TEST_PORT_BASE=$((base + 2000)) bash "$ABORT_SELFTEST" 2>&1); arc=$?
 check "a run truncated before the end exits 2" "2" "$arc"
 check "a run truncated before the end reports ABORTED" "1" "$(grep -c '^ABORTED' <<<"$aout")"
 
@@ -6375,24 +6378,24 @@ kill "$fix_pid" 2>/dev/null; wait "$fix_pid" 2>/dev/null
 
 section_always "stale pidfile, pid reused by another process"
 sleep 20 & other_pid=$!
-mkdir -p "$SHARE_ROOT"   # a filtered run that skipped every add never made the root
-echo "$other_pid" >"$SHARE_ROOT/serve.pid"
+mkdir -p "$HANDOUT_ROOT"   # a filtered run that skipped every add never made the root
+echo "$other_pid" >"$HANDOUT_ROOT/serve.pid"
 check "a reused pid is not a running server" "0" "$(bash "$SH" status | grep -c '^serving' || true)"
-kill "$other_pid" 2>/dev/null; wait "$other_pid" 2>/dev/null; rm -f "$SHARE_ROOT/serve.pid"
+kill "$other_pid" 2>/dev/null; wait "$other_pid" 2>/dev/null; rm -f "$HANDOUT_ROOT/serve.pid"
 # Every serve path above ends in stop, die, or teardown: after all of them,
 # nothing the suite spawned may still be alive. A leaked caddy holds the port
 # (SO_REUSEPORT lets the next run bind anyway, so this is the only check that
 # sees it); a leaked prune loop leaves a `sleep 3600` its subshell never reaped.
-check "no listener on the share port" "0" "$(lsof -nP -iTCP:"$SHARE_PORT" -sTCP:LISTEN 2>/dev/null | grep -c .)"
+check "no listener on the share port" "0" "$(lsof -nP -iTCP:"$HANDOUT_PORT" -sTCP:LISTEN 2>/dev/null | grep -c .)"
 check "no stray suite processes" "0" "$(pgrep -f "$WORK" | grep -vc $$ || true)"
 check "no suite serve still running" "0" "$(pgrep -f "$SH serve" | grep -vc $$ || true)"
-check "no cloudflared on the suite ports" "0" "$(pgrep -f "cloudflared.*$SHARE_PORT\|cloudflared.*$((SHARE_PORT + 1))" | grep -c . || true)"
+check "no cloudflared on the suite ports" "0" "$(pgrep -f "cloudflared.*$HANDOUT_PORT\|cloudflared.*$((HANDOUT_PORT + 1))" | grep -c . || true)"
 # only an ORPHANED idler counts: a live serve's fake tunnel is still its own child (see the
 # orphaned-prune-sleep comment below); this is what keeps a second suite's own idler off this count.
 check "no fake tunnel idlers" "0" "$(ps -eo ppid,command | awk '$1==1 && $2=="sleep" && $3=="600"' | grep -c . || true)"
 # only an ORPHANED sleep counts: a live service's prune loop keeps its own
 check "no orphaned prune sleeps" "0" "$(ps -eo ppid,command | awk '$1==1 && $2=="sleep" && $3=="3600"' | grep -c . || true)"
-check "serve.pid removed" "0" "$([[ -f $SHARE_ROOT/serve.pid ]] && echo 1 || echo 0)"
+check "serve.pid removed" "0" "$([[ -f $HANDOUT_ROOT/serve.pid ]] && echo 1 || echo 0)"
 # The stubs above keep every service verb off the real launchd and systemd; this is the
 # proof. A job listed here and not before the run was bootstrapped from a fake HOME.
 check "no real launchd or systemd share job appeared during the run" "$jobs_before" "$(real_jobs)"
@@ -6406,8 +6409,8 @@ echo
 if [[ $fails -gt 0 ]]; then
   echo "$fails/$total FAILED"
   for log in serve.log caddy.log; do
-    echo "--- $log"; tail -20 "$SHARE_ROOT/$log" 2>/dev/null
+    echo "--- $log"; tail -20 "$HANDOUT_ROOT/$log" 2>/dev/null
   done
   exit 1
 fi
-echo "$total checks, PASS${sec_only:+ (filtered by SHARE_TEST_ONLY: $sec_ran sections ran, the rest skipped)}"
+echo "$total checks, PASS${sec_only:+ (filtered by HANDOUT_TEST_ONLY: $sec_ran sections ran, the rest skipped)}"

@@ -3,7 +3,7 @@ description: Team rules for this repo, rendered from AGENTS.md
 alwaysApply: true
 ---
 
-<!-- Rendered by Repokit from AGENTS.md (sha256 816e748e6911). Edit AGENTS.md, then run repokit init: it renders this file again. -->
+<!-- Rendered by Repokit from AGENTS.md (sha256 9d949bc3f000). Edit AGENTS.md, then run repokit init: it renders this file again. -->
 
 # AGENTS.md
 
@@ -20,7 +20,7 @@ Run `bash scripts/check.sh` before every push (VER-01). It runs the same checks 
 | Local check | `bash scripts/check.sh` | before every push |
 | Parse | `/bin/bash -n bin/handout && /bin/bash -n install.sh` | any change to either (the macOS system bash 3.2 is the floor) |
 | Lint | `shellcheck bin/handout install.sh` | any change to either |
-| Suite | `bash tests/share.sh`; `SHARE_TEST_ONLY='<regex>'` while iterating | any CLI change, and any change to a doc the suite greps |
+| Suite | `bash tests/handout.sh`; `HANDOUT_TEST_ONLY='<regex>'` while iterating | any CLI change, and any change to a doc the suite greps |
 | Shards | `bash tests/ci/shard-check.sh` | a new or renamed suite section; it must join exactly one shard |
 | Handout Bar | `swift test --package-path mac` | any change in `mac/` or in the JSON the CLI prints |
 | App compat | `bash mac/compat-check.sh <last tag>` | a change to `state` or `profiles --json` |
@@ -28,7 +28,7 @@ Run `bash scripts/check.sh` before every push (VER-01). It runs the same checks 
 | Feature registry | `bash scripts/check-features-sync.sh` | before every push, and with any change to `docs/FEATURES.md` |
 | Live legs | `tests/e2e.sh`, `e2e-r2.sh`, `e2e-tenant.sh`, `e2e-migrate.sh` | by hand, before a release that touches the area; they need a Cloudflare zone and token |
 
-- The suite is isolated and needs no account. It starts a server on a spare port (`SHARE_TEST_PORT_BASE`): run two at once only with two different bases.
+- The suite is isolated and needs no account. It starts a server on a spare port (`HANDOUT_TEST_PORT_BASE`): run two at once only with two different bases.
 - `bin/handout` must parse under macOS `/bin/bash` 3.2 as well as brew bash. The traps that already bit, bash 3.2 and process lifecycle, are in `.claude/memory/MEMORY.md`. Read them before you edit `bin/handout`.
 - Test tiers: `docs/team/testing.md`. How to write a proof: `docs/verification/README.md`.
 
@@ -87,7 +87,7 @@ A door is hard to undo after it ships. Get a second person's yes, recorded in th
 
 | Door | Paths | Second yes |
 |---|---|---|
-| A name kept from the share era: `~/share`, `~/.config/share`, a `SHARE_*` variable, a Keychain item `share-tunnel*` or `share-api*`, a service label `foundation.d.share*` (the app's bundle id too), a Worker, tunnel or Access app name, the `share.json` marker, an `X-Share-*` header, `share-invite-id:`, a refusal code (list: `docs/team/development.md`) | `bin/handout`, `mac/Info.plist` | Owner |
+| A name kept from the share era: `~/share`, `~/.config/share`, a `SHARE_*` variable (each mirrored by a `HANDOUT_*` name that wins), a Keychain item `share-tunnel*` or `share-api*`, a service label `foundation.d.share*` (the app's bundle id too), a Worker, tunnel or Access app name, the `share.json` marker, an `X-Share-*` header, `share-invite-id:`, a refusal code (list: `docs/team/development.md`) | `bin/handout`, `mac/Info.plist` | Owner |
 | A wire or on-disk format a deployed Worker or an older CLI reads: record `v`, `state` `schema`, `codes_v`, the bucket marker, `min_cli`, the sealed invite | `bin/handout` (the Worker source is inside it) | Any teammate |
 | Money and pricing: prices, tiers, billing, the licence | `docs/product/DIRECTION.md`, `LICENSE` | Owner |
 | Brand and naming: the product name, the mark, the domain | `docs/brand/` | Owner |
@@ -138,7 +138,7 @@ This repo is adopted into `dwarves-kit` (`devkit`). Every rule in this file stay
 ## Never
 
 - Never commit secrets, keys or tokens, and never touch access. Stop and ask a maintainer.
-- Never touch a live profile to test a change. Isolate the run: use the suite, which isolates itself, or throwaway `SHARE_ROOT`, `SHARE_CONFIG_DIR`, `SHARE_PORT` and `SHARE_SERVICE_LABEL`, or a named `--profile` of your own.
+- Never touch a live profile to test a change. Isolate the run: use the suite, which isolates itself, or throwaway `HANDOUT_ROOT`, `HANDOUT_CONFIG_DIR`, `HANDOUT_PORT` and `HANDOUT_SERVICE_LABEL`, or a named `--profile` of your own.
 - Never write a real hostname, email, person, home path, Apple Team ID or tailnet IP into a doc, a test or a comment. Use `s.example.com` and `a@example.com`. `bash scripts/check-no-tenant-leak.sh` checks it.
 - Rename nothing in the kept-names door without that door's second yes.
 - No Mermaid blocks in docs: draw diagrams in ASCII.

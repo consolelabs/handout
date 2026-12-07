@@ -8,8 +8,8 @@ The suite runs on one machine with no credentials. It never reaches a live Cloud
 |---|---|---|---|
 | Parse and lint | `/bin/bash -n bin/handout`, `shellcheck bin/handout install.sh` | every change | seconds |
 | Shard check | `bash tests/ci/shard-check.sh` | a new or renamed suite section | seconds |
-| Filtered suite | `SHARE_TEST_ONLY='<regex>' bash tests/share.sh` | while iterating | seconds to minutes |
-| Full suite | `bash tests/share.sh` | once before the PR | about 26 minutes in one run; CI shards it |
+| Filtered suite | `HANDOUT_TEST_ONLY='<regex>' bash tests/handout.sh` | while iterating | seconds to minutes |
+| Full suite | `bash tests/handout.sh` | once before the PR | about 26 minutes in one run; CI shards it |
 | Swift unit tests | `swift test --package-path mac` | a change in `mac/`, or in the JSON the CLI prints | minutes |
 | Compat check | `bash mac/compat-check.sh <tag>` | a change to `state` or `profiles --json` | minutes |
 | App screenshots | `bash mac/shots.sh <scenario> <step file>` | a change to what Handout Bar shows | needs Accessibility for your terminal |
@@ -19,14 +19,14 @@ Run the filtered suite while iterating and the full suite once before the PR, ne
 
 ## The suite
 
-`tests/share.sh` is one bash file. It sets `SHARE_ROOT`, `SHARE_CONFIG_DIR`, `SHARE_PORT`, `SHARE_TUNNEL=0` and a throwaway `SHARE_SERVICE_LABEL`, puts stubs for `launchctl`, `systemctl`, `security` and `op` first on `PATH`, and at the end checks that no `foundation.d.share*` job appeared in the real launchd or systemd and no `share*` Keychain item changed. `tests/members.sh` is sourced by it and holds the members sections.
+`tests/handout.sh` is one bash file. It sets `HANDOUT_ROOT`, `HANDOUT_CONFIG_DIR`, `HANDOUT_PORT`, `HANDOUT_TUNNEL=0` and a throwaway `HANDOUT_SERVICE_LABEL`, puts stubs for `launchctl`, `systemctl`, `security` and `op` first on `PATH`, and at the end checks that no `foundation.d.share*` job appeared in the real launchd or systemd and no `share*` Keychain item changed. `tests/members.sh` is sourced by it and holds the members sections.
 
 - A section is a `section "<name>"` block. A line `skip <name>` means the filter left it out.
-- `SHARE_TEST_ONLY` takes an extended regex on section names. A name in a group pulls the whole group, because some sections read the variables an earlier one set.
-- `SHARE_TEST_PORT_BASE` moves the port range (default 18787). The highest port a run uses is the base plus 10009.
+- `HANDOUT_TEST_ONLY` takes an extended regex on section names. A name in a group pulls the whole group, because some sections read the variables an earlier one set.
+- `HANDOUT_TEST_PORT_BASE` moves the port range (default 18787). The highest port a run uses is the base plus 10009.
 - A run ends with a timing table and the line `<n> checks, PASS`. A run that dies early prints `ABORTED after <n> check(s)` and exits 2.
 - Do not run two suites at once with the same base. A check that no suite server is left over also trips on a second run.
-- The Cloudflare calls go to dry seams that answer from fixtures: `SHARE_R2_DRY=1` (the dry account and bucket), `SHARE_ACCESS_DRY=1` (Access), `SHARE_HOST_DRY=1` (DNS and tunnel rules). A test names the calls it expects and the order.
+- The Cloudflare calls go to dry seams that answer from fixtures: `HANDOUT_R2_DRY=1` (the dry account and bucket), `HANDOUT_ACCESS_DRY=1` (Access), `HANDOUT_HOST_DRY=1` (DNS and tunnel rules). A test names the calls it expects and the order.
 - Docs are tested. The suite greps `README.md`, `docs/setup.md` and `docs/how-it-works.md`: every `state` field, every member verb and flag, and every tenant command must appear in the docs and in the CLI. Rename or drop a documented flag and a row fails, naming it.
 - Most rows come with a negative control: the suite breaks a copy on purpose (a doc without a field, a CLI without a flag) and requires the check to go red.
 

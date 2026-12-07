@@ -36,7 +36,7 @@ public enum CLI {
 
     /// Location overrides and the profile selection removed from every child's
     /// environment: the same twelve `profiles_child_env` unsets in `bin/handout` (a
-    /// tests/share.sh grep keeps the two lists equal), plus both profile names, so a leaked
+    /// tests/handout.sh grep keeps the two lists equal), plus both profile names, so a leaked
     /// root or profile cannot point a verb at a setup the menu does not show.
     static let strippedEnvironmentKeys = [
         "HANDOUT_ROOT",

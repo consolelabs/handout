@@ -28,7 +28,7 @@ Run these tiers (details in `docs/team/testing.md`):
 
 | Change | Run |
 |---|---|
-| Any change to `bin/handout` or `install.sh` | `/bin/bash -n bin/handout && /bin/bash -n install.sh`, `shellcheck bin/handout install.sh`, then `bash tests/share.sh` |
+| Any change to `bin/handout` or `install.sh` | `/bin/bash -n bin/handout && /bin/bash -n install.sh`, `shellcheck bin/handout install.sh`, then `bash tests/handout.sh` |
 | A new suite section | `bash tests/ci/shard-check.sh`, and add the section to one shard in `tests/ci/shards.txt` |
 | Any change in `mac/` | `swift test --package-path mac` |
 | A change to what `state` or `profiles --json` print | also `bash mac/compat-check.sh <last tag>` |
@@ -37,7 +37,7 @@ Run these tiers (details in `docs/team/testing.md`):
 
 The PR body follows `.github/pull_request_template.md`. What a PR carries: [`AGENTS.md`](AGENTS.md#what-a-pr-carries).
 
-Run the suite on its own. It sets its own port base (`SHARE_TEST_PORT_BASE`), so a second run at the same time needs a different one.
+Run the suite on its own. It sets its own port base (`HANDOUT_TEST_PORT_BASE`), so a second run at the same time needs a different one.
 
 ## Code guidelines
 
@@ -68,13 +68,13 @@ Each rule describes what the code does today or what a test or an ADR enforces.
 Tiers and commands: `docs/team/testing.md`. Proof files: `docs/verification/README.md`.
 
 - A behavior gets a check in the suite, next to the section it belongs to. A check names the behavior it pins.
-- A Cloudflare call goes through the dry seams (`SHARE_R2_DRY`, `SHARE_ACCESS_DRY`, `SHARE_HOST_DRY`) in the suite. A test never reaches a live account.
+- A Cloudflare call goes through the dry seams (`HANDOUT_R2_DRY`, `HANDOUT_ACCESS_DRY`, `HANDOUT_HOST_DRY`) in the suite. A test never reaches a live account.
 - A check that guards a claim comes with a negative control: break a copy on purpose and require the check to go red.
 - The suite never touches a real `launchctl`, `systemctl`, Keychain item or `op`. Keep the stubs first on `PATH`.
 
 ### Swift (Handout Bar)
 
-- The app reads only through the CLI: `handout profiles --json` and the CLI's own verbs. It never touches `~/share` and never sees a Cloudflare token.
+- The app reads only through the CLI: `handout profiles --json` and the CLI's own verbs. It never touches the data folder directly and never sees a Cloudflare token.
 - A change to what the CLI prints must not break an app already shipped. `mac/compat-check.sh <tag>` decodes today's output with the sources of that tag.
 - UI states are tested through the model, and shown by `mac/shots.sh` against the fake CLI.
 

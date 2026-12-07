@@ -48,7 +48,7 @@ The worktree has no `docs/QUALITY.md` (checked 2026-11-13), so these are the fir
   - Quality: security (admin and minter token handling)
   - Scenario: any admin or minter path runs, or any non-admin path runs while `admin_token_cmd` or `minter_token_cmd` is set
   - Measure: 0 occurrences of either token in argv, a file, or output; `admin_token_cmd` runs only on admin paths and `minter_token_cmd` only on minter paths (member add, invite, rotate, renew, rm, adopt)
-  - Check: `tests/share.sh` rows AT-02, AT-03, AT-05, AT-06, AT-09 to AT-12; the G13 grep
+  - Check: `tests/handout.sh` rows AT-02, AT-03, AT-05, AT-06, AT-09 to AT-12; the G13 grep
 
 ## Reliability
 
@@ -56,7 +56,7 @@ The worktree has no `docs/QUALITY.md` (checked 2026-11-13), so these are the fir
   - Quality: reliability (convergence)
   - Scenario: a multi-step admin verb or `join` is killed after any one step, then rerun
   - Measure: rerun reaches the happy-path end state with 0 orphan objects, for 100% of die points
-  - Check: every `mm DP-*` test (kill via `SHARE_R2_DRY_PAUSE` plus `kill -9`, or fail via `SHARE_R2_DRY_FAIL`)
+  - Check: every `mm DP-*` test (kill via `HANDOUT_R2_DRY_PAUSE` plus `kill -9`, or fail via `HANDOUT_R2_DRY_FAIL`)
 
 - ID: `Q-REL-2`
   - Quality: reliability (concurrency)
@@ -86,7 +86,7 @@ The worktree has no `docs/QUALITY.md` (checked 2026-11-13), so these are the fir
   - Quality: reliability (config integrity)
   - Scenario: any config writer runs on a config holding keys it does not own
   - Measure: 0 dropped or reordered lines outside the writer's owned keys
-  - Check: `tests/share.sh` rows CF-01 to CF-04
+  - Check: `tests/handout.sh` rows CF-01 to CF-04
 
 ## Availability and latency
 
@@ -120,7 +120,7 @@ The worktree has no `docs/QUALITY.md` (checked 2026-11-13), so these are the fir
   - Quality: compatibility (older CLIs and Workers)
   - Scenario: a v0.9 CLI or a v4 Worker meets v:3 pointers, tombstones or member records
   - Measure: 0 deletions and 0 wrong-content answers for member links (v4 answers 404; v0.9 hides and never reaps)
-  - Check: spec rows OC-01 to OC-04 (`tests/share.sh` and `tests/members.sh`) and OC-05 (`tests/worker.mjs`, which builds the v4 Worker from commit f28cb13 and skips when that commit is not fetched); OC-06 has no labelled test, the decode side sits in `GroundworkCompatTests` and `NewKeyDecodeTests`
+  - Check: spec rows OC-01 to OC-04 (`tests/handout.sh` and `tests/members.sh`) and OC-05 (`tests/worker.mjs`, which builds the v4 Worker from commit f28cb13 and skips when that commit is not fetched); OC-06 has no labelled test, the decode side sits in `GroundworkCompatTests` and `NewKeyDecodeTests`
 
 - ID: `Q-COMPAT-3`
   - Quality: compatibility (the shipped Handout Bar)
@@ -132,7 +132,7 @@ The worktree has no `docs/QUALITY.md` (checked 2026-11-13), so these are the fir
   - Quality: compatibility (`handout state` contract)
   - Scenario: a profile of any role is read by `handout state` after the groundwork change
   - Measure: schema stays 1; keys are only added; every existing key keeps its value
-  - Check: `tests/share.sh` row CP-01 and `state_schema_ok` (CP-02 and CP-03 are spec rows that no test names; `GroundworkCompatTests` holds the decode side)
+  - Check: `tests/handout.sh` row CP-01 and `state_schema_ok` (CP-02 and CP-03 are spec rows that no test names; `GroundworkCompatTests` holds the decode side)
 
 ## Cost
 
