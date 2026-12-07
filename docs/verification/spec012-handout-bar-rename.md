@@ -52,8 +52,17 @@ Verdict: PASS (the CI changes step still routes mac/Sources/HandoutBarCore/CLI.s
 
 ```
 Command: bash scripts/check.sh
-Exit: see the PR body; the run on the final head is pasted there with the pr-shape lines
-Verdict: PASS on the final head (owners, secret scan, pr-shape, leak gate, features sync, bash 3.2 parse, shellcheck, shard check, swift test 470/470)
+Exit: 0
+Output (trimmed to the result line of each stage):
+owners: 18 paths, all have a row
+secret-scan: 997 tracked files, no secret found
+pr-shape: 0 failed
+check-no-tenant-leak: PASS (997 files scanned, 0 leaks)
+features-sync: PASS (37 rows, 36 shipped)
+shard-check: 100 sections, 3 shards, each section in exactly one
+swift test: Executed 470 tests, with 0 failures (0 unexpected) in 10.122 (10.155) seconds
+check: all clear
+Verdict: PASS (the bash 3.2 parse and both shellcheck stages printed no finding)
 ```
 
 MB-04 (Quick Look, Show in Finder, show log, with and without `state.paths`) is covered by `StatePathsTests`: decode with the key, without it, with five malformed shapes, a non-home absolute root, a named profile, and Quick Look reading the file under the state root and not under the share-era folder. The show-log site runs the same `ProfileRoot.resolve` the tests cover; its only app-side code is the call. Drag out carries the link URL, not a file path (`DragPayload`), so it reads no folder and has no row to prove.
