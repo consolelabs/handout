@@ -1,4 +1,4 @@
-import ShareBarCore
+import HandoutBarCore
 import SwiftUI
 
 /// Settings > General (interactions doc 7): Share Bar preferences, plus the two CLI defaults

@@ -1,5 +1,5 @@
 import AppKit
-import ShareBarCore
+import HandoutBarCore
 import SwiftUI
 
 /// Owns the one All links window: 620 pt wide, the surface painted on its root like Settings.

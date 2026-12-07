@@ -1,5 +1,5 @@
 import XCTest
-@testable import ShareBarCore
+@testable import HandoutBarCore
 
 /// SPEC-009 TASK-4b12: Quick Look.
 final class QuickLookModelTests: XCTestCase {

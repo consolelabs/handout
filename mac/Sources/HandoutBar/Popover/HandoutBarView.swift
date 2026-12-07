@@ -1,10 +1,10 @@
-import ShareBarCore
+import HandoutBarCore
 import SwiftUI
 
 /// The popover's root (SPEC-009 `### Layout & structure`): 340 pt wide, one of three bodies
 /// (first run, needs a look, the link list), with the tenant menu and the row menu drawn
 /// inside it as overlays so there is one window to capture and one tree to drive.
-struct ShareBarView: View {
+struct HandoutBarView: View {
     @ObservedObject var store: PopoverStore
     @Environment(\.colorScheme) private var scheme
     @State private var moreFrames: [String: CGRect] = [:]

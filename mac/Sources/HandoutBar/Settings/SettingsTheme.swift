@@ -1,4 +1,4 @@
-import ShareBarCore
+import HandoutBarCore
 import SwiftUI
 
 /// The Settings window's colors: the popover's `Theme`, `primitive.window` as the surface

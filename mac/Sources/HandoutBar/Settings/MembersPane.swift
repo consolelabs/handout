@@ -1,4 +1,4 @@
-import ShareBarCore
+import HandoutBarCore
 import SwiftUI
 
 /// Settings > Members (SPEC-009 TASK-4b19): filters with counts, a search, Invite…, and a list

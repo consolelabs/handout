@@ -1,6 +1,6 @@
 // make-icons.swift: draws Share Bar's app icon and a contact sheet from the Mark geometry,
 // no binary art. Not run directly: `mac/icons.sh <outdir>` compiles it together with
-// `Sources/ShareBarCore/Mark.swift` and runs it, then builds the .icns with iconutil.
+// `Sources/HandoutBarCore/Mark.swift` and runs it, then builds the .icns with iconutil.
 //
 // Writes into <outdir>:
 //   master-1024.png          the 1024 app icon master (macOS grid: 824 body on a 1024 canvas)

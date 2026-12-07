@@ -1,5 +1,5 @@
 import XCTest
-@testable import ShareBarCore
+@testable import HandoutBarCore
 
 /// The publish dialog's rules: eligible profiles, remembered choices, the audience carry
 /// that never silently loosens a login, the local rule-shape check, and the add argv.

@@ -1,6 +1,6 @@
 import AppKit
 import SwiftUI
-import ShareBarCore
+import HandoutBarCore
 
 /// The setup window's content: hostname field (disabled in quick mode), the quick-link
 /// toggle, the login checkbox, Set Up / Cancel, and a monospaced read-only log streaming

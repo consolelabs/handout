@@ -1,5 +1,5 @@
 import XCTest
-@testable import ShareBarCore
+@testable import HandoutBarCore
 
 /// TASK-4b1: the keys SPEC-010 and SPEC-009 added to `share state`, and the two new
 /// outputs, `member ls --json` and the progress line. Fixtures are built to the spec's

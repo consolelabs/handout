@@ -1,5 +1,5 @@
 import XCTest
-@testable import ShareBarCore
+@testable import HandoutBarCore
 
 /// SPEC-009 TASK-4b9: the link_state table, the row menu, the undo window.
 final class RowActionsTests: XCTestCase {

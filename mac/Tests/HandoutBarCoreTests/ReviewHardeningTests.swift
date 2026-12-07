@@ -1,5 +1,5 @@
 import XCTest
-@testable import ShareBarCore
+@testable import HandoutBarCore
 
 /// Cases the review of the foundations round added: an out-of-range `expires` never traps,
 /// and an unknown member status never reads as a running verb.

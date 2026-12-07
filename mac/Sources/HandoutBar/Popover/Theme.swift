@@ -1,4 +1,4 @@
-import ShareBarCore
+import HandoutBarCore
 import SwiftUI
 
 /// The token palette as SwiftUI colors, for the current appearance. Every color of the

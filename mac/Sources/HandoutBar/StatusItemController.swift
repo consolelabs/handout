@@ -1,9 +1,9 @@
 import AppKit
 import ServiceManagement
-import ShareBarCore
+import HandoutBarCore
 import os
 
-private let actionLogger = Logger(subsystem: ShareBarIdentity.bundleID, category: "actions")
+private let actionLogger = Logger(subsystem: HandoutBarIdentity.bundleID, category: "actions")
 
 /// Carries a non-Sendable AppKit value across a Task boundary when the caller already
 /// guarantees (as here) that it's only ever touched back on the main thread.
@@ -306,7 +306,7 @@ final class StatusItemController: NSObject, @unchecked Sendable {
 
         menu.addItem(.separator())
 
-        menu.addItem(actionItem("About Handout Bar", action: #selector(aboutShareBar)))
+        menu.addItem(actionItem("About Handout Bar", action: #selector(aboutHandoutBar)))
 
         let quitItem = NSMenuItem(title: "Quit Handout Bar", action: #selector(quit), keyEquivalent: "q")
         quitItem.target = self
@@ -867,7 +867,7 @@ final class StatusItemController: NSObject, @unchecked Sendable {
         rebuildModel()
     }
 
-    /// Decides (via `MutationOutcome`, in `ShareBarCore`) what alert this result calls for,
+    /// Decides (via `MutationOutcome`, in `HandoutBarCore`) what alert this result calls for,
     /// finds an add's new share id by diffing against `idsBefore` in the target profile,
     /// and, on a successful add, copies its url and flashes the checkmark icon (shared
     /// with the drop target). When `notPublished` is set (a batch stopped midway) the
@@ -1143,7 +1143,7 @@ final class StatusItemController: NSObject, @unchecked Sendable {
 
     /// `.accessory` apps don't get frontmost focus for free, so the panel needs an explicit
     /// activate before `orderFrontStandardAboutPanel` or it can show up behind other windows.
-    @objc private func aboutShareBar() {
+    @objc private func aboutHandoutBar() {
         actionLogger.log("about")
         NSApp.activate(ignoringOtherApps: true)
         NSApp.orderFrontStandardAboutPanel(nil)

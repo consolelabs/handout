@@ -1,4 +1,4 @@
-import ShareBarCore
+import HandoutBarCore
 import SwiftUI
 
 /// The Members tab's own state: the last `member ls --json` read, its filter and search, the

@@ -2,14 +2,14 @@
 import PackageDescription
 
 let package = Package(
-    name: "ShareBar",
+    name: "HandoutBar",
     platforms: [.macOS(.v13)],
     targets: [
-        .target(name: "ShareBarCore"),
-        .executableTarget(name: "ShareBar", dependencies: ["ShareBarCore"]),
+        .target(name: "HandoutBarCore"),
+        .executableTarget(name: "HandoutBar", dependencies: ["HandoutBarCore"]),
         .testTarget(
-            name: "ShareBarCoreTests",
-            dependencies: ["ShareBarCore"],
+            name: "HandoutBarCoreTests",
+            dependencies: ["HandoutBarCore"],
             resources: [
                 .copy("Fixtures/state.json"),
                 .copy("Fixtures/profiles.json"),

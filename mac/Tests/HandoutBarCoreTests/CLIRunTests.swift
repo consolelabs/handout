@@ -2,7 +2,7 @@ import XCTest
 #if canImport(Darwin)
 import Darwin
 #endif
-@testable import ShareBarCore
+@testable import HandoutBarCore
 
 final class CLIRunTests: XCTestCase {
     override func tearDown() {

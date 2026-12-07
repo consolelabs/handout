@@ -1,5 +1,5 @@
 import XCTest
-@testable import ShareBarCore
+@testable import HandoutBarCore
 
 /// Decode tests read the on-disk fixtures: `Fixtures/profiles.json`, saved from a real
 /// `share profiles --json` run on the Mini (default `not_setup`, `acme` serving a
@@ -47,7 +47,7 @@ final class SnapshotDecodeTests: XCTestCase {
         XCTAssertEqual(snapshot.profiles[1].error, "bad name")
     }
 
-    func testNewerStateSchemaConfinesUpdateShareBarToItsOwnEntry() throws {
+    func testNewerStateSchemaConfinesUpdateHandoutBarToItsOwnEntry() throws {
         let json = """
         {"schema":1,"profiles":[
           {"name":"a","state":{"schema":2,"state":"serving","shares":[]}},

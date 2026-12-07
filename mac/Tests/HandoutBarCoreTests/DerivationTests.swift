@@ -1,5 +1,5 @@
 import XCTest
-@testable import ShareBarCore
+@testable import HandoutBarCore
 
 /// SPEC-010 SB-01 to SB-05 and SPEC-009 TASK-4b2: the serve sentence, publish
 /// eligibility and the link meta line, derived from the new keys when present and from

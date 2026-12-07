@@ -1,5 +1,5 @@
 import XCTest
-@testable import ShareBarCore
+@testable import HandoutBarCore
 
 /// `ProfilesSnapshot.from(_:)` maps one `profiles --json` `CLIResult` to a decoded
 /// `ProfilesSnapshot` or a `Failure`. These are the CLI-result-shaped inputs; header text

@@ -1,5 +1,5 @@
 import XCTest
-@testable import ShareBarCore
+@testable import HandoutBarCore
 
 /// The screenshot scenarios drive the popover through the fake CLI. These rows pin what each
 /// scenario must show, so a screen named by an acceptance criterion never drifts from its words.

@@ -1,5 +1,5 @@
 import XCTest
-@testable import ShareBarCore
+@testable import HandoutBarCore
 
 /// Mirrors `bin/share`'s `cmd_setup` guard byte for byte, so a hostname the app enables
 /// Set Up for is exactly one the CLI would also accept.

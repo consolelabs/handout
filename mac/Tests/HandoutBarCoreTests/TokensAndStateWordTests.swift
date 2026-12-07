@@ -1,5 +1,5 @@
 import XCTest
-@testable import ShareBarCore
+@testable import HandoutBarCore
 
 /// TASK-4b5: the three token tiers and the state words.
 final class TokensAndStateWordTests: XCTestCase {

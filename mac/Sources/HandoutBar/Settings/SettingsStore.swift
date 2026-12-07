@@ -1,6 +1,6 @@
 import AppKit
 import ServiceManagement
-import ShareBarCore
+import HandoutBarCore
 import SwiftUI
 
 /// One sheet of the Settings window. The window draws it as an overlay (D2).

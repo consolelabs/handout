@@ -1,5 +1,5 @@
 import AppKit
-import ShareBarCore
+import HandoutBarCore
 
 /// Renders a `MenuModel.Icon` onto the status item's button: the Share mark drawn in code
 /// (`StatusGlyph`), an open ring with a dot while serving and a closed ring otherwise. A

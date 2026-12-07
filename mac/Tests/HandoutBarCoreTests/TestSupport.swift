@@ -1,5 +1,5 @@
 import Foundation
-@testable import ShareBarCore
+@testable import HandoutBarCore
 
 /// Writes an executable shell script to a throwaway temp directory and returns its path.
 /// Used to stand in for `share` so tests never depend on the real CLI.

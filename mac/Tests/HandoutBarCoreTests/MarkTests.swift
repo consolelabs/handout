@@ -1,6 +1,6 @@
 import AppKit
 import XCTest
-@testable import ShareBarCore
+@testable import HandoutBarCore
 
 /// The Share mark and its menu bar glyph: at every size a menu bar uses, serving reads as
 /// two separate shapes (open ring, dot) and not serving as one (closed ring), and the

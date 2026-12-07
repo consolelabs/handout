@@ -1,4 +1,4 @@
-import ShareBarCore
+import HandoutBarCore
 import SwiftUI
 
 /// Settings > Tenants: a source list with + and -, and the detail of the selected tenant.

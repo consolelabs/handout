@@ -12,7 +12,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 MAC="$(cd "$HERE/../../.." && pwd)"
 WORK="$MAC/build/shots"
-APP_BIN="$WORK/Share Bar.app/Contents/MacOS/ShareBar"
+APP_BIN="$WORK/Share Bar.app/Contents/MacOS/HandoutBar"
 AX="$WORK/axdrive"
 [[ -x $APP_BIN && -x $AX ]] || { echo "status-item-check.sh: run mac/shots.sh once first (it builds the app and axdrive)" >&2; exit 1; }
 

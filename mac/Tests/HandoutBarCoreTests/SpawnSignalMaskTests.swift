@@ -2,7 +2,7 @@ import XCTest
 #if canImport(Darwin)
 import Darwin
 #endif
-@testable import ShareBarCore
+@testable import HandoutBarCore
 
 /// Reproduces the real end-to-end hang: `share stop` (and anything else `CLI.run`/
 /// `spawnCancellable` spawns) never received SIGTERM when the spawning thread had it

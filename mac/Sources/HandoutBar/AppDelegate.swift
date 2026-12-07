@@ -10,23 +10,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.accessory)
         statusItemController = StatusItemController()
 
-        // Screenshot harness only (mac/shots.sh): `-ShareBarShotsAppearance dark` draws the
+        // Screenshot harness only (mac/shots.sh): `-HandoutBarShotsAppearance dark` draws the
         // app in the dark appearance without touching the machine's setting. #if DEBUG so a
         // release build never reads it.
         #if DEBUG
-        if UserDefaults.standard.string(forKey: "ShareBarShotsAppearance") == "dark" {
+        if UserDefaults.standard.string(forKey: "HandoutBarShotsAppearance") == "dark" {
             let dark = NSAppearance(named: .darkAqua)
             NSApp.appearance = dark
             statusItemController?.applyShotsAppearance(dark)
         }
         #endif
 
-        // Screenshot hook without input: `-ShareBarShotsRender <png> [-ShareBarShotsMenuRow <id>]`
+        // Screenshot hook without input: `-HandoutBarShotsRender <png> [-HandoutBarShotsMenuRow <id>]`
         // draws the popover offscreen once the first profiles read is in, then quits.
         #if DEBUG
-        if let png = UserDefaults.standard.string(forKey: "ShareBarShotsRender") {
-            let row = UserDefaults.standard.string(forKey: "ShareBarShotsMenuRow")
-            let dark = UserDefaults.standard.string(forKey: "ShareBarShotsAppearance") == "dark"
+        if let png = UserDefaults.standard.string(forKey: "HandoutBarShotsRender") {
+            let row = UserDefaults.standard.string(forKey: "HandoutBarShotsMenuRow")
+            let dark = UserDefaults.standard.string(forKey: "HandoutBarShotsAppearance") == "dark"
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
                 self?.statusItemController?.debugRender(
                     to: png, menuRow: row, appearance: NSAppearance(named: dark ? .darkAqua : .aqua)

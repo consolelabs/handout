@@ -1,5 +1,5 @@
 import XCTest
-@testable import ShareBarCore
+@testable import HandoutBarCore
 
 /// F3: overlapping `performMutation` calls share one Working header and one Stop
 /// Waiting timer; the first finisher must not clear either while another mutation is

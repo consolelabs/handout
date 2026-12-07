@@ -42,7 +42,7 @@ jobs:
           ! grep -q '^\.github/' <<<"$files" || run_all
           # tests/share.sh reads CLI.swift, so that file still runs the bash suite
           mac_only='^(mac/|docs/verification/share-bar/|docs/implementation-notes/share-bar\.md$)'
-          if grep -qvE "$mac_only" <<<"$files" || grep -qx 'mac/Sources/ShareBarCore/CLI.swift' <<<"$files"; then
+          if grep -qvE "$mac_only" <<<"$files" || grep -qx 'mac/Sources/HandoutBarCore/CLI.swift' <<<"$files"; then
             echo bash=true >>"$GITHUB_OUTPUT"
           else
             echo bash=false >>"$GITHUB_OUTPUT"

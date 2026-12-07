@@ -1,5 +1,5 @@
 import XCTest
-@testable import ShareBarCore
+@testable import HandoutBarCore
 
 /// TASK-017's decision logic: which alert a finished mutating verb calls for, the id diff
 /// an add uses to find its new share, the folder-publish confirm text, and the header

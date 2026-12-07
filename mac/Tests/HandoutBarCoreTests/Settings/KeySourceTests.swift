@@ -1,5 +1,5 @@
 import XCTest
-@testable import ShareBarCore
+@testable import HandoutBarCore
 
 /// SPEC-009 TASK-4b15: both keys write argv from ids, never names, and Test never shows a token.
 final class KeySourceTests: XCTestCase {

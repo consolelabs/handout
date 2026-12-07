@@ -1,5 +1,5 @@
 import Foundation
-import ShareBarCore
+import HandoutBarCore
 import UserNotifications
 
 /// Posts one local notification for a General toggle that is on. The first post asks macOS for

@@ -1,5 +1,5 @@
 import AppKit
-import ShareBarCore
+import HandoutBarCore
 import SwiftUI
 
 /// Owns the `NSPopover` of the status item: shows and hides it, keeps its keyboard and
@@ -22,7 +22,7 @@ final class PopoverController: NSObject, NSPopoverDelegate {
     init(store: PopoverStore) {
         self.store = store
         super.init()
-        let hosting = NSHostingController(rootView: ShareBarView(store: store))
+        let hosting = NSHostingController(rootView: HandoutBarView(store: store))
         hosting.sizingOptions = [.preferredContentSize]
         popover.contentViewController = hosting
         popover.behavior = .transient
@@ -106,22 +106,22 @@ final class PopoverController: NSObject, NSPopoverDelegate {
     }
 
     #if DEBUG
-    /// Screenshot hook (DEBUG only, read by AppDelegate from `-ShareBarShotsRender <png>`): draws the
+    /// Screenshot hook (DEBUG only, read by AppDelegate from `-HandoutBarShotsRender <png>`): draws the
     /// popover's SwiftUI tree in an offscreen window, optionally with one row's menu open, and writes
     /// a PNG. It takes no pointer or key input, so it runs on a live desktop without touching it.
     ///
-    /// `-ShareBarShotsScene <name>` (read here, so the frozen AppDelegate stays as it is) puts the
+    /// `-HandoutBarShotsScene <name>` (read here, so the frozen AppDelegate stays as it is) puts the
     /// popover in one state of TASK-4b10 to TASK-4b13 through the same reducer events a real drag, key
     /// or hotkey sends: `drop`, `uploading`, `flashed`, `dragout`, `hotkey`, and `ql-pdf`, `ql-folder`,
     /// `ql-port`, `ql-cloud` for the Quick Look view. The app states and the keyboard and error screens
     /// of TASK-4b21 to TASK-4b23: `loading`, `cli-missing`, `cli-old`, `focus-third`, `menu-shift-f10`,
     /// `publish-failure`; `first-run` and `working-line` come from the scenario the fake CLI answers with.
     func debugRender(to path: String, menuRow: String?, appearance: NSAppearance?, done: @escaping () -> Void) {
-        let scene = UserDefaults.standard.string(forKey: "ShareBarShotsScene")
+        let scene = UserDefaults.standard.string(forKey: "HandoutBarShotsScene")
         let quickLookRow = ["ql-pdf": "pd0001", "ql-folder": "d4e5f6", "ql-port": "lv0001", "ql-cloud": "cl0001"][scene ?? ""]
-        let root: AnyView = quickLookRow == nil ? AnyView(ShareBarView(store: store)) : AnyView(EmptyView())
+        let root: AnyView = quickLookRow == nil ? AnyView(HandoutBarView(store: store)) : AnyView(EmptyView())
         let hosting = NSHostingView(rootView: root)
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: quickLookRow == nil ? ShareBarView.width : QuickLookModel.width, height: 600),
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: quickLookRow == nil ? HandoutBarView.width : QuickLookModel.width, height: 600),
                               styleMask: [.borderless], backing: .buffered, defer: false)
         window.appearance = appearance
         window.contentView = hosting

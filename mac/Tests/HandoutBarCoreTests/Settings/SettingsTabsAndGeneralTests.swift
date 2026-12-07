@@ -1,5 +1,5 @@
 import XCTest
-@testable import ShareBarCore
+@testable import HandoutBarCore
 
 /// SPEC-009 TASK-4b14: the tab set and General's writes.
 final class SettingsTabsAndGeneralTests: XCTestCase {

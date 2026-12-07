@@ -1,5 +1,5 @@
 import XCTest
-@testable import ShareBarCore
+@testable import HandoutBarCore
 
 /// CP-01 (state groundwork): today's types decode a `share state` carrying the additive keys
 /// `codes_v`, `cloud_error_code`, `role`, `tier`, and `ops`; every other field decodes as it

@@ -1,4 +1,4 @@
-import ShareBarCore
+import HandoutBarCore
 import SwiftUI
 
 /// Settings > Advanced: the CLI path, the admin key and the minter key sources with Test,

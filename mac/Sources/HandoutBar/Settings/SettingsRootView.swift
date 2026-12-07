@@ -1,4 +1,4 @@
-import ShareBarCore
+import HandoutBarCore
 import SwiftUI
 
 /// The Settings window: a title, icon tabs, one pane, and the sheet overlay (D2).

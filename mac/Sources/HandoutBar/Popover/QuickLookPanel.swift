@@ -2,7 +2,7 @@ import AppKit
 import Combine
 import Network
 import Quartz
-import ShareBarCore
+import HandoutBarCore
 import SwiftUI
 
 /// The Quick Look body (SPEC-009 TASK-4b12, interactions doc 3a): Close, the name, Open in

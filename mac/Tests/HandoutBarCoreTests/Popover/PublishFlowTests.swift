@@ -1,5 +1,5 @@
 import XCTest
-@testable import ShareBarCore
+@testable import HandoutBarCore
 
 /// SPEC-009 TASK-4b10: publish and drop in.
 final class PublishFlowTests: XCTestCase {

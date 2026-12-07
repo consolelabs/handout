@@ -1,5 +1,5 @@
 import XCTest
-@testable import ShareBarCore
+@testable import HandoutBarCore
 
 /// SPEC-009 TASK-4b17: the Tenants detail, its buttons per role, tier and phase, and removal.
 final class TenantDetailTests: XCTestCase {

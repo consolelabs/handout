@@ -1,5 +1,5 @@
 import XCTest
-@testable import ShareBarCore
+@testable import HandoutBarCore
 
 /// SPEC-009 TASK-4b21, TASK-4b22 and TASK-4b23: app states, keyboard and VoiceOver, running ops.
 final class AppStateTests: XCTestCase {

@@ -1,6 +1,6 @@
 import AppKit
 import XCTest
-@testable import ShareBarCore
+@testable import HandoutBarCore
 
 /// The type/storage/link symbol table: every value maps to the spec's symbol name and
 /// accessibility word, and every named symbol resolves on the test host.

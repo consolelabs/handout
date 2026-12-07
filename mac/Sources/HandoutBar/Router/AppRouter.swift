@@ -1,5 +1,5 @@
 import AppKit
-import ShareBarCore
+import HandoutBarCore
 import os
 
 private let routerLogger = Logger(subsystem: "so.console.handout-bar", category: "router")

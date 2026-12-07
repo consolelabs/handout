@@ -1,5 +1,5 @@
 import XCTest
-@testable import ShareBarCore
+@testable import HandoutBarCore
 
 /// TASK-4b3: the popover reducer. One row per row of the spec's transition table, and the
 /// rows the AC names. Effects are values: a test asserts what was asked for, never what ran.

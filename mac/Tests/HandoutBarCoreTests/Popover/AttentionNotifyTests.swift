@@ -1,5 +1,5 @@
 import XCTest
-@testable import ShareBarCore
+@testable import HandoutBarCore
 
 /// General's Notify me when toggles and the After sharing failure line.
 final class AttentionNotifyTests: XCTestCase {

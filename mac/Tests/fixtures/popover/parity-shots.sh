@@ -1,5 +1,5 @@
 #!/bin/bash
-# parity-shots.sh: render the popover through the app's own DEBUG hook (`-ShareBarShotsRender`),
+# parity-shots.sh: render the popover through the app's own DEBUG hook (`-HandoutBarShotsRender`),
 # with no pointer or key input, for the design-parity check. Light and dark, calm list and the
 # row menu open on the first row. The fake CLI answers from scenarios/parity-calm with dates
 # relative to today, so the trailing ages read 1d, 3d and 8d on any day.
@@ -23,7 +23,7 @@ swift build --package-path "$MAC" >/dev/null
 BIN="$(swift build --package-path "$MAC" --show-bin-path)"
 APP="$WORK/Share Bar.app"
 mkdir -p "$APP/Contents/MacOS"
-cp -f "$BIN/ShareBar" "$APP/Contents/MacOS/ShareBar"
+cp -f "$BIN/HandoutBar" "$APP/Contents/MacOS/HandoutBar"
 cp -f "$MAC/Info.plist" "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier so.console.handout-bar.shots" "$APP/Contents/Info.plist"
 codesign --force --sign - "$APP" >/dev/null 2>&1
@@ -40,11 +40,11 @@ sed -e "s/@D1@/$(date -v-1d +%F)/" -e "s/@D3@/$(date -v-3d +%F)/" -e "s/@D8@/$(d
 shoot() { # shoot <label> <light|dark> [menu row id]
   local label="$1" mode="$2" row="${3:-}" png="$OUT/$1-$2.png" args=()
   mkdir -p "$WORK/gone"; mv -f "$png" "$WORK/gone/$(basename "$png").$$" 2>/dev/null || true
-  args=(-ShareBarShotsRender "$png")
-  [[ $mode == dark ]] && args+=(-ShareBarShotsAppearance dark)
-  [[ -n $row ]] && args+=(-ShareBarShotsMenuRow "$row")
+  args=(-HandoutBarShotsRender "$png")
+  [[ $mode == dark ]] && args+=(-HandoutBarShotsAppearance dark)
+  [[ -n $row ]] && args+=(-HandoutBarShotsMenuRow "$row")
   SHARE_BIN="$MAC/Tests/fixtures/bin/share" SHARE_FAKE_DIR="$RUN" SHARE_FAKE_DELAY=0 \
-    "$APP/Contents/MacOS/ShareBar" "${args[@]}" >"$RUN/app-$label-$mode.log" 2>&1 &
+    "$APP/Contents/MacOS/HandoutBar" "${args[@]}" >"$RUN/app-$label-$mode.log" 2>&1 &
   APP_PID=$!
   local i
   for i in $(seq 1 60); do kill -0 "$APP_PID" 2>/dev/null || break; sleep 0.5; done

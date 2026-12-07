@@ -1,5 +1,5 @@
 import XCTest
-@testable import ShareBarCore
+@testable import HandoutBarCore
 
 /// F2: a cancelled or superseded run's late async result must never write state over a
 /// live run (`SetupWindowModel` reruns Set Up before the old job's block lands).

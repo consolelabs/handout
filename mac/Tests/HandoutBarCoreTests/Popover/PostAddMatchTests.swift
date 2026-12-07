@@ -1,5 +1,5 @@
 import XCTest
-@testable import ShareBarCore
+@testable import HandoutBarCore
 
 /// F4: the post-add URL diff must pick the row the `add` created and never another
 /// member's link, and the poll must outlast the 20 s `profiles` read a `fresh` refresh

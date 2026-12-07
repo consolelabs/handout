@@ -1,5 +1,5 @@
 import XCTest
-@testable import ShareBarCore
+@testable import HandoutBarCore
 
 /// SPEC-009 TASK-4b20: the All links window's model.
 final class AllLinksModelTests: XCTestCase {

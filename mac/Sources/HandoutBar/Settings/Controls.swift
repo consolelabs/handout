@@ -1,4 +1,4 @@
-import ShareBarCore
+import HandoutBarCore
 import SwiftUI
 
 enum SBButtonKind { case normal, primary, destructiveFill, destructiveText }

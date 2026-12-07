@@ -3,10 +3,10 @@
 #
 # Owner decision 2026-11-15: no pointer, key or drag input on the live desktop. Each step file
 # launches the built debug app against the fake CLI (this folder's bin/share) with
-# `-ShareBarShotsScreen "<script>"`; the app runs that script through its own store methods
+# `-HandoutBarShotsScreen "<script>"`; the app runs that script through its own store methods
 # (Settings/ShotsHooks.swift), writes $SHARE_FAKE_DIR/shots-ready, and this script captures the
 # window with `screencapture -l` and kills the app. Light then dark (dark through
-# `-ShareBarShotsAppearance dark`; the machine's appearance never changes).
+# `-HandoutBarShotsAppearance dark`; the machine's appearance never changes).
 #
 # Step file (steps/<name>.shot), one line each, `#` starts a comment:
 #   scenario <name>             a folder of this directory's scenarios/
@@ -48,9 +48,9 @@ build_app() {
   swift build --package-path "$MAC" >/dev/null
   local bin
   bin="$(swift build --package-path "$MAC" --show-bin-path)"
-  [[ -x $bin/ShareBar ]] || die "build did not produce $bin/ShareBar"
+  [[ -x $bin/HandoutBar ]] || die "build did not produce $bin/HandoutBar"
   mkdir -p "$APP/Contents/MacOS"
-  command cp -f "$bin/ShareBar" "$APP/Contents/MacOS/ShareBar"
+  command cp -f "$bin/HandoutBar" "$APP/Contents/MacOS/HandoutBar"
   command cp -f "$MAC/Info.plist" "$APP/Contents/Info.plist"
   /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $BUNDLE_ID" "$APP/Contents/Info.plist"
   codesign --force --sign - "$APP" >/dev/null 2>&1
@@ -87,10 +87,10 @@ capture() { # capture <step file> <light|dark>
   defaults delete "$BUNDLE_ID" >/dev/null 2>&1 || true
 
   local style=()
-  [[ $appearance == dark ]] && style=(-ShareBarShotsAppearance dark)
+  [[ $appearance == dark ]] && style=(-HandoutBarShotsAppearance dark)
   env -u XDG_CONFIG_HOME SHARE_BIN="$HERE/bin/share" SHARE_FAKE_DIR="$RUN_DIR" SHAREBAR_OP_BIN="$HERE/bin/op" \
     SHARE_FAKE_DELAY="${delay:-0.4}" ${hold:+SHARE_FAKE_HOLD_AT=$hold} \
-    "$APP/Contents/MacOS/ShareBar" ${style[@]+"${style[@]}"} -ShareBarShotsScreen "$script" >"$RUN_DIR/app.log" 2>&1 &
+    "$APP/Contents/MacOS/HandoutBar" ${style[@]+"${style[@]}"} -HandoutBarShotsScreen "$script" >"$RUN_DIR/app.log" 2>&1 &
   APP_PID=$!
 
   local waited=0

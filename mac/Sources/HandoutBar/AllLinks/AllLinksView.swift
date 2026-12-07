@@ -1,4 +1,4 @@
-import ShareBarCore
+import HandoutBarCore
 import SwiftUI
 
 /// The All links window (SPEC-009 TASK-4b20, interactions doc 3a): counted tabs, a search that

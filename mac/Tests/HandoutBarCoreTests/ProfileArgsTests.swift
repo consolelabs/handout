@@ -1,5 +1,5 @@
 import XCTest
-@testable import ShareBarCore
+@testable import HandoutBarCore
 
 /// Every per-profile verb the app runs leads with `--profile <name>`, `default` included,
 /// so no call depends on an inherited SHARE_PROFILE.

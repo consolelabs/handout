@@ -1,5 +1,5 @@
 import XCTest
-@testable import ShareBarCore
+@testable import HandoutBarCore
 
 /// SPEC-009 TASK-4b6 and TASK-4b7: the popover's view model.
 final class PopoverViewModelTests: XCTestCase {

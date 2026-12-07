@@ -1,5 +1,5 @@
 import XCTest
-@testable import ShareBarCore
+@testable import HandoutBarCore
 
 /// The health table, the worst-health icon rule, and every header rule in the precedence
 /// order the spec lists: the Working line; `Loading…`; `share CLI not found`;
@@ -60,7 +60,7 @@ final class MenuModelHeaderTests: XCTestCase {
         XCTAssertFalse(model.showCopyInstallCommand)
     }
 
-    func testTopLevelSchemaAboveOneIsTheGlobalUpdateShareBarHeader() {
+    func testTopLevelSchemaAboveOneIsTheGlobalUpdateHandoutBarHeader() {
         let profiles = makeProfiles([
             makeEntry(name: "a", state: makeSnapshot(state: "serving", ready: true)),
         ], schema: 2)

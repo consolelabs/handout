@@ -1,10 +1,10 @@
 import AppKit
-import ShareBarCore
+import HandoutBarCore
 import SwiftUI
 
 /// The popover's one source of truth for the views: the last profiles read, the reducer's
 /// `PopoverState`, and the few view-local flags (tenant menu, focused row, flash). Every
-/// decision is a call into `ShareBarCore`; this class only wires effects to AppKit.
+/// decision is a call into `HandoutBarCore`; this class only wires effects to AppKit.
 @MainActor
 final class PopoverStore: ObservableObject {
     @Published private(set) var profiles: ProfilesSnapshot?

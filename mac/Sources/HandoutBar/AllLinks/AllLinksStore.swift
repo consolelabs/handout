@@ -1,6 +1,6 @@
 import AppKit
 import Combine
-import ShareBarCore
+import HandoutBarCore
 import SwiftUI
 
 /// The All links window's state: a tab, a query and a selection over the popover's last

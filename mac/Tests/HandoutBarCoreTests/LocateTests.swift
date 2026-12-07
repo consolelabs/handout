@@ -1,5 +1,5 @@
 import XCTest
-@testable import ShareBarCore
+@testable import HandoutBarCore
 
 final class LocateTests: XCTestCase {
     func testSHARE_BINWinsOutrightNoExistenceCheck() {

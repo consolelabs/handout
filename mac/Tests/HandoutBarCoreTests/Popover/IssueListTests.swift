@@ -1,5 +1,5 @@
 import XCTest
-@testable import ShareBarCore
+@testable import HandoutBarCore
 
 /// SPEC-009 TASK-4b8: the needs-a-look model, one line per row of the interactions doc section 4.
 final class IssueListTests: XCTestCase {

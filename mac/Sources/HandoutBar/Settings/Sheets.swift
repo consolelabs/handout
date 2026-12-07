@@ -1,5 +1,5 @@
 import AppKit
-import ShareBarCore
+import HandoutBarCore
 import SwiftUI
 
 /// The scrim and the card of whichever sheet is open (D2). The card hangs from the top, like

@@ -1,5 +1,5 @@
 import XCTest
-@testable import ShareBarCore
+@testable import HandoutBarCore
 
 /// SPEC-009 TASK-4b19: the Members tab's list model, its row menu and its argv.
 final class MembersModelTests: XCTestCase {

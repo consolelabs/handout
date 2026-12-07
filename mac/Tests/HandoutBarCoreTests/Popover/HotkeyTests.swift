@@ -1,6 +1,6 @@
 import Carbon.HIToolbox
 import XCTest
-@testable import ShareBarCore
+@testable import HandoutBarCore
 
 /// SPEC-009 TASK-4b13: Control-Option-S.
 final class HotkeyTests: XCTestCase {

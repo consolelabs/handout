@@ -1,5 +1,5 @@
 import XCTest
-@testable import ShareBarCore
+@testable import HandoutBarCore
 
 /// F1: the quit-time undo commit must reach the CLI even while `MutationQueue` is busy;
 /// pending removes chained behind an in-flight verb (a gated `add --access` can wait on

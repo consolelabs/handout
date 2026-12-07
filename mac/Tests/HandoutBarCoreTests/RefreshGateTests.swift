@@ -1,5 +1,5 @@
 import XCTest
-@testable import ShareBarCore
+@testable import HandoutBarCore
 
 /// `RefreshGate` decides whether a refresh trigger starts a `profiles` run now, and
 /// whether a `fresh` request that arrived mid-run gets its own run when that one ends.

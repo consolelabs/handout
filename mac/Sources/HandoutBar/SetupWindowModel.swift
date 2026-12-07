@@ -1,8 +1,8 @@
 import Foundation
-import ShareBarCore
+import HandoutBarCore
 import os
 
-private let setupLogger = Logger(subsystem: ShareBarIdentity.bundleID, category: "setup")
+private let setupLogger = Logger(subsystem: HandoutBarIdentity.bundleID, category: "setup")
 
 /// Drives the setup window's SwiftUI view: field state, the running `CLIJob`, and the
 /// streamed log. `onFinished` fires once when the run completes (success or failure); the

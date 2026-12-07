@@ -1,5 +1,5 @@
 import XCTest
-@testable import ShareBarCore
+@testable import HandoutBarCore
 
 /// Popover design parity: the trailing age of a link row (`1d`, `8d`), SPEC-009 `### Components & states`
 /// ("Link row: ... relative age"). The CLI reports the day a link was added; the age is built from it.

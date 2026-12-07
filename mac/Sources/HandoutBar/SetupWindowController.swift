@@ -1,10 +1,10 @@
 import AppKit
 import SwiftUI
 import ServiceManagement
-import ShareBarCore
+import HandoutBarCore
 import os
 
-private let setupWindowLogger = Logger(subsystem: ShareBarIdentity.bundleID, category: "setup")
+private let setupWindowLogger = Logger(subsystem: HandoutBarIdentity.bundleID, category: "setup")
 
 /// Owns the setup window's lifecycle: activation policy, and the single shared instance
 /// `AppDelegate.applicationWillTerminate` reaches to kill a running setup before the app

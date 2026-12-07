@@ -1,5 +1,5 @@
 import XCTest
-@testable import ShareBarCore
+@testable import HandoutBarCore
 
 /// #92: the popover's row menu shows `handout hits <id>` for an own machine link, the
 /// same answer the classic menu's hits item gave.

@@ -1,4 +1,4 @@
-import ShareBarCore
+import HandoutBarCore
 import SwiftUI
 
 /// Header, search, scope, the recent list, "Show all N links…" and the footer.

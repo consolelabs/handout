@@ -4,7 +4,7 @@ import os
 import Darwin
 #endif
 
-private let logger = Logger(subsystem: ShareBarIdentity.bundleID, category: "cli")
+private let logger = Logger(subsystem: HandoutBarIdentity.bundleID, category: "cli")
 
 /// Locates, spawns, and runs the `handout` CLI (or its `share` alias). This is the only place that knows how to find
 /// or talk to the binary; everything else in the app goes through it.

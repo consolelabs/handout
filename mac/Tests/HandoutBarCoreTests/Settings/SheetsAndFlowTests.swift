@@ -1,5 +1,5 @@
 import XCTest
-@testable import ShareBarCore
+@testable import HandoutBarCore
 
 /// SPEC-009 TASK-4b16 (sheets) and TASK-4b18 (journaled flows).
 final class SheetsAndFlowTests: XCTestCase {

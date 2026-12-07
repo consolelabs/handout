@@ -1,5 +1,5 @@
 import XCTest
-@testable import ShareBarCore
+@testable import HandoutBarCore
 
 /// SPEC-010 DEC-21: a stopped op's `rerun_argv` / `rollback_argv` run by exec with no shell,
 /// and only after the verb and the profile check out.

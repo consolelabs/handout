@@ -1,10 +1,10 @@
 #if DEBUG
 import AppKit
-import ShareBarCore
+import HandoutBarCore
 import SwiftUI
 
 /// The screenshot harness's in-app test hooks (owner decision 2026-11-15: no pointer or key
-/// input on the live desktop). `-ShareBarShotsScreen "<step>,<step>,..."` runs the steps in
+/// input on the live desktop). `-HandoutBarShotsScreen "<step>,<step>,..."` runs the steps in
 /// order through the store's own methods, the ones a click calls, then writes
 /// `$SHARE_FAKE_DIR/shots-ready` so `Tests/fixtures/settings/run-shots.sh` can capture the
 /// window. A release build never compiles this file.
@@ -25,7 +25,7 @@ enum ShotsHooks {
     private static var captureAllLinks = false
 
     static func installIfRequested() {
-        guard let script = UserDefaults.standard.string(forKey: "ShareBarShotsScreen"), !script.isEmpty else { return }
+        guard let script = UserDefaults.standard.string(forKey: "HandoutBarShotsScreen"), !script.isEmpty else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
             Task { @MainActor in await run(script) }
         }

@@ -1,5 +1,5 @@
 import AppKit
-import ShareBarCore
+import HandoutBarCore
 import SwiftUI
 
 /// Owns the one Settings window (SPEC-009 `### Layout & structure`): 620 pt wide, icon tabs,

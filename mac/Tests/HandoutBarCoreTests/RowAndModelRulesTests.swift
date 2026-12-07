@@ -1,5 +1,5 @@
 import XCTest
-@testable import ShareBarCore
+@testable import HandoutBarCore
 
 final class RowAndModelRulesTests: XCTestCase {
     // MARK: - Trailing text

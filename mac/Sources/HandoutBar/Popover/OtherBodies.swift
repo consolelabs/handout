@@ -1,4 +1,4 @@
-import ShareBarCore
+import HandoutBarCore
 import SwiftUI
 
 /// The needs-a-look view: lines grouped by tenant, the current tenant first, one action each.
