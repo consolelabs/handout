@@ -2582,9 +2582,9 @@ if [[ -s $main_bin ]]; then
   compat_run() { # compat_run <bin> <tag>: one install's whole verb set under one HOME, artifacts into $WORK/compat-<tag>
     local bin=$1 out="$WORK/compat-$2"
     rm -rf "$CHOME" "$out" 2>/dev/null; mkdir -p "$CHOME" "$out"
-    # R1a: "new" runs on an existing share-era install (SPEC-012 LG-03), so it resolves the same
-    # names and must produce the same artifacts byte for byte, modulo the renamed messages
-    [[ $2 == new ]] && { mkdir -p "$CHOME/.config/share"; : >"$CHOME/.config/share/config"; }
+    # both binaries run on an existing share-era install (SPEC-012 LG-03): an R1a binary then resolves
+    # the share-era names, as a pre-R1a one always does, so the two write to the same paths
+    mkdir -p "$CHOME/.config/share"; : >"$CHOME/.config/share/config"
     local envs=(
       -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND -u XDG_CONFIG_HOME
       "HOME=$CHOME" SHARE_TUNNEL=1 SHARE_LIVE_CHECK=0 SHARE_CLIPBOARD=0
@@ -2612,6 +2612,7 @@ if [[ -s $main_bin ]]; then
     done
     find "$out" -name '*.bak' -delete 2>/dev/null; true
   }
+  main_pre_r1a=1; grep -q 'HANDOUT_ROOT' "$main_bin" && main_pre_r1a=0   # origin/main carries R1a once the rename wave lands
   compat_run "$main_bin" main
   compat_run "$SH" new
   check "row 1: ls tags each link (machine or live), its type, and by=" "$(grep -c . "$WORK/compat-new/index.tsv") 1" \
@@ -2634,7 +2635,7 @@ if [[ -s $main_bin ]]; then
   }
   for c in main new; do   # the listing additions are the one allowed difference, with the groundwork's additive state keys
     caddy_norm "$WORK/compat-$c/Caddyfile"
-    if [[ $c == main ]]; then   # main may predate the rename: its messages name share where this one names handout
+    if [[ $c == main && $main_pre_r1a == 1 ]]; then   # a baseline that predates the rename: its messages name share where this one names handout
       for f in "$WORK/compat-main"/*.out "$WORK/compat-main"/*.err; do [[ -f $f ]] && rename_norm <"$f" >"$f.n" && mv -f "$f.n" "$f"; done
     fi
     sed -i.bak -E 's/^(machine|live|cloud) +[a-z]+ +by=[a-z0-9.-]+  (https:)/\2/' "$WORK/compat-$c/ls.out"
@@ -2644,8 +2645,8 @@ if [[ -s $main_bin ]]; then
     find "$WORK/compat-$c" -name 'add-*.err' -exec sed -i.bak -E '/^handout: expires /d' {} + 2>/dev/null
     jq -S 'del(.r2, .storage_default, .cloud_error, .cloud_more, .codes_v, .role, .tier, .ops, .serve, .access_inflight, .access_bad, .token, .compat, .paths) | .shares |= map(del(.storage, .type, .by, .link_state, .reason))' "$WORK/compat-$c/state.out" >"$WORK/compat-$c/state.tmp" && mv -f "$WORK/compat-$c/state.tmp" "$WORK/compat-$c/state.out"
     jq -S '.profiles |= map(if .state then .state |= (del(.r2, .storage_default, .cloud_error, .cloud_more, .codes_v, .role, .tier, .ops, .serve, .access_inflight, .access_bad, .token, .compat, .paths) | .shares |= map(del(.storage, .type, .by, .link_state, .reason))) else . end)' "$WORK/compat-$c/profiles.out" >"$WORK/compat-$c/p.tmp" && mv -f "$WORK/compat-$c/p.tmp" "$WORK/compat-$c/profiles.out"
-    if [[ $c == new ]]; then   # R1a: new service files carry BOTH env spellings (SHARE_* and HANDOUT_*); the extra HANDOUT_ keys are the one allowed addition
-      find "$WORK/compat-new" -type f -exec sed -i.bak -e '/<key>HANDOUT_[A-Z_]*<\/key>/d' -e 's/ "HANDOUT_[A-Z_0-9]*=[^"]*"//g' {} + 2>/dev/null
+    if [[ $c == new || $main_pre_r1a == 0 ]]; then   # R1a: R1a service files carry BOTH env spellings (SHARE_* and HANDOUT_*); the extra HANDOUT_ keys are the one allowed addition
+      find "$WORK/compat-$c" -type f -exec sed -i.bak -e '/<key>HANDOUT_[A-Z_]*<\/key>/d' -e 's/ "HANDOUT_[A-Z_0-9]*=[^"]*"//g' {} + 2>/dev/null
     fi
     # another allowed difference: svc_path (TASK-7b) now walks the caller's own PATH directories in
     # their own order instead of resolving each tool from a fixed list, so a plist's baked PATH value
