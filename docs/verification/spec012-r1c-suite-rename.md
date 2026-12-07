@@ -174,3 +174,7 @@ The first `scripts/check.sh` run went red on `shellcheck: findings at severity w
 - `ci-changes-test.sh` always exits 0 by design and is not wired into CI. A broken path shows as a `FAIL` line, and only the printed lines were checked.
 - `docs/setup.md` and `docs/how-it-works.md` still show share-era paths and labels in their tables, with one note on top. A full rewrite is not in this PR.
 - The 47 UML PNGs are not regenerated. The text sources say Handout Bar.
+
+## Rollback
+
+Revert the squash commit of this PR. Nothing outside the repo changes: no deployed Worker, no on-disk format, no Keychain item, no service label and no live install is touched. `bin/handout` is not in the diff, so a revert restores only the old suite name, the old variable names in the tests and scripts, and the old doc text.
