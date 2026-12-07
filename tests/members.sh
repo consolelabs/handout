@@ -1757,11 +1757,11 @@ for a in "resume an" "rotate an" "add di" "sync --rebind"; do
   check "member $a on an older Worker is refused worker_mismatch before any write" "1 worker_mismatch 0 [] paused" "$(ed_stop $a)"
 done
 # a live lease holder may be the setup that brings the Worker up to date: the verb waits for it, then tests again before its first record write
-mx_load edw; mv "$MX_ROOT/ops" "$MX/ops.$RANDOM" 2>/dev/null; mx_lease other-host:1 setup-r2 - 8
+mx_load edw; mv "$MX_ROOT/ops" "$MX/ops.$RANDOM" 2>/dev/null; mx_lease otherhost:4242:0badf00d setup-r2 - 8
 ( sleep 3; rm -f "$MX_DRY/lock/admin" ) & lp=$!
 out=$(MX_LEASE_WAIT=30; ed_stop resume an); wait "$lp"
-check "resume behind a live lease waits; the Worker is still older, so it is refused with the record, journal and lease clean" "1 worker_mismatch [] paused 0" \
-  "$(awk '{print $1, $2, $4, $5}' <<<"$out") $(grep -c '^PUT u/' "$MX_LOG")"
+check "resume behind a live lease waits; the Worker is still older, so it is refused with the record, journal and lease clean" "1 worker_mismatch [] paused 0 1" \
+  "$(awk '{print $1, $2, $4, $5}' <<<"$out") $(grep -c '^PUT u/' "$MX_LOG") $(grep -c '^PUT lock/admin' "$MX_LOG")"
 mx_load edw; mv "$MX_ROOT/ops" "$MX/ops.$RANDOM" 2>/dev/null; rm -f "$MX_DRY/lock/admin"
 out=$(SHARE_TEST_MEMBER_IDS=m-ed-ddddddd1 mxa member add ed --cloud 2>&1); rc=$?
 check "member add --cloud deploys nothing, so it still works" "0 invited" "$rc $(ed_rec m-ed-ddddddd1)"

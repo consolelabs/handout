@@ -7055,7 +7055,7 @@ mb_pair_guard() { # mb_pair_guard pre|lease|deploy: the deployed Worker is the o
   pair="$(jq -r '[(.result.bindings[] | select(.name == "VERSION") | .text), (.result.bindings[] | select(.name == "SHA") | .text)] | join(" ")' <<<"$mc_settings")"
   [[ $pair != "$WORKER_VERSION $WORKER_SHA" ]] || { mb_keep_code=0; return 0; }
   [[ $mb_keep_code == 0 ]] || return 0
-  case $1 in pre) lease_read; ! lease_live || return 0 ;; lease) lease_release; op_done ;; esac
+  case $1 in pre) lease_read; ! lease_live || return 0 ;; lease) op_done ;; esac
   die_code worker_mismatch "Worker $mc_worker is $pair; this handout ships $WORKER_VERSION $WORKER_SHA, and a member verb never changes the Worker's code; nothing $([[ $1 != deploy ]] || echo "more ")was changed" "$me setup $host_name --r2 --bucket $r2_bucket"
 }
 mb_patch() { # the deployed Worker with r2_carry as its member bindings and a new DEPLOY nonce: a settings PATCH, so the code, SALT and every other binding
