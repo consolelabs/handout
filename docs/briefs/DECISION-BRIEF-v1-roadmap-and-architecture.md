@@ -1,6 +1,6 @@
 # Decision brief: the road from v0.10.0 to v1.0
 
-Status: DRAFT for Han, 2026-12-07. Nothing here is decided, priced or built. Grounded in `main` at `fc3405a` (PR #98 merged).
+Status: LOCKED by Han on 2026-12-07 (defaults 1A 2A 3B 4A 5B 6B; v0.11 stabilization approved).
 
 **The short answer:** keep the bash CLI, fix the two data-loss bugs first, correct the "unguessable" claim, and launch self-hosted and free. Do not rewrite, host or price anything before v1.0. Six calls need you. They are in the [checklist](#decision-checklist-for-han) at the end, and one short reply locks them.
 
