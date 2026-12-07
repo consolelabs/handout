@@ -7046,12 +7046,17 @@ invite_open() { # invite_open <code> <sealed> <mac>: the plaintext on stdout; a 
 # --- one deploy for a member verb: settings read under the lease (DEC-62), carry-forward plus this verb's delta only (invariant 2) ---
 r2_carry_force=0
 mb_keep_code=0   # 1: this verb may run on a Worker of another version, whose code its deploy keeps
-mb_pair_guard() { # the deployed Worker (mc_settings) is the one this handout ships, else worker_mismatch. The verbs that add or restore access (a machine
-  # add, resume, rotate, sync --rebind) call it before their first write. The ones that cut access off, or seldom deploy (rm, pause, invite, sync), keep the code
-  local pair; pair="$(jq -r '[(.result.bindings[] | select(.name == "VERSION") | .text), (.result.bindings[] | select(.name == "SHA") | .text)] | join(" ")' <<<"$mc_settings")"
+mb_pair_guard() { # mb_pair_guard pre|lease|deploy: the deployed Worker is the one this handout ships, else worker_mismatch. The verbs that add or restore
+  # access (a machine add, resume, rotate, sync --rebind) call it before their first write: pre, where a live lease holder may be the setup --r2 that
+  # brings the Worker up to date, so the verb goes on and waits for it; then lease, on settings read again. The verbs that cut access off, or
+  # seldom deploy (rm, pause, invite, sync), run on a Worker of another version and keep its code
+  local pair
+  [[ $1 != lease ]] || mb_settings_reread
+  pair="$(jq -r '[(.result.bindings[] | select(.name == "VERSION") | .text), (.result.bindings[] | select(.name == "SHA") | .text)] | join(" ")' <<<"$mc_settings")"
   [[ $pair != "$WORKER_VERSION $WORKER_SHA" ]] || { mb_keep_code=0; return 0; }
-  [[ $mb_keep_code == 1 ]] ||
-    die_code worker_mismatch "Worker $mc_worker is $pair; this handout ships $WORKER_VERSION $WORKER_SHA, and a member verb never changes the Worker's code; nothing ${1:-}was changed" "$me setup $host_name --r2 --bucket $r2_bucket"
+  [[ $mb_keep_code == 0 ]] || return 0
+  case $1 in pre) lease_read; ! lease_live || return 0 ;; lease) lease_release; op_done ;; esac
+  die_code worker_mismatch "Worker $mc_worker is $pair; this handout ships $WORKER_VERSION $WORKER_SHA, and a member verb never changes the Worker's code; nothing $([[ $1 != deploy ]] || echo "more ")was changed" "$me setup $host_name --r2 --bucket $r2_bucket"
 }
 mb_patch() { # the deployed Worker with r2_carry as its member bindings and a new DEPLOY nonce: a settings PATCH, so the code, SALT and every other binding
   # stay (type inherit; a binding the list leaves out goes)
@@ -7076,7 +7081,7 @@ mb_deploy() { # mb_deploy <jq over the carried bindings>: skipped when the delta
   r2_api GET "/accounts/$acct/workers/scripts/$mc_worker/settings"
   [[ $cf_code == 200 ]] || die "reading Worker $mc_worker's settings answered HTTP $cf_code; rerun the same verb"
   mc_settings=$cf_body
-  mb_pair_guard "more "   # again under the lease
+  mb_pair_guard deploy
   r2_carry_read "$cf_body"
   r2_carry_force=1; r2_carry_fresh "/accounts/$acct/workers/scripts/$mc_worker/settings"; r2_carry_force=0
   r2_carry_services
@@ -7157,13 +7162,14 @@ cmd_member_add() {
   member_minter=1; member_context add
   local rid="" rst="" want=$mmode
   member_add_guard
-  [[ $mmode != machine ]] || mb_pair_guard
+  [[ $mmode != machine ]] || mb_pair_guard pre
   [[ -z $rid ]] || echo "member:     resuming $name ($rid, $rst)"
   op_begin member-add member add ${argv[@]+"${argv[@]}"} ${member_tenant:+--tenant "$member_tenant"}
   op_step 1
   lease_take add "${rid:-$name}"
   mb_settings_reread; ( member_add_guard ) || { op_done; exit 1; }   # the refusals again on what the lease holder sees now
   member_add_guard
+  [[ $mmode != machine ]] || mb_pair_guard lease
   # step 2: the record, If-None-Match; an adding or invited record of the name resumes with its member_id
   op_step 2
   if [[ -z $rid ]]; then
@@ -7355,10 +7361,11 @@ cmd_member_sync() { # deploy wins for admin-set state, only from active, pausing
   local rebind=0 a l id st sx bound isp add_p="" add_b="" now
   for a in "$@"; do case $a in --rebind) rebind=1 ;; *) die "usage: handout member sync [--rebind] [--tenant <host>]" ;; esac; done
   member_context sync
-  if [[ $rebind == 1 ]]; then mb_pair_guard; else mb_keep_code=1; fi
+  if [[ $rebind == 1 ]]; then mb_pair_guard pre; else mb_keep_code=1; fi
   op_begin member-sync member sync "$@" ${member_tenant:+--tenant "$member_tenant"}
   op_step 1
   lease_take sync "-"
+  [[ $rebind == 0 ]] || mb_pair_guard lease
   mb_report
   op_step 2
   while IFS=$'\t' read -r id st sx bound isp; do
@@ -7663,9 +7670,10 @@ mb_pause_resume() { # the member's 8-hex suffix into PAUSED (pause) or out of it
   local verb=$1 ing delta; shift
   mb_args "$verb" "usage: handout member $verb <name|member_id> [--tenant <host>]" "$@"
   member_context "$verb"
-  if [[ $verb == pause ]]; then mb_keep_code=1; else mb_pair_guard; fi
+  if [[ $verb == pause ]]; then mb_keep_code=1; else mb_pair_guard pre; fi
   mb_pre "$verb" "$mb_who"
   mb_take "$verb" "$@"
+  [[ $verb == pause ]] || mb_pair_guard lease
   ing="$(mb_ing "$verb")"
   # step 2: pausing or resuming (prev_status written from active or paused, never on a rerun: DEC-41)
   reg_step "$verb" "$ing" 2
@@ -7811,9 +7819,10 @@ cmd_member_rotate() { # a new tunnel and VPC Service of the next rotation, the s
   # ends invited with prev_status kept, so the re-join restores it (DEC-30); a forged rotation hides no old tunnel (every one of the suffix goes)
   local argv=("$@") rot hi tname sid port k id
   mb_args rotate "usage: handout member rotate <name|member_id> [--tenant <host>]" "$@"
-  member_minter=1; member_context rotate; mb_pair_guard
+  member_minter=1; member_context rotate; mb_pair_guard pre
   mb_pre rotate "$mb_who"
   mb_take rotate ${argv[@]+"${argv[@]}"}
+  mb_pair_guard lease
   # step 2: rotating, with the next rotation: above the record's and above every name on the account. Only a rerun of this machine's own dead
   # rotate of this member (its journal) keeps the rotation the record holds: u/ is member-writable, so a forged rotating record would otherwise
   # point it at the live tunnel
