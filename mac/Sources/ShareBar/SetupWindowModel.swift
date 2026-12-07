@@ -24,6 +24,8 @@ final class SetupWindowModel: ObservableObject, @unchecked Sendable {
     @Published var statusLine: String = ""
 
     private var job: CLIJob?
+    /// F2: a cancelled or superseded run's late result must not write over a live run.
+    private var runs = RunCounter()
     var onFinished: ((Bool) -> Void)?
 
     /// `host` prefills the hostname field: rerunning `share setup <host>` is the recovery
@@ -48,6 +50,7 @@ final class SetupWindowModel: ObservableObject, @unchecked Sendable {
         isRunning = true
         statusLine = "Working…"
         log = ""
+        let ticket = runs.begin()
         let args = ProfileArgs.setup(profile, host: hostname, quick: quickMode)
         setupLogger.log("setup start args=\(args.joined(separator: " "), privacy: .private)")
 
@@ -62,10 +65,10 @@ final class SetupWindowModel: ObservableObject, @unchecked Sendable {
             let result = await job.result
             guard let self else { return }
             DispatchQueue.main.async {
-                // A job that was already cancelled has cleared `self.job` and flipped
-                // `isRunning` back to false; its result still arrives here asynchronously
-                // and must not overwrite the cancelled-state message with a stale exit code.
-                guard self.isRunning else { return }
+                // A job that was cancelled or superseded by a rerun carries a stale
+                // ticket: its late result must not overwrite state or fire `onFinished`
+                // (F2; the old `isRunning` guard passed when a rerun had already begun).
+                guard self.runs.current(ticket) else { return }
                 self.isRunning = false
                 self.job = nil
                 let success = result.status == 0
@@ -91,6 +94,7 @@ final class SetupWindowModel: ObservableObject, @unchecked Sendable {
     func terminateRunningJob() {
         guard isRunning, let job else { return }
         job.cancel()
+        runs.abandon()
         isRunning = false
         self.job = nil
     }

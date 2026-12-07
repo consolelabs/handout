@@ -80,11 +80,14 @@ final class StatusItemController: NSObject, @unchecked Sendable {
     /// Non-nil while the latest refresh failed; beside a kept `currentProfiles` it marks
     /// the snapshot stale (slashed icon, publish button names the profile).
     private var currentFailure: Failure?
-    private var working: Working?
+    /// F3: the Working header and Stop Waiting state, counted per in-flight mutation so
+    /// one finisher never clears another mutation's indicator or timer.
+    private var mutations = MutationTracker()
+    private var working: Working? { mutations.working }
     private var showStopWaitingItem = false
-    /// True while the running verb is an `add`: Stop Waiting then says what a stopped add
-    /// leaves behind.
-    private var runningIsAdd = false
+    /// True while the verb the queue is running is an `add`: Stop Waiting then says what
+    /// a stopped add leaves behind.
+    private var runningIsAdd: Bool { mutations.runningIsAdd }
     private var stopWaitingTimer: Timer?
     private var checkmarkRevertTimer: Timer?
     private var dropView: DropView?
@@ -802,14 +805,14 @@ final class StatusItemController: NSObject, @unchecked Sendable {
         notPublished: [String]? = nil
     ) async -> Bool {
         let idsBefore: Set<String> = isAdd ? Set(shares(of: profile).map(\.id)) : []
-        runningIsAdd = isAdd
-        beginMutating(gated: args.contains("--access"))
+        let flight = beginMutating(gated: args.contains("--access"), isAdd: isAdd)
         let result = await mutationQueue.run(args)
+        mutations.runReturned(flight)
         let stateResult = await CLI.profiles(fresh: true)
         var readFailed = false
         if case .failure = ProfilesSnapshot.from(stateResult) { readFailed = true }
         applyResult(stateResult)
-        endMutating()
+        endMutating(flight)
         handleOutcome(
             result: result,
             idsBefore: idsBefore,
@@ -832,24 +835,35 @@ final class StatusItemController: NSObject, @unchecked Sendable {
         return currentProfiles?.profiles.first { $0.name == profile }
     }
 
-    private func beginMutating(gated: Bool) {
-        working = gated ? .gatedAdd : .plain
-        showStopWaitingItem = false
-        rebuildModel()
-        stopWaitingTimer?.invalidate()
-        let timer = Timer(timeInterval: StopWaiting.delay, repeats: false) { [weak self] _ in
-            self?.showStopWaitingItem = true
-            self?.rebuildModel()
+    /// Begins a mutation and returns its flight id. The Working header and the 60 s
+    /// Stop Waiting timer are made on the idle->busy edge only: an overlapping mutation
+    /// shares them and the first finisher must not clear them (F3).
+    private func beginMutating(gated: Bool, isAdd: Bool) -> Int {
+        let wasIdle = !mutations.inFlight
+        let flight = mutations.begin(isAdd: isAdd, gated: gated)
+        if wasIdle {
+            showStopWaitingItem = false
+            stopWaitingTimer?.invalidate()
+            let timer = Timer(timeInterval: StopWaiting.delay, repeats: false) { [weak self] _ in
+                self?.showStopWaitingItem = true
+                self?.rebuildModel()
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            stopWaitingTimer = timer
         }
-        RunLoop.main.add(timer, forMode: .common)
-        stopWaitingTimer = timer
+        rebuildModel()
+        return flight
     }
 
-    private func endMutating() {
-        working = nil
-        showStopWaitingItem = false
-        stopWaitingTimer?.invalidate()
-        stopWaitingTimer = nil
+    /// Ends this flight only; the header and timer clear when the last in-flight
+    /// mutation ends.
+    private func endMutating(_ flight: Int) {
+        mutations.end(flight)
+        if !mutations.inFlight {
+            showStopWaitingItem = false
+            stopWaitingTimer?.invalidate()
+            stopWaitingTimer = nil
+        }
         rebuildModel()
     }
 

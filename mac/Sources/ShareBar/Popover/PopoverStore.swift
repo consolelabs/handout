@@ -19,6 +19,8 @@ final class PopoverStore: ObservableObject {
     @Published private(set) var keyboardFocus = false
     @Published private(set) var flashRow: String?
     @Published private(set) var hoveredRow: String?
+    /// The open row menu's visits line (#92), nil while `handout hits` still runs.
+    @Published private(set) var hitsLine: String?
     /// The search field has focus (⌃⌥S, or a click in it).
     @Published var searchFocused = false
     /// The journal step name of each file being published, for the placeholder row.
@@ -166,6 +168,7 @@ final class PopoverStore: ObservableObject {
     func send(_ event: PopoverEvent) {
         let result = state.reduceRestoringFocus(event)
         state = result.state
+        if menuRowID == nil { cancelHits() }
         run(result.effects)
     }
 
@@ -221,7 +224,43 @@ final class PopoverStore: ObservableObject {
         tenantMenuOpen = false
         focusedRow = id
         send(.openMenu(id: id))
+        startHits(for: id)
     }
+
+    /// The menu's visits line for `row`, or nil when the menu must not show one.
+    /// Before the `hits` call answers it is the loading line.
+    func hitsLineText(for row: RowModel) -> String? {
+        guard HitsLine.offered(for: row) else { return nil }
+        return hitsLine ?? HitsLine.loading
+    }
+
+    /// Runs `handout hits <id>` for the open menu's row. One call at a time; a
+    /// superseded or stale result is discarded (the generation check) so a menu that
+    /// already closed never gets a line written back.
+    private func startHits(for id: String) {
+        cancelHits()
+        guard let row = row(id), HitsLine.offered(for: row) else { return }
+        hitsGeneration += 1
+        let generation = hitsGeneration
+        let job = CLI.spawnCancellable(ProfileArgs.hits(row.profile, id: row.id)) { _ in }
+        hitsJob = job
+        Task { @MainActor [weak self] in
+            let result = await job.result
+            guard let self, self.hitsGeneration == generation else { return }
+            self.hitsJob = nil
+            self.hitsLine = result.hitsText
+        }
+    }
+
+    private func cancelHits() {
+        hitsGeneration += 1
+        hitsJob?.cancel()
+        hitsJob = nil
+        hitsLine = nil
+    }
+
+    private var hitsJob: CLIJob?
+    private var hitsGeneration = 0
 
     func closeMenu() { send(.menuClosed) }
 
@@ -307,6 +346,7 @@ final class PopoverStore: ObservableObject {
 
     /// The popover closed, or the app is quitting: every pending undo commits at once.
     func closed(commitSynchronously: Bool = false) {
+        cancelHits()
         visible = false
         tenantMenuOpen = false
         searchFocused = false
@@ -315,7 +355,9 @@ final class PopoverStore: ObservableObject {
             send(.popoverClosed)
             return
         }
-        // The app is quitting: the calls must finish before the process ends, within one bound.
+        // The app is quitting: the calls must finish before the process ends, within one
+        // bound. They spawn directly, never through `runCLI`'s queue: chained behind an
+        // in-flight verb (a gated add can wait minutes) they would be dropped here (F1).
         let result = state.reduce(.close)
         state = result.state
         let calls = result.effects.compactMap { effect -> [String]? in
@@ -324,9 +366,8 @@ final class PopoverStore: ObservableObject {
         }
         guard !calls.isEmpty else { return }
         let done = DispatchSemaphore(value: 0)
-        let run = runCLI
         Task.detached {
-            for argv in calls { _ = await run(argv) }
+            await QuitCommit.run(calls)
             done.signal()
         }
         _ = done.wait(timeout: .now() + 10)
@@ -418,12 +459,18 @@ final class PopoverStore: ObservableObject {
         profiles?.profiles.first { $0.name == profile }?.state?.shares ?? []
     }
 
-    /// Waits for the post-publish re-read (a few polls), then returns the row it added.
+    /// Waits for the post-publish re-read, then returns the row it added. The match is
+    /// by file name, preferring the viewer's own row: another member's publish in the
+    /// same window must never land on the pasteboard, and the poll covers the `fresh`
+    /// refresh's 20 s `profiles` read instead of giving up at 3 s (F4).
     private func newRowURL(profile: String, before: Set<String>, title: String) async -> (id: String, url: String)? {
-        for _ in 0..<12 {
-            try? await Task.sleep(nanoseconds: 250_000_000)
-            let added = rows(of: profile).filter { !before.contains($0.id) }
-            if let share = added.first(where: { $0.name == title }) ?? added.first { return (share.id, share.url) }
+        for _ in 0..<PostAddMatch.pollAttempts {
+            try? await Task.sleep(nanoseconds: PostAddMatch.pollIntervalNanos)
+            let entry = profiles?.profiles.first { $0.name == profile }
+            let role = Role(raw: entry?.state?.role)
+            if let share = PostAddMatch.pick(before: before, after: entry?.state?.shares ?? [], title: title, state: entry?.state, role: role) {
+                return (share.id, share.url)
+            }
         }
         return nil
     }
