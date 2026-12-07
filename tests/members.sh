@@ -1761,7 +1761,7 @@ mx_load edw; mv "$MX_ROOT/ops" "$MX/ops.$RANDOM" 2>/dev/null; mx_lease otherhost
 ( sleep 3; rm -f "$MX_DRY/lock/admin" ) & lp=$!
 out=$(MX_LEASE_WAIT=30; ed_stop resume an); wait "$lp"
 check "resume behind a live lease waits; the Worker is still older, so it is refused with the record, journal and lease clean" "1 worker_mismatch [] paused 0 1" \
-  "$(awk '{print $1, $2, $4, $5}' <<<"$out") $(grep -c '^PUT u/' "$MX_LOG") $(grep -c '^PUT lock/admin' "$MX_LOG")"
+  "$(awk '{print $1, $2, $4, $5}' <<<"$out") $(grep -c '^PUT u/' "$MX_LOG") $(grep -q '^PUT lock/admin' "$MX_LOG" && echo 1)"   # a lease released between the read and the list costs one retry
 mx_load edw; mv "$MX_ROOT/ops" "$MX/ops.$RANDOM" 2>/dev/null; rm -f "$MX_DRY/lock/admin"
 out=$(SHARE_TEST_MEMBER_IDS=m-ed-ddddddd1 mxa member add ed --cloud 2>&1); rc=$?
 check "member add --cloud deploys nothing, so it still works" "0 invited" "$rc $(ed_rec m-ed-ddddddd1)"
