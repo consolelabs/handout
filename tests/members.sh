@@ -29,7 +29,7 @@ printf '#!/bin/bash\nexit 0\n' >"$MX/bin/cloudflared"
 chmod +x "$MX/bin/security" "$MX/bin/trash" "$MX/bin/cloudflared"
 mx_env=()   # extra VAR=value pairs for the next mxa call (cleared by mxa)
 mxa() { # mxa <verb...>: the tenant origin profile ten of mx.example.test, R2 and Access dry; the admin token unless MX_TOK=- , the minter unless MX_MINT=-
-  local e=(env -u SHARE_ROOT -u SHARE_CONFIG_DIR -u SHARE_PORT -u SHARE_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u SHARE_BACKEND -u CLOUDFLARE_API_TOKEN -u SHARE_MINTER_TOKEN
+  local e=(env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND -u CLOUDFLARE_API_TOKEN -u SHARE_MINTER_TOKEN -u HANDOUT_MINTER_TOKEN
     HOME="$MX_HOME" PATH="${MX_PRE:+$MX_PRE:}$MX/bin:$PATH" SHARE_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$MX_DRY" SHARE_R2_TOKEN=drytoken SHARE_ACCESS_DRY=1 SHARE_ACCESS_POLL=0
     SHARE_R2_WAIT=2 SHARE_HOSTS="$mx_this" SHARE_LEASE_WAIT="${MX_LEASE_WAIT:-2}")
   [[ ${MX_TOK:-} == - ]] || e+=(CLOUDFLARE_API_TOKEN="${MX_TOK:-admintoken}")
@@ -49,9 +49,9 @@ mx_t2() { # mx_fresh, then members on
   mxa setup mx.example.test --r2 --bucket mx-bucket --members --yes >"$MX/setup.out" 2>&1 || { echo "  FAIL  mx_t2: setup --members failed"; cat "$MX/setup.out"; }
   : >"$MX_LOG"
 }
-MXM_HOME="$MX/member"; MXM_ROOT="$MXM_HOME/share"; MXM_CONF="$MXM_HOME/.config/share/config"
+MXM_HOME="$MX/member"; MXM_ROOT="$MXM_HOME/handout"; MXM_CONF="$MXM_HOME/.config/handout/config"
 mxm() { # mxm <verb...>: the default profile of a second machine's HOME (the member), on the same dry bucket and dry Worker; its own Keychain stand-in
-  env -u SHARE_ROOT -u SHARE_CONFIG_DIR -u SHARE_PORT -u SHARE_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u SHARE_BACKEND -u CLOUDFLARE_API_TOKEN -u SHARE_MINTER_TOKEN -u SHARE_HOSTS \
+  env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND -u CLOUDFLARE_API_TOKEN -u SHARE_MINTER_TOKEN -u HANDOUT_MINTER_TOKEN -u SHARE_HOSTS -u HANDOUT_HOSTS \
     HOME="$MXM_HOME" MX_KV="$MX/kv-member" PATH="${MX_PRE:+$MX_PRE:}$MX/bin:$PATH" SHARE_TUNNEL=0 SHARE_JOIN_SERVICE=0 SHARE_CLIPBOARD=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$MX_DRY" SHARE_R2_WAIT=2 \
     SHARE_R2_DRY_WORKER="node $(dirname "$SH")/../tests/worker.mjs --dir $MX_DRY --host mx.example.test" ${mxm_env[@]+"${mxm_env[@]}"} bash "${MXM_SH:-$SH}" "$@"
 }
@@ -82,7 +82,7 @@ mx_err() { head -1 <<<"$1" | sed -n 's/.* err=//p'; }
 mx_body() { sed '1d' <<<"$1"; }
 mx_fn() { mx_env=(SHARE_STATE_FN_WRITE=1); mxa state-fn "$@"; local rc=$?; mx_env=(); return $rc; }
 mxo() { # mxo <verb...>: another admin machine with no profile, --tenant mx.example.test, on the same dry account and bucket
-  env -u SHARE_ROOT -u SHARE_CONFIG_DIR -u SHARE_PORT -u SHARE_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u SHARE_BACKEND -u SHARE_HOSTS \
+  env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND -u SHARE_HOSTS -u HANDOUT_HOSTS \
     HOME="$MX/other" PATH="$MX/bin:$PATH" SHARE_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$MX_DRY" SHARE_R2_WAIT=2 SHARE_LEASE_WAIT="${MX_LEASE_WAIT:-2}" \
     CLOUDFLARE_API_TOKEN=admintoken SHARE_MINTER_TOKEN=mintertoken ${mxo_env[@]+"${mxo_env[@]}"} bash "${MX_SH:-$SH}" member "$@" --tenant mx.example.test
 }
@@ -211,10 +211,10 @@ check "mm seam: SHARE_R2_DRY_WORKER answers a dry redeem through the real Worker
 o=$(mx_env=(SHARE_R2_DRY_WORKER="$wk"); mxa worker-call POST /_share/redeem "$H64" 2>&1)
 check "mm seam: the dry Worker's second redeem of the same object answers 404" "code=404" "$(head -1 <<<"$o")"
 # every seam refuses outside SHARE_TUNNEL=0 and a .test hostname
-o=$(env -u SHARE_ROOT -u SHARE_CONFIG_DIR -u SHARE_HOSTNAME -u XDG_CONFIG_HOME HOME="$MX_HOME" PATH="${MX_PRE:+$MX_PRE:}$MX/bin:$PATH" SHARE_TUNNEL=1 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$MX_DRY" CLOUDFLARE_API_TOKEN=x bash "$SH" --profile ten r2-api POST $A/cfd_tunnel '{"name":"z"}' 2>&1)
-o2=$(env -u SHARE_ROOT -u SHARE_CONFIG_DIR -u SHARE_HOSTNAME -u XDG_CONFIG_HOME HOME="$MX_HOME" PATH="${MX_PRE:+$MX_PRE:}$MX/bin:$PATH" SHARE_TUNNEL=1 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$MX_DRY" SHARE_R2_DRY_WORKER="$wk" bash "$SH" --profile ten worker-call POST /_share/redeem x 2>&1)
-check "mm seam: the dry account and the dry Worker refuse outside SHARE_TUNNEL=0 (no file written)" "1 code=000 1 0" \
-  "$(grep -c 'test seam for SHARE_TUNNEL=0' <<<"$o") $(grep '^code=' <<<"$o2") $(grep -c 'SHARE_R2_DRY_WORKER, with SHARE_TUNNEL=0' <<<"$o2") $(mx_body "$(mx_api GET "$A/cfd_tunnel?name=z&is_deleted=false")" | jq '.result | length')"
+o=$(env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME HOME="$MX_HOME" PATH="${MX_PRE:+$MX_PRE:}$MX/bin:$PATH" SHARE_TUNNEL=1 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$MX_DRY" CLOUDFLARE_API_TOKEN=x bash "$SH" --profile ten r2-api POST $A/cfd_tunnel '{"name":"z"}' 2>&1)
+o2=$(env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME HOME="$MX_HOME" PATH="${MX_PRE:+$MX_PRE:}$MX/bin:$PATH" SHARE_TUNNEL=1 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$MX_DRY" SHARE_R2_DRY_WORKER="$wk" bash "$SH" --profile ten worker-call POST /_share/redeem x 2>&1)
+check "mm seam: the dry account and the dry Worker refuse outside HANDOUT_TUNNEL=0 (no file written)" "1 code=000 1 0" \
+  "$(grep -c 'test seam for HANDOUT_TUNNEL=0' <<<"$o") $(grep '^code=' <<<"$o2") $(grep -c 'HANDOUT_R2_DRY_WORKER, with HANDOUT_TUNNEL=0' <<<"$o2") $(mx_body "$(mx_api GET "$A/cfd_tunnel?name=z&is_deleted=false")" | jq '.result | length')"
 fi
 if section "members: admin context"; then
 mx_load t2
@@ -248,9 +248,9 @@ check "mm MB-04, OT-16: an admin token lacking Connectivity Directory Admin is r
   "$rc $(mx_jcode "$out") $(grep -c '^handout: .*lacks Connectivity Directory Admin' <<<"$out") $(mx_writes)"
 out=$(mx_env=(SHARE_R2_DRY_DENY='API GET */cfd_tunnel*|API GET */connectivity/directory/services*' SHARE_ERROR_JSON=1); mxa member ls 2>&1)
 check "mm TASK-1c1: each missing admin scope is named" "1 admin_token_scope" "$(grep -c '^handout: .*lacks Cloudflare Tunnel Write, Connectivity Directory Admin' <<<"$out") $(mx_jcode "$out")"
-out=$(env -u SHARE_ROOT -u SHARE_CONFIG_DIR -u SHARE_HOSTNAME -u SHARE_PROFILE -u XDG_CONFIG_HOME HOME="$MX/nohome" SHARE_R2_DRY=1 PATH="$MX/bin:$PATH" SHARE_TUNNEL=0 SHARE_ERROR_JSON=1 CLOUDFLARE_API_TOKEN=x bash "$SH" member ls 2>&1); rc=$?
+out=$(env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_PROFILE -u HANDOUT_PROFILE -u XDG_CONFIG_HOME HOME="$MX/nohome" SHARE_R2_DRY=1 PATH="$MX/bin:$PATH" SHARE_TUNNEL=0 SHARE_ERROR_JSON=1 CLOUDFLARE_API_TOKEN=x bash "$SH" member ls 2>&1); rc=$?
 check "mm OT-15: an admin verb with no --tenant on a machine with no profile is refused naming --tenant" "1 member_no_tenant 1" "$rc $(mx_jcode "$out") $(grep -c -- '^handout: .*--tenant <host>' <<<"$out")"
-out=$(env -u SHARE_ROOT -u SHARE_CONFIG_DIR -u SHARE_HOSTNAME -u SHARE_PROFILE -u XDG_CONFIG_HOME HOME="$MX/nohome" SHARE_R2_DRY=1 PATH="$MX/bin:$PATH" SHARE_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$MX_DRY" CLOUDFLARE_API_TOKEN=admintoken bash "$SH" member ls --tenant mx.example.test 2>&1); rc=$?
+out=$(env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_PROFILE -u HANDOUT_PROFILE -u XDG_CONFIG_HOME HOME="$MX/nohome" SHARE_R2_DRY=1 PATH="$MX/bin:$PATH" SHARE_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$MX_DRY" CLOUDFLARE_API_TOKEN=admintoken bash "$SH" member ls --tenant mx.example.test 2>&1); rc=$?
 check "mm OT-15, OT-06: --tenant on a machine with no profile reads the tenant (admin token from the environment)" "0 1" "$rc $(grep -c '^an: \|^no members on mx.example.test' <<<"$out")"
 mx_fresh; : >"$MX_LOG"; out=$(mx_env=(SHARE_ERROR_JSON=1); mxa member ls 2>&1); rc=$?
 check "mm TASK-1c1: a T1 tenant (no members:true) refuses members_off naming setup --members" "1 members_off 1 0" "$rc $(mx_jcode "$out") $(grep -c -- '--members' <<<"$out") $(mx_writes)"
@@ -396,8 +396,8 @@ for order in setup-first add-first; do
   sleep 2; : >"$MX_DRY/.resume"; wait "$pa"; ra=$?; wait "$pb"; rb=$?; rm -f "$MX_DRY/.resume" "$MX_DRY/.paused"
   [[ $ra == 0 && $rb == 0 ]] || { echo "--- CC-14 ($order) setup:"; tail -5 "$MX/cc14a.out"; echo "--- add:"; tail -5 "$MX/cc14b.out"; }   # a red row shows why
   check "mm CC-14 ($order): both finish, two deploys, the end deploy holds an's binding, MEMBERS and PAUSED, and the lease is gone" "0 0 2 1 0" \
-    "$ra $rb $(cat "$MX_LOG" "$MX/other/share/r2-calls.log" 2>/dev/null | grep -c '^API PUT /accounts/acct-dry/workers/scripts/share-mx-example-test$') $(mx_bind | grep -c 'MEMBERS=1 M_aaaaaaa1=[^ ]* PAUSED=\[\]') $([[ -e $MX_DRY/lock/admin ]] && echo 1 || echo 0)"
-  : >"$MX/other/share/r2-calls.log" 2>/dev/null
+    "$ra $rb $(cat "$MX_LOG" "$MX/other/handout/r2-calls.log" 2>/dev/null | grep -c '^API PUT /accounts/acct-dry/workers/scripts/share-mx-example-test$') $(mx_bind | grep -c 'MEMBERS=1 M_aaaaaaa1=[^ ]* PAUSED=\[\]') $([[ -e $MX_DRY/lock/admin ]] && echo 1 || echo 0)"
+  : >"$MX/other/handout/r2-calls.log" 2>/dev/null
 done
 fi
 if section "members: the registry (member_can, reg_status, member ids)"; then
@@ -680,17 +680,17 @@ check "mm RC-15: on a member, an origin v:2 pointer aged 660 s with no local row
 mxj; SHARE_TEST_IDS=c10001 mxm add "$MX/f.txt" >/dev/null 2>&1; SHARE_TEST_IDS=c10002 mxm add "$MX/f.txt" >/dev/null 2>&1; mxm stop >/dev/null 2>&1
 awk -F'\t' 'BEGIN {OFS = "\t"} $1 == "c10001" {$6 = "revoked revoked_by=admin@x.test"} {print}' "$MXM_ROOT/index.tsv" >"$MX/i" && mv "$MX/i" "$MXM_ROOT/index.tsv"
 before="$(mxm state 2>/dev/null | jq -c '[.shares[] | del(.link_state, .reason)]')"
-jq -c '.member.status = "paused"' "$MXM_HOME/.config/share/.health" >"$MX/h" && mv "$MX/h" "$MXM_HOME/.config/share/.health"
+jq -c '.member.status = "paused"' "$MXM_HOME/.config/handout/.health" >"$MX/h" && mv "$MX/h" "$MXM_HOME/.config/handout/.health"
 st="$(mxm state 2>/dev/null)"
 check "mm SV-25: state on a member: the revoked row reads revoked (revoked_by=), the live row of a paused member reads paused; old fields unchanged" \
   "revoked/revoked_by=admin@x.test paused/- 1 paused" \
   "$(jq -r '.shares[] | select(.id == "c10001") | "\(.link_state)/\(.reason // "-")"' <<<"$st") $(jq -r '.shares[] | select(.id == "c10002") | "\(.link_state)/\(.reason // "-")"' <<<"$st") $([[ "$(jq -c '[.shares[] | del(.link_state, .reason)]' <<<"$st")" == "$before" ]] && echo 1) $(jq -r .member.status <<<"$st")"
 # OT-05: a member profile beside another tenant's origin profile; ports are checked across profiles
-mx_load invited; mxm_fresh; mkdir -p "$MXM_HOME/.config/share"
+mx_load invited; mxm_fresh; mkdir -p "$MXM_HOME/.config/handout"
 printf 'hostname=other.example.test\ntunnel_id=tid-o\nhosts=%s\nport=%s\n' "$mx_this" "$MP" >"$MXM_CONF"
 out=$(mx_env=(); mxm_env=(SHARE_ERROR_JSON=1); mxm --profile mem join mx.example.test "$MXC1" 2>&1); rc=$?; mxm_env=()
 check "mm OT-05, OT-04: the invite port is another profile's here: join refuses port_busy, naming member invite --port" "1 port_busy 1 0" \
-  "$rc $(mx_jcode "$out") $(grep -c '^handout: port '"$MP"', which the invite names, is busy here; ask the admin: handout member invite an --port <free port>$' <<<"$out") $([[ -f $MXM_HOME/.config/share/profiles/mem/config ]] && echo 1 || echo 0)"
+  "$rc $(mx_jcode "$out") $(grep -c '^handout: port '"$MP"', which the invite names, is busy here; ask the admin: handout member invite an --port <free port>$' <<<"$out") $([[ -f $MXM_HOME/.config/handout/profiles/mem/config ]] && echo 1 || echo 0)"
 # MB-07: each join refusal by its code; nothing local is kept
 mxj_try() { # mxj_try <label> <code> <prep...>: a fresh member HOME, the invited tenant, the prep, then join; the refusal's code and nothing local
   local label=$1 want=$2; shift 2
@@ -705,15 +705,15 @@ printf '#!/bin/bash\nfor a; do p=$a; done; echo "503 /_share/redeem"; echo "unav
 mxj_env=(SHARE_R2_DRY_WORKER="$MX/bin/wk503"); mxj_try "a redeem answering 503" invite_unavailable :
 mxj_try "a record no longer invited" member_changed eval 'jq -c ".status = \"removing\"" "$MX_DRY/u/m-an-aaaaaaa1.json" >"$MX/r" && mv "$MX/r" "$MX_DRY/u/m-an-aaaaaaa1.json"'
 mxj_try "a mac mismatch (FG-08: a forged envelope)" invite_tampered eval 'f="$MX_DRY/i/$(mx_h $MXC1)"; jq -c ".mac = (\"0\" * 64)" "$f" >"$MX/e" && mv "$MX/e" "$f"'
-mxj_try "a CLI below the marker's min_cli" cli_below_min eval 'mx_load t2; jq -c ".min_cli = \"99.0.0\"" "$MX_DRY/share.json" >"$MX/s" && mv "$MX/s" "$MX_DRY/share.json"; sed "s/^SHARE_VERSION=[0-9.]* /SHARE_VERSION=100.0.0 /" "$SH" >"$MX/share-v100"; MX_SH="$MX/share-v100" SHARE_TEST_MEMBER_IDS=m-an-aaaaaaa1 SHARE_TEST_CODE=$MXC1 mxa member add an --port "$MP" >/dev/null 2>&1'
+mxj_try "a CLI below the marker's min_cli" cli_below_min eval 'mx_load t2; jq -c ".min_cli = \"99.0.0\"" "$MX_DRY/share.json" >"$MX/s" && mv "$MX/s" "$MX_DRY/share.json"; sed "s/^HANDOUT_VERSION=[0-9.]* /HANDOUT_VERSION=100.0.0 /" "$SH" >"$MX/handout-v100"; MX_SH="$MX/handout-v100" SHARE_TEST_MEMBER_IDS=m-an-aaaaaaa1 SHARE_TEST_CODE=$MXC1 mxa member add an --port "$MP" >/dev/null 2>&1'
 caddy respond --listen "127.0.0.1:$MP" >/dev/null 2>&1 & cp=$!; sleep 0.5
 mxj_try "a busy invite port (OT-04)" port_busy :
 kill "$cp" 2>/dev/null; wait "$cp" 2>/dev/null
-mxj_args="--profile ten join mx.example.test $MXC1"; mxj_try "a profile set up for something else" profile_not_empty eval 'mkdir -p "$MXM_HOME/.config/share/profiles/ten"; printf "hostname=x.example.test\ntunnel_id=t\n" >"$MXM_HOME/.config/share/profiles/ten/config"'
+mxj_args="--profile ten join mx.example.test $MXC1"; mxj_try "a profile set up for something else" profile_not_empty eval 'mkdir -p "$MXM_HOME/.config/handout/profiles/ten"; printf "hostname=x.example.test\ntunnel_id=t\n" >"$MXM_HOME/.config/handout/profiles/ten/config"'
 mkdir -p "$MX/nosec"; for t in bash jq curl openssl shasum awk sed grep cut tr od head tail date mktemp cat mkdir mv rm ln readlink uname ps sort wc env dirname basename chmod node cksum find sleep; do
   p="$(command -v "$t" 2>/dev/null)"; [[ -n $p && $p != "$MX/bin/"* && $p != "$WORK/stubsvc/"* ]] && ln -sf "$p" "$MX/nosec/$t"; done
 mx_load invited; mxm_fresh
-out=$(env -u SHARE_ROOT -u SHARE_CONFIG_DIR -u SHARE_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE HOME="$MXM_HOME" PATH="$MX/nosec" SHARE_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$MX_DRY" SHARE_ERROR_JSON=1 \
+out=$(env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE HOME="$MXM_HOME" PATH="$MX/nosec" SHARE_TUNNEL=0 SHARE_R2_DRY=1 SHARE_R2_DRY_DIR="$MX_DRY" SHARE_ERROR_JSON=1 \
   SHARE_R2_DRY_WORKER="node $(dirname "$SH")/../tests/worker.mjs --dir $MX_DRY --host mx.example.test" "$MX/nosec/bash" "$SH" join mx.example.test "$MXC1" 2>&1); rc=$?
 check "mm MB-32: join with no security command dies member_needs_keychain before the redeem; nothing written" "1 member_needs_keychain 0 1" \
   "$rc $(mx_jcode "$out") $(cat "$MXM_LOG" 2>/dev/null | grep -c .) $([[ -f $MX_DRY/i/$(mx_h $MXC1) ]] && echo 1)"
@@ -734,14 +734,14 @@ mx_reinvite() { # mx_reinvite <code> <member_id>: as rotate or invite would leav
 mxj; mkdir -p "$MX_DRY/i"; mx_reinvite "$MXC2" m-an-aaaaaaa1
 out=$(mxm join mx.example.test "$MXC2" 2>&1); rc=$?; mxm stop >/dev/null 2>&1
 check "mm MB-27: a re-join of the same member_id replaces both keys in place and restores the record" "0 msec-77-x ctok-SECRET-77 active" \
-  "$rc $(cat "$MX/kv-member/share-api:mx.example.test") $(cat "$MX/kv-member/share-tunnel:mx.example.test") $(jq -r .status "$MX_DRY/u/m-an-aaaaaaa1.json")"
+  "$rc $(cat "$MX/kv-member/handout-api:mx.example.test") $(cat "$MX/kv-member/handout-tunnel:mx.example.test") $(jq -r .status "$MX_DRY/u/m-an-aaaaaaa1.json")"
 mxj; mkdir -p "$MX_DRY/i"; mx_reinvite "$MXC2" m-zz-ccccccc3; k0="$(cat "$MX/kv-member"/* | cksum)"; c0="$(cksum <"$MXM_CONF")"
 out=$(mxm_env=(SHARE_ERROR_JSON=1); mxm join mx.example.test "$MXC2" 2>&1); rc=$?; mxm_env=()
 check "mm MB-27: a bundle naming another member_id is refused member_changed before any local write" "1 member_changed 1 1" \
   "$rc $(mx_jcode "$out") $([[ "$(cat "$MX/kv-member"/* | cksum)" == "$k0" ]] && echo 1) $([[ "$(cksum <"$MXM_CONF")" == "$c0" ]] && echo 1)"
 # DP-join-1a to 1d, DP-join-2 to DP-join-6: a die after each step; status names it and the rerun. Steps 2 to 5 (unseal, api-key, conn-key, config) keep the bundle only in memory:
 # a cut there leaves the invite spent and the bare join refuses invite_unavailable; from step 6 on the config is written and the bare share join resumes from the journal step (DEC-82)
-mx_ak="$MX/kv-member/share-api:mx.example.test"; mx_ck="$MX/kv-member/share-tunnel:mx.example.test"
+mx_ak="$MX/kv-member/handout-api:mx.example.test"; mx_ck="$MX/kv-member/handout-tunnel:mx.example.test"
 for cut in "2 unseal 1a 0 0 0" "3 api-key 1b 0 0 0" "4 conn-key 1c 1 0 0" "5 config 1d 1 1 0"; do
   read -r n nm lab wk wc wf <<<"$cut"
   mx_load invited; mxm_fresh
@@ -1008,8 +1008,8 @@ check "mm LK-12, CK-05: the loop trashes a row past its expiry (the owner's cloc
   "$rc $(grep -c '^ee0013' "$MXM_ROOT/index.tsv") $(rx_has m/ee0013) $(grep -c '^ee0014' "$MXM_ROOT/index.tsv")"
 check "mm LK-12: the Worker answers 404 for a v:3 past its expiry at once" "404" "$(rx_v3 ee0015 m-an-aaaaaaa1 1000; rx_wk /ee0015/f.txt)"
 check "mm TASK-2c: the loop reads its own record into .health (member status, token ok) and never the environment's admin token for the bucket" "active ok 1" \
-  "$(jq -r .member.status "$MXM_HOME/.config/share/.health") $(jq -r .token.verify "$MXM_HOME/.config/share/.health") $(rx_n '^GET u/m-an-aaaaaaa1.json')"
-rxj; rx_row ee0016 1000; rm -f "$MX/kv-member/share-api:mx.example.test"; : >"$MXM_LOG"; out=$(rx_loop 2>&1); rc=$?
+  "$(jq -r .member.status "$MXM_HOME/.config/handout/.health") $(jq -r .token.verify "$MXM_HOME/.config/handout/.health") $(rx_n '^GET u/m-an-aaaaaaa1.json')"
+rxj; rx_row ee0016 1000; rm -f "$MX/kv-member/handout-api:mx.example.test"; : >"$MXM_LOG"; out=$(rx_loop 2>&1); rc=$?
 check "mm OT-02, TASK-2c: a locked Keychain logs one line and skips the bucket; local expiry still runs; serving continues" "0 1 0 0" \
   "$rc $(grep -c 'publisher key could not be read from the Keychain' <<<"$out") $(grep -cE '^(GET|PUT|DELETE|LIST) ' "$MXM_LOG") $(grep -c '^ee0016' "$MXM_ROOT/index.tsv")"
 rxj; : >"$MXM_LOG"
@@ -1142,12 +1142,12 @@ mx_set() { jq -c "$2" "$MX_DRY/u/$1.json" >"$MX/r" && mv "$MX/r" "$MX_DRY/u/$1.j
 rxl() { rxj; echo hello >"$MX/f.txt"; SHARE_TEST_IDS=e20001 mxm add "$MX/f.txt" >/dev/null 2>&1; SHARE_TEST_IDS=e20002 mxm add "$MX/f.txt" >/dev/null 2>&1; : >"$MXM_LOG"; }
 lv_done() { # 1 when the member left cleanly: pointers gone, record left, no config, no keys, no serve, the root trashed
   [[ $(rx_has m/e20001)$(rx_has m/e20002) == 00 && "$(jq -r .status "$MX_DRY/u/m-an-aaaaaaa1.json")" == left && ! -f $MXM_CONF && -z "$(find "$MX/kv-member" -type f 2>/dev/null)" &&
-    ! -d $MXM_ROOT && -n "$(find "$MX/trashed" -maxdepth 1 -name 'share.*' 2>/dev/null)" ]] && echo 1 || echo 0
+    ! -d $MXM_ROOT && -n "$(find "$MX/trashed" -maxdepth 1 -name 'handout.*' 2>/dev/null)" ]] && echo 1 || echo 0
 }
 rxl; out=$(mxm leave 2>&1); rc=$?
 check "mm MB-14: leave on active: own links rm'd, the service stopped, record left (If-Match), keys forgotten, config dropped, rows and pub/ to the Trash" "0 1 1" "$rc $(lv_done) $(grep -c '^left:       mx.example.test (m-an-aaaaaaa1)' <<<"$out")"
 rxl; mxm stop >/dev/null 2>&1; n0="$(grep -c . "$MXM_LOG")"; out=$(mxm leave --local 2>&1); rc=$?
-tl="$(find "$MX/trashed" -maxdepth 1 -name 'share.*' | head -1)"
+tl="$(find "$MX/trashed" -maxdepth 1 -name 'handout.*' | head -1)"
 check "mm MB-15: leave --local makes no bucket call; the service, keys and config go; rows and pub/ moved to the Trash; the record and pointers stay for the admin" \
   "0 $n0 0 0 1 1 active 1" \
   "$rc $(grep -c . "$tl/r2-calls.log") $([[ -f $MXM_CONF ]] && echo 1 || echo 0) $(find "$MX/kv-member" -type f | grep -c .) $([[ -f $tl/pub/e20001/f.txt ]] && echo 1) $(grep -c '^e20001' "$tl/index.tsv") $(jq -r .status "$MX_DRY/u/m-an-aaaaaaa1.json") $(rx_has m/e20001)"
@@ -1165,7 +1165,7 @@ for n in 2 3 4; do
 done
 rxl; mx_kill_at "$MXM_ROOT" leave 4 mxm leave; rm -f "$MX/kv-member"/*; out=$(mxm leave 2>&1); rc=$?
 check "mm DP-leave-3 (advisor): a leave that died in step 4 after its keys went: the rerun finishes locally, with no key" "0 0 1" "$rc $([[ -f $MXM_CONF ]] && echo 1 || echo 0) $(grep -c 'with no bucket call' <<<"$out")"
-out=$(mxa status 2>&1 | head -1); out2=$(env -u SHARE_ROOT -u SHARE_CONFIG_DIR -u XDG_CONFIG_HOME HOME="$MX/nobody" PATH="$MX/bin:$PATH" bash "$SH" leave 2>&1); rc=$?
+out=$(mxa status 2>&1 | head -1); out2=$(env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u XDG_CONFIG_HOME HOME="$MX/nobody" PATH="$MX/bin:$PATH" bash "$SH" leave 2>&1); rc=$?
 check "mm TASK-2e: leave on a profile that is not a member is refused" "1 1" "$rc $(grep -c '^handout: handout leave runs on a member machine' <<<"$out2")"
 # MB-21, MB-30, MB-31, OT-03: what member status reports; removal only from a record read as removed (DEC-79)
 rxj; MX_MINT=otherminter mxa member rm an >/dev/null 2>&1; out=$(mxm status 2>&1)
@@ -1186,15 +1186,15 @@ check "mm TASK-2e: a record gone (404) is reported, never read as removal (a del
 fi
 
 if section "members: leave beside other profiles"; then
-# The default profile's root is ~/share and every named root sits under it, in ~/share/profiles: leave once moved the whole tree to the Trash.
+# The default profile's root is ~/handout and every named root sits under it, in ~/handout/profiles: leave once moved the whole tree to the Trash.
 lb_fresh() { # a joined member on the default profile with one link, and a second profile, work, with a link of its own
   rxj; echo hello >"$MX/f.txt"; SHARE_TEST_IDS=e20001 mxm add "$MX/f.txt" >/dev/null 2>&1
-  mkdir -p "$MXM_ROOT/profiles/work/pub/abc123" "$MXM_HOME/.config/share/profiles/work"
+  mkdir -p "$MXM_ROOT/profiles/work/pub/abc123" "$MXM_HOME/.config/handout/profiles/work"
   echo keep >"$MXM_ROOT/profiles/work/pub/abc123/keep.txt"
   printf 'abc123\tkeep.txt\t/src/keep.txt\t2026-10-01\t0\t\n' >"$MXM_ROOT/profiles/work/index.tsv"
-  printf 'hostname=w.example.test\ntunnel_id=tid-w\nhosts=%s\nport=%s\n' "$mx_this" $((base + 84)) >"$MXM_HOME/.config/share/profiles/work/config"
+  printf 'hostname=w.example.test\ntunnel_id=tid-w\nhosts=%s\nport=%s\n' "$mx_this" $((base + 84)) >"$MXM_HOME/.config/handout/profiles/work/config"
 }
-lb_sum() { (cd "$MXM_HOME" && find share/profiles .config/share/profiles -type f ! -name .health -exec cksum {} + 2>/dev/null | LC_ALL=C sort -k3); }
+lb_sum() { (cd "$MXM_HOME" && find handout/profiles .config/handout/profiles -type f ! -name .health -exec cksum {} + 2>/dev/null | LC_ALL=C sort -k3); }
 lb_left() { find "$MXM_ROOT" -mindepth 1 -maxdepth 1 2>/dev/null | sed 's|.*/||' | LC_ALL=C sort | tr '\n' ' '; }
 lb_keys() { find "$MX/kv-member" -type f 2>/dev/null | grep -c .; }
 lb_conf() { [[ -f $MXM_CONF ]] && echo 1 || echo 0; }
@@ -1203,7 +1203,7 @@ check "the second profile has a config, an index and a copy" "3" "$(grep -c . <<
 out=$(mxm leave 2>&1); rc=$?
 check "leave on the default profile leaves the second profile's files as they were" "0|$lb_before" "$rc|$(lb_sum)"
 check "the second profile still lists its link" "1" "$(mxm --profile work ls 2>/dev/null | grep -c 'https://w.example.test/abc123/keep.txt')"
-tl="$(find "$MX/trashed" -maxdepth 1 -name 'share.*' 2>/dev/null | head -1)"
+tl="$(find "$MX/trashed" -maxdepth 1 -name 'handout.*' 2>/dev/null | head -1)"
 check "the member's own rows and copies are in the Trash, its config and keys gone, and only profiles/ is left" "1|1|0|0|profiles " \
   "$(grep -c '^e20001' "$tl/index.tsv" 2>/dev/null)|$([[ -f $tl/pub/e20001/f.txt ]] && echo 1 || echo 0)|$(lb_conf)|$(lb_keys)|$(lb_left)"
 
@@ -1212,8 +1212,8 @@ check "the member's own rows and copies are in the Trash, its config and keys go
 printf 'command() { [[ "$*" != "-v trash" ]] || return 1; builtin command "$@"; }\n' >"$MX/no-trash.sh"
 lb_fresh; lb_before="$(lb_sum)"; out=$(mxm_env=(BASH_ENV="$MX/no-trash.sh"); mxm leave 2>&1); rc=$?
 check "with no trash command leave finishes: config and keys gone, record left, no journal" "0|0|0|left|" "$rc|$(lb_conf)|$(lb_keys)|$(jq -r .status "$MX_DRY/u/m-an-aaaaaaa1.json")|$(mx_ops "$MXM_ROOT")"
-check "its rows and copies wait in share/trash, beside an untouched second profile" "profiles trash |1|$lb_before" \
-  "$(lb_left)|$(find "$MXM_ROOT/trash" -path '*/share.*/pub/e20001/f.txt' 2>/dev/null | grep -c .)|$(lb_sum)"
+check "its rows and copies wait in handout/trash, beside an untouched second profile" "profiles trash |1|$lb_before" \
+  "$(lb_left)|$(find "$MXM_ROOT/trash" -path '*/handout.*/pub/e20001/f.txt' 2>/dev/null | grep -c .)|$(lb_sum)"
 
 # the move to the Trash fails: the journal is still open, so a plain rerun finishes with no key
 lb_fresh; mkdir -p "$MX/badtrash"; printf '#!/bin/bash\nexit 1\n' >"$MX/badtrash/trash"; chmod +x "$MX/badtrash/trash"
@@ -1343,7 +1343,7 @@ check "mm OT-14: member ls flagged the extra connector; rotate deleted the old t
 check "mm MB-12: rotate keeps the member's links: the v:3 pointer stays; one token and one i/ for an" "1 1 1" "$([[ -f $MX_DRY/m/f30001 ]] && echo 1) $(p3_tok) $(p3_inv)"
 p3_join "$MX3C"; rc=$?; mxm stop >/dev/null 2>&1
 check "mm MB-12 (active): the re-join replaces the keys in place and restores active; prev_status and invite dropped" "0 active null null ctok-SECRET-$(p3_an '.tunnel_id | split("-") | last') $(p3_an .tunnel_id)" \
-  "$rc $(p3_an .status) $(p3_an .prev_status) $(p3_an .invite) $(cat "$MX/kv-member/share-tunnel:mx.example.test") $(sed -n 's/^tunnel_id=//p' "$MXM_CONF")"
+  "$rc $(p3_an .status) $(p3_an .prev_status) $(p3_an .invite) $(cat "$MX/kv-member/handout-tunnel:mx.example.test") $(sed -n 's/^tunnel_id=//p' "$MXM_CONF")"
 p3_load paused; out=$(SHARE_TEST_CODE=$MX3C mxa member rotate an 2>&1); rc=$?
 check "mm MB-12 (paused): rotate of a paused member: invited with prev_status paused; PAUSED still holds it" "0 invited paused 1" \
   "$rc $(p3_an .status) $(p3_an .prev_status) $(mx_bind | grep -c 'PAUSED=\["aaaaaaa1"\]')"
@@ -1694,9 +1694,9 @@ check "the fixture moved the default profile's port" "1" "$(cmp -s "$SH" "$MX/sh
 mxm_env=(SHARE_ROOT="$MX/tr")   # a short root: a named profile's own path is too long for the admin socket under a macOS temp dir
 out=$(MXM_SH="$MX/share-dflt"; mxm --profile team join mx.example.test "$MXC1" 2>&1); rc=$?
 check "join into a named profile works when the default profile is not set up and the invite names its port" "0 active $MP" \
-  "$rc $(jq -r .status "$MX_DRY/u/m-an-aaaaaaa1.json") $(sed -n 's/^port=//p' "$MXM_HOME/.config/share/profiles/team/config" 2>/dev/null)"
+  "$rc $(jq -r .status "$MX_DRY/u/m-an-aaaaaaa1.json") $(sed -n 's/^port=//p' "$MXM_HOME/.config/handout/profiles/team/config" 2>/dev/null)"
 mxm --profile team stop >/dev/null 2>&1; mxm_env=()
-mx_load edj; mxm_fresh; mkdir -p "$MXM_HOME/.config/share"; printf 'hostname=other.example.test\ntunnel_id=tid-o\n' >"$MXM_CONF"
+mx_load edj; mxm_fresh; mkdir -p "$MXM_HOME/.config/handout"; printf 'hostname=other.example.test\ntunnel_id=tid-o\n' >"$MXM_CONF"
 out=$(MXM_SH="$MX/share-dflt"; mxm_env=(SHARE_ERROR_JSON=1); mxm --profile team join mx.example.test "$MXC1" 2>&1); rc=$?
 check "a default profile that is set up, with no port line, still claims its port" "1 port_busy" "$rc $(mx_jcode "$out")"
 mx_load t2; SHARE_TEST_MEMBER_IDS=m-an-aaaaaaa1 SHARE_TEST_CODE=$MXC1 mxa member add an >/dev/null 2>&1; p="$(jq -r .port "$MX_DRY/u/m-an-aaaaaaa1.json")"
@@ -1715,7 +1715,7 @@ ed_rerun() { # ed_rerun <journal verb> <root> <runner> <args...>: killed at step
   jq -r '"\(.rerun)|\(.rerun_argv | join(" "))"' "$root/ops/$v".*.json 2>/dev/null; rm -f "$root/ops/$v".*.json
 }
 for a in "add zz --cloud" "rm an" "pause an" "renew an" "sync" "purge ol"; do
-  check "member $a --tenant, killed: the rerun line and its argv name the tenant" "handout member $a --tenant mx.example.test|member $a --tenant mx.example.test" "$(ed_rerun "member-${a%% *}" "$MX/other/share" mxo $a)"
+  check "member $a --tenant, killed: the rerun line and its argv name the tenant" "handout member $a --tenant mx.example.test|member $a --tenant mx.example.test" "$(ed_rerun "member-${a%% *}" "$MX/other/handout" mxo $a)"
 done
 check "with no --tenant the rerun line has none" "handout --profile ten member rm an|--profile ten member rm an" "$(ed_rerun member-rm "$MX_ROOT" mxa member rm an)"
 fi

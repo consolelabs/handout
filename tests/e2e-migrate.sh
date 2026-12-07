@@ -39,7 +39,7 @@ done
 [[ -z $air_ssh || ( -n $air_host && -n $mini_target ) ]] || { echo "refused: SHARE_E2E_AIR_SSH needs SHARE_E2E_AIR_HOST and SHARE_E2E_MINI_TARGET"; exit 2; }
 for c in jq curl python3 cloudflared caddy; do command -v "$c" >/dev/null || { echo "missing: $c"; exit 2; }; done
 # the M2 leg's target side runs under this account's own HOME (ssh gives it no other), so its profile must not exist yet
-[[ -z $air_ssh || ! -e $HOME/.config/share/profiles/mgb ]] || { echo "refused: $HOME/.config/share/profiles/mgb already exists; the M2 leg needs that profile name free"; exit 2; }
+[[ -z $air_ssh || ! -e $HOME/.config/handout/profiles/mgb ]] || { echo "refused: $HOME/.config/handout/profiles/mgb already exists; the M2 leg needs that profile name free"; exit 2; }
 command -v "$share" >/dev/null || { echo "missing: $share on PATH (or set SHARE_BIN)"; exit 2; }
 share="$(command -v "$share")"; share="$(cd "$(dirname "$share")" && pwd)/$(basename "$share")"
 unset SHARE_CONFIG_DIR SHARE_ROOT SHARE_PROFILE XDG_CONFIG_HOME SHARE_HOSTNAME SHARE_BACKEND SHARE_R2_TOKEN SHARE_R2_DRY SHARE_R2_KEY_ID SHARE_PORT
@@ -149,13 +149,13 @@ cleanup() {
   for home in "$WORK"/h-*; do
     [[ -d $home ]] || continue
     for prof in mga mgb; do
-      [[ -d $home/.config/share/profiles/$prof ]] || continue
+      [[ -d $home/.config/handout/profiles/$prof ]] || continue
       HOME="$home" CLOUDFLARE_API_TOKEN="$admin" SHARE_PORT=1 bash "$share" --profile "$prof" teardown --yes >/dev/null 2>&1 || true
     done
   done
   if [[ -n $air_ssh ]]; then   # the M2 target profile lives under the real HOME: its config and its root
-    [[ ! -d $HOME/.config/share/profiles/mgb ]] || CLOUDFLARE_API_TOKEN="$admin" bash "$share" --profile mgb teardown --yes >/dev/null 2>&1 || true
-    [[ ! -d $HOME/share/profiles/mgb ]] || mv -f "$HOME/share/profiles/mgb" "$WORK/mgb-root" 2>/dev/null || true
+    [[ ! -d $HOME/.config/handout/profiles/mgb ]] || CLOUDFLARE_API_TOKEN="$admin" bash "$share" --profile mgb teardown --yes >/dev/null 2>&1 || true
+    [[ ! -d $HOME/handout/profiles/mgb ]] || mv -f "$HOME/handout/profiles/mgb" "$WORK/mgb-root" 2>/dev/null || true
   fi
   leftovers
   cp "$RUNLOG" "$RUNLOG_KEEP" 2>/dev/null || true
@@ -183,7 +183,7 @@ cat >"$WORK/mssh" <<EOF
 joined=""
 for a in "\$@"; do joined="\$joined \$a"; done
 sh=sh; command -v fish >/dev/null 2>&1 && sh=fish
-exec env -u SHARE_ROOT -u SHARE_CONFIG_DIR -u SHARE_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u SHARE_BACKEND -u SHARE_HOSTS \\
+exec env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND -u SHARE_HOSTS -u HANDOUT_HOSTS \\
   HOME="$WORK/h-b" SHARE_PORT=$BPORT SHARE_E2E_KC_STORE="$WORK/kc" PATH="$WORK/bin:\$PATH" "\$sh" -c "\$joined"
 EOF
 chmod +x "$WORK/mssh"
@@ -234,7 +234,7 @@ rollback="$(grep -o 'Rollback if .* is down: .*' <<<"$out" | head -1 | sed 's/^R
 check "M0: the printed rollback names A's own tunnel name" 1 "$([[ $rollback == *"setup $tenant --tunnel-name share-"* ]] && echo 1 || echo 0)"
 b_tunnel="$(tunnel_of_dns "$tenant")"
 check "M0: the switch moved the DNS record off A's tunnel" 1 "$([[ -n $b_tunnel && $b_tunnel != "$a_tunnel" ]] && echo 1 || echo 0)"
-check "M0: A kept its rows and its trees (nothing moved aside)" 1 "$([[ -f $WORK/h-a/share/profiles/mga/index.tsv && ! -f $WORK/h-a/share/profiles/mga/index.migrated ]] && echo 1 || echo 0)"
+check "M0: A kept its rows and its trees (nothing moved aside)" 1 "$([[ -f $WORK/h-a/handout/profiles/mga/index.tsv && ! -f $WORK/h-a/handout/profiles/mga/index.migrated ]] && echo 1 || echo 0)"
 if [[ -n $rollback ]]; then
   note "running the printed rollback: $rollback"
   read -ra rb_args <<<"${rollback#handout --profile mga }"
@@ -258,7 +258,7 @@ verify_moved "M1"
 b_tunnel2="$(tunnel_of_dns "$tenant")"
 check "M1: the DNS record points at B's own tunnel, not A's" 1 "$([[ -n $b_tunnel2 && $b_tunnel2 != "$a_tunnel" ]] && echo 1 || echo 0)"
 check "M1: A's tunnel is deleted" 0 "$(api "/accounts/$acct/cfd_tunnel?is_deleted=false&per_page=100" | jq --arg id "$a_tunnel" '[.result[]? | select(.id == $id)] | length')"
-check "M1: A's rows moved aside, its trees under migrated/" 1 "$([[ -s $WORK/h-a/share/profiles/mga/index.migrated && -d $WORK/h-a/share/profiles/mga/migrated ]] && echo 1 || echo 0)"
+check "M1: A's rows moved aside, its trees under migrated/" 1 "$([[ -s $WORK/h-a/handout/profiles/mga/index.migrated && -d $WORK/h-a/handout/profiles/mga/migrated ]] && echo 1 || echo 0)"
 non200="$(awk '$2 != 200' "$WORK/gap.log" | wc -l | tr -d ' ')"
 first_bad="$(awk '$2 != 200 {print $1; exit}' "$WORK/gap.log")"; last_bad="$(awk '$2 != 200 {t = $1} END {print t}' "$WORK/gap.log")"
 note "measured gap on $l1: $non200 probes (every 0.5 s) answered other than 200, spanning $(( ${last_bad:-0} - ${first_bad:-0} )) s of $(wc -l <"$WORK/gap.log" | tr -d ' ') probes; codes: $(awk '$2 != 200 {print $2}' "$WORK/gap.log" | sort | uniq -c | tr '\n' ' ')"

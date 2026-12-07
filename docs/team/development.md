@@ -50,13 +50,15 @@ Your own installed Handout and a checkout on the same machine share `~/share` an
 
 The tool was `share` before it was Handout. The command, the package and the docs changed. These names did not, because live installs, deployed Workers and invites already sent depend on them. Renaming one strands an install or breaks a link, so each is a one-way door: change it only with a spec, a migration step and the owner's yes.
 
+SPEC-012 splits the kept names in two. The wire and Cloudflare names never change. The on-machine names are resolved per install by `names_resolve` at the top of `bin/handout`: a fresh install lands on `~/handout`, `~/.config/handout`, Keychain items `handout-tunnel*`/`handout-api*` and service labels `so.console.handout*`; an install that already lives under the share names keeps them, and a machine holding both eras refuses to pick (refusal `names_mixed`, `migrate --names` settles it). `HANDOUT_*` variables win over `SHARE_*` where both are set.
+
 | Kept | Where it shows | Why |
 |---|---|---|
-| `~/share`, `~/share/pub`, `~/share/profiles/<p>` | The data root: every snapshot and the index | Links serve from `pub/`; moving it breaks every live link |
-| `~/.config/share` | Config, login certificate, token file, `.health` | A profile is its config; a new path means a new setup |
-| Every `SHARE_*` variable (`SHARE_ROOT`, `SHARE_CONFIG_DIR`, `SHARE_PROFILE`, `SHARE_MINTER_TOKEN`, `SHARE_R2_MAX_FILES`, ...) | Environment, scripts, CI, the login service | Users and scripts set them |
-| Keychain items `share-tunnel*` and `share-api*` | The tunnel token and the API token | A renamed item reads as a missing token |
-| Service labels `foundation.d.share*` and the log subsystem `foundation.d.share.bar` | launchd and systemd units, `log stream` | The login service is installed under that label |
+| `~/share`, `~/share/pub`, `~/share/profiles/<p>` (share-era installs only; fresh installs use `~/handout`) | The data root: every snapshot and the index | Links serve from `pub/`; moving it breaks every live link |
+| `~/.config/share` (share-era installs only; fresh installs use `~/.config/handout`) | Config, login certificate, token file, `.health` | A profile is its config; a new path means a new setup |
+| Every `SHARE_*` variable (`SHARE_ROOT`, `SHARE_CONFIG_DIR`, `SHARE_PROFILE`, `SHARE_MINTER_TOKEN`, `SHARE_R2_MAX_FILES`, ...), each mirrored by a `HANDOUT_*` name that wins | Environment, scripts, CI, the login service | Users and scripts set them |
+| Keychain items `share-tunnel*` and `share-api*` (read after `handout-tunnel*`/`handout-api*`; a write keeps one era) | The tunnel token and the API token | A renamed item reads as a missing token |
+| Service labels `foundation.d.share*` (share-era installs; fresh installs use `so.console.handout*`) and the log subsystem `foundation.d.share.bar` | launchd and systemd units, `log stream` | The login service is installed under that label |
 | Worker, tunnel, VPC Service and Access app names (`share-<host>`, `share <id> <host> <nonce>`), the bucket marker `share.json`, the `/_share/redeem` route | Cloudflare | Already deployed; the Worker and the CLI match them |
 | `X-Share-Deploy`, `X-Share-Worker`, `X-Share-Gate`, `X-Share-Served`, `X-Share-Tunnel` | Response headers | Monitors and the CLI read them |
 | `share-invite-id:` in the invite hash, and every refusal code | Sealed invites, `state`, scripts | An invite already sent must still open; codes are a contract |
