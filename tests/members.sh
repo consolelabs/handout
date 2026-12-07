@@ -622,6 +622,8 @@ out=$(mxm join mx.example.test "$MXC1" 2>&1); rc=$?
 ord="$(grep -n '' "$MXM_LOG" | awk -F: '/WORKER POST \/_share\/redeem/ {a=$1} /CONFIG member/ {b=$1} /^[0-9]+:PUT u\/m-an-aaaaaaa1.json/ && !c {c=$1} /WORKER GET/ && !d {d=$1} END {print a, b, c, d}')"
 check "mm MB-06: join redeems, keeps the keys and config, writes joining, starts the service, probes 3x through the Worker, ends active" "0 1 active 1 1" \
   "$rc $(awk '{print ($1 < $2 && $2 < $3 && $3 < $4) ? 1 : 0}' <<<"$ord") $(jq -r .status "$MX_DRY/u/m-an-aaaaaaa1.json") $(jq -r '.joined | test("^[0-9]{4}-")' "$MX_DRY/u/m-an-aaaaaaa1.json" | grep -c true) $(grep -c '^joined as m-an-aaaaaaa1$' <<<"$out")"
+check "mm MB-06: join's last line names the member, the tenant host and the next command" "1" \
+  "$(tail -1 <<<"$out" | grep -cE '^next: *handout add <file\|dir> shares it on mx\.example\.test as an$')"
 check "mm MB-06: the member config: role=member, member_id, member_mode, the invite port; both keys in the Keychain, none in the config" "member m-an-aaaaaaa1 machine $MP 2 0" \
   "$(sed -n 's/^role=//p' "$MXM_CONF") $(sed -n 's/^member_id=//p' "$MXM_CONF") $(sed -n 's/^member_mode=//p' "$MXM_CONF") $(sed -n 's/^port=//p' "$MXM_CONF") $(find "$MX/kv-member" -type f | grep -c .) $(grep -c 'msec-\|ctok-' "$MXM_CONF")"
 check "mm MB-06: the probe link is gone (no row, no pointer), the code is spent, prev_status, invite and step dropped" "0 0 null null null" \

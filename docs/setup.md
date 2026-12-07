@@ -342,6 +342,7 @@ Send that line to the member once, with the install line: the member's Mac needs
 
 ```sh
 handout join s.example.com <code>      # joined as m-ana-<8 hex>
+                                       # next: handout add <file|dir> shares it on s.example.com as ana
 handout add ./report.pdf               # https://s.example.com/<id>/report.pdf, served from this machine
 ```
 

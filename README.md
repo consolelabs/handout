@@ -26,6 +26,7 @@ brew trust consolelabs/tap
 brew install consolelabs/tap/handout
 handout setup s.example.com     # browser opens for Cloudflare login; Handout does the rest
 handout add ./team-guide        # https://s.example.com/62cb50/team-guide/  (copied to clipboard)
+                                # stderr: handout: expires 2026-12-31
 ```
 
 ![Hand out a folder, then check who opened it](demo/use.gif)
@@ -118,6 +119,7 @@ handout ls                    # shares with link, size, source, expiry
 handout refresh <id|link>     # re-copy from source under the same link
 handout rm <id|link>          # unpublish (copy goes to Trash)
 handout hits <id|link>        # request and visitor counts
+handout hits --others <id>    # the same, without this machine's own requests
 handout state                 # JSON snapshot for the menu bar app
 handout version               # the CLI version (X.Y.Z)
 handout status                # server state plus the share list
