@@ -99,6 +99,7 @@ A new doc goes in `team/` if it tells people how to work, and in `product/` if i
 | [research/2026-12-07-cli-worker-sm-audit.md](research/2026-12-07-cli-worker-sm-audit.md) | CLI and Worker v6 state machines in the code against Rev C: verb contracts, 25 review answers, 42 ranked defects |
 | [research/2026-12-07-handout-bar-sm-audit.md](research/2026-12-07-handout-bar-sm-audit.md) | Handout Bar components, 13 state machines and ranked findings |
 | [briefs/](briefs/) | Decision briefs and context sheets that came before the specs |
+| [briefs/DECISION-BRIEF-v1-roadmap-and-architecture.md](briefs/DECISION-BRIEF-v1-roadmap-and-architecture.md) | Locked by the owner: six decisions on the road from v0.10.0 to v1.0, with options, defaults and the next three waves |
 
 ## Elsewhere in the repo
 
