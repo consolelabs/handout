@@ -1,6 +1,6 @@
 # Decision brief: the road from v0.10.0 to v1.0
 
-Status: LOCKED by Han on 2026-12-07 (defaults 1A 2A 3B 4A 5B 6B; v0.11 stabilization approved).
+Status: LOCKED by Han on 2026-12-07 (defaults 1A 2A 3B 4A 5B 6B; v0.11 stabilization approved). Changed the same day by the [addendum](#addendum-2026-12-07-v0115-state-and-source-rename-72): the v0.11.5 rename wave.
 
 **The short answer:** keep the bash CLI, fix the two data-loss bugs first, correct the "unguessable" claim, and launch self-hosted and free. Do not rewrite, host or price anything before v1.0. Six calls need you. They are in the [checklist](#decision-checklist-for-han) at the end, and one short reply locks them.
 
@@ -270,3 +270,31 @@ Reply with one line, for example: `1A 2A 3B 4A 5B 6B, start v0.11`. Or just `def
 Picking 1C, 2C or 4C reverses a written non-goal, so it also means an edit to `DIRECTION.md`, a door path.
 
 `start v0.11` starts steps 1 to 7, without B11. B11 and the longer ids each wait for their own yes. If only one thing starts, make it step 1.
+
+## Addendum, 2026-12-07: v0.11.5 State and Source Rename (#72)
+
+Han added one wave after locking this brief. **The `share` to `handout` rename of state, config, services and source runs right after v0.11 and before any v0.12 screen work.** The text above stays as it was locked. D1 to D6 do not change.
+
+```text
+ v0.11 Trust  -->  v0.11.5 Rename (#72)  -->  v0.12 New look  -->  v1.0 Launch
+```
+
+| Above, the brief says | Now |
+|---|---|
+| Section 3: #72 conflicts with the kept-names door, "Close it" | **#72 stays open** until [SPEC-012](../specs/SPEC-012-handout-state-rename.md) ships and the live cutover passes |
+| Section 5: three waves | Four. `v0.11.5 State & Source Rename (#72)` sits between v0.11 and v0.12 |
+| v1.0: "Register the domain, search the trademark, close #72" | The domain and trademark checks stay in v1.0. #72 closes earlier |
+
+**Why before v0.12:** the redesign edits the Swift files this wave moves.
+
+**What it covers**
+
+| Part | Change |
+|---|---|
+| On the machine | `HANDOUT_*`, `~/.config/handout`, `~/handout`, `handout-*` Keychain items and `so.console.handout*` services. The old names keep working |
+| In the repo | `ShareBar*` becomes `HandoutBar*`, `tests/share.sh` becomes `tests/handout.sh`. The app's bundle id stays |
+| On Cloudflare | Nothing. Live tenants, sent invites and older CLIs match those names |
+
+**Still needs Han's own yes:** each build PR at its one-way door, and the cutover of each live machine. No upgrade migrates an install by itself.
+
+"v0.11.5" names the milestone. `bin/release` picks the actual tag.

@@ -17,7 +17,9 @@ profiles, quick tunnels                                                         
 
 - **Distribution boundary:** The CLI is open source (MIT) and self-hosted on the user's own Cloudflare account: `brew install consolelabs/tap/handout`, the `handout-bar` cask for Handout Bar, or `./install.sh` from a clone. There is no Handout server: bytes live in `~/share/pub` or in the tenant's own private R2 bucket, and the tenant Worker is deployed by `handout setup` into the tenant's account.
 - **The hard promise:** No Handout server holds anyone's files. The user's machine or the user's own Cloudflare account does. Every paid-layer idea stays undecided and lives in [`DIRECTION.md`](DIRECTION.md), never on this roadmap as committed work.
-- **Preserved legacy names (one-way doors):** Live installs depend on `~/share`, `~/.config/share`, `SHARE_*` env vars, `share-tunnel*` tunnels, `share-api*` token names, `foundation.d.share*` service labels, the bucket `share.json` manifest, `X-Share-*` headers and `share-invite-id:` secrets. These names are current reality; a rename strands a live install. `bin/share` stays a working alias of `bin/handout`.
+- **Preserved legacy names (one-way doors):** Live installs depend on them today, so none changes without the owner's yes. `bin/share` stays a working alias of `bin/handout`.
+  - **On the machine, until v0.11.5:** `~/share`, `~/.config/share`, `SHARE_*` env vars, the `share-tunnel*` and `share-api*` Keychain items and the `foundation.d.share*` service labels. [SPEC-012](../specs/SPEC-012-handout-state-rename.md) gives each a `handout` name, keeps the old one working, and moves an install only when its owner runs the migration.
+  - **On Cloudflare, kept:** the bucket `share.json` manifest, `X-Share-*` headers, `/_share/redeem`, `share-invite-id:` secrets, and Worker, tunnel and Access app names. The Handout Bar bundle id is kept too.
 - **Members are named teammates only:** A member serves links from their own machine behind the tenant hostname through a Workers VPC binding (a beta Cloudflare product). The bucket token cannot tell members apart, so members stay off until `setup --members`, and nobody outside the named registry may publish.
 - **Explicit non-goals:**
   - **No hosted SaaS or accounts:** billing code, accounts, or any server that holds user files, until hosted versus self-hosted is decided (open decision, `DIRECTION.md`).
@@ -47,6 +49,21 @@ Goal: give the repo the operating layer every other Console Labs repo has, and s
 | System Design Rev D | Design | Shipped | `docs/SYSTEM-DESIGN.md` Rev D, drawn from the v0.10.0 code after two state-machine audits. Its open P0 and P1 gaps are the v0.11 stabilization targets |
 | Rehearsal round 1 | Stabilization | In progress | `docs/product/rehearsal/` walked 3 journeys on 0.10.0; fixes landed in [#91](https://github.com/consolelabs/handout/pull/91), the 5 remaining findings are filed below |
 
+## Upcoming - Road to v1.0
+
+The order is locked in the [decision brief](../briefs/DECISION-BRIEF-v1-roadmap-and-architecture.md) and its addendum. These are milestone names; `bin/release` picks the tags.
+
+```text
+ v0.11 Trust  -->  v0.11.5 State & Source Rename (#72)  -->  v0.12 New look  -->  v1.0 Launch
+```
+
+| Milestone | Status | What lands |
+|---|---|---|
+| v0.11 Trust | In progress | The P0 and P1 fixes, honest link-id wording, Handout Bar F1 to F4; longer link ids last |
+| v0.11.5 State & Source Rename ([#72](https://github.com/consolelabs/handout/issues/72)) | Designed: [SPEC-012](../specs/SPEC-012-handout-state-rename.md) | `HANDOUT_*`, `~/.config/handout`, `~/handout`, `handout-*` Keychain items and `so.console.handout*` services, with the old names still working; `handout migrate --names`; `ShareBar*` sources and `tests/share.sh` renamed. Starts after v0.11 wave 3 merges |
+| v0.12 New look | Planned | The Handout Bar redesign, using CLI verbs that exist. Starts after v0.11.5 |
+| v1.0 Launch | Planned | Domain, one landing page, privacy page, signing identity, rehearsal round 2 |
+
 ## Upcoming - Rehearsal Round 1 Findings (all `ready`)
 
 Each is a self-contained fix filed from `docs/product/rehearsal/`, ordered cheapest first.
@@ -65,7 +82,7 @@ Each is a self-contained fix filed from `docs/product/rehearsal/`, ordered cheap
 |---|---|---|
 | [#70](https://github.com/consolelabs/handout/issues/70) | Rehearsal | Product rehearsal rounds after multi-member tenants land (round 1 done; further rounds open) |
 | [#71](https://github.com/consolelabs/handout/issues/71) | Marketing | Promo screenshot set for Handout Bar |
-| [#72](https://github.com/consolelabs/handout/issues/72) | Branding | Choose a brandable product name and rename without breaking users (Handout chosen and renamed; leftover checks open) |
+| [#72](https://github.com/consolelabs/handout/issues/72) | Branding | Choose a brandable product name and rename without breaking users (Handout chosen, brand layer renamed). Scheduled as v0.11.5; stays open until SPEC-012 ships |
 | [#73](https://github.com/consolelabs/handout/issues/73) | Marketing | Landing page for the product (shipped in [#90](https://github.com/consolelabs/handout/pull/90); issue needs a close pass) |
 
 ## Phase 3 - Open Product Decisions (pending the owner)
