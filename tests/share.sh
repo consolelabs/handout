@@ -1524,7 +1524,7 @@ MXH="$WORK/mx12-home"; mkdir -p "$MXH/.config/share" "$MXH/share/pub" "$MXH/Libr
 printf 'mode=quick\nhosts=%s\nport=%s\n' "${h%%.*}" $((base + 347)) >"$MXH/.config/share/config"
 mx_env() { env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u SHARE_SERVICE_LABEL -u HANDOUT_SERVICE_LABEL -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE \
   HOME="$MXH" SHARE_TUNNEL=1 SHARE_FAKE_QUICK_URL=mx12 SHARE_LIVE_CHECK=0 SHARE_CLIPBOARD=0 PATH="$QPATH" bash "$SH" "$@"; }
-mx_env start >/dev/null 2>&1
+HANDOUT_PRUNE_EVERY=1 mx_env start >/dev/null 2>&1   # the hourly prune ticks each second, so the mixed check below watches it work
 mx_port=$(sed -n 's/^port=//p' "$MXH/.config/share/config")
 SHARE_TEST_IDS=a12001 mx_env add --ttl never "$WORK/wt/one.md" >/dev/null 2>&1
 check "MX-12 fixture: the share-era link answers" "200" "$(wait_code 200 "http://127.0.0.1:$mx_port/a12001/one.md")"
@@ -1535,6 +1535,11 @@ check "MX-12: add under both configs exits 1 with names_mixed" "1 1" "$rc $(grep
 check "MX-12: the refusal lists both configs, the live root, and the fixes" "2 1 3" "$(grep -c '^  config: ' <<<"$out") $(grep -c '^  links: ' <<<"$out") $(grep -c '^  mv .*\.off' <<<"$out")"
 check "MX-12: neither tree changed" "$mx_before" "$(cd "$MXH" && find .config/share share -type f ! -name '*.log' -exec cksum {} + | LC_ALL=C sort -k3)"
 check "MX-12: the running link still answers" "200" "$(wait_code 200 "http://127.0.0.1:$mx_port/a12001/one.md")"
+# an expired row lands while mixed: serve's own prune loop keeps its resolved paths and still clears it (MX-12)
+printf 'a12e99\texpired.txt\t/src/expired.txt\t2020-01-01\t1\t\n' >>"$MXH/share/index.tsv"; mkdir -p "$MXH/share/pub/a12e99"; echo x >"$MXH/share/pub/a12e99/expired.txt"
+for _ in $(seq 1 20); do grep -q '^a12e99' "$MXH/share/index.tsv" || break; sleep 0.5; done
+check "MX-12: the hourly prune still ran under names_mixed and removed the expired link" "0 0" "$(grep -c '^a12e99' "$MXH/share/index.tsv") $([[ -e $MXH/share/pub/a12e99 ]] && echo 1 || echo 0)"
+check "MX-12: the live link still answers while its sibling pruned" "200" "$(wait_code 200 "http://127.0.0.1:$mx_port/a12001/one.md")"
 check "MX-12: ls under mixed also refuses" "1" "$(mx_env ls >/dev/null 2>&1; echo $?)"
 check "MX-12: a pinned-paths emergency stop bypasses the refusal" "0" "$(env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_PORT -u HANDOUT_PORT -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE HOME="$MXH" HANDOUT_CONFIG_DIR="$MXH/.config/share" HANDOUT_ROOT="$MXH/share" SHARE_TUNNEL=1 PATH="$QPATH" bash "$SH" stop >/dev/null 2>&1; echo $?)"
 check "MX-12: profiles --json emits the one error row, exit 0" "0 1" "$(mx_env profiles --json >/dev/null 2>&1; echo $?) $(mx_env profiles --json 2>/dev/null | jq '[.profiles[] | select(.error | test("two installs"))] | length' 2>/dev/null)"

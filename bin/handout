@@ -1946,6 +1946,9 @@ cmd_serve() {
   host_ok || die_code not_in_hosts "$(this_host) is not in hosts=$hosts; serve from one machine only (a second one splits requests)" "$me status"
   running && HANDOUT_EXIT_FILE="" die_code already_serving "already serving (pid $(cat "$pidfile"))" "$me status"   # the running serve's own record stays
   export HANDOUT_API_TOKEN_OFF=1   # the daemon and its hourly prune never make an Access call, from any token source
+  # the hourly prune runs bash "$0" and would re-resolve names: pin both eras of the resolved
+  # paths so a mixed or migrating home never refuses it (SPEC-012 MX-12)
+  export HANDOUT_CONFIG_DIR="$config_dir" SHARE_CONFIG_DIR="$config_dir" HANDOUT_ROOT="$root" SHARE_ROOT="$root"
   mk_root; mkdir -p "$pub"
   cmd_prune quiet   # before the render, so the Caddyfile never carries expired rows
   # locks are taken only here, before serve's own EXIT trap replaces release_locks

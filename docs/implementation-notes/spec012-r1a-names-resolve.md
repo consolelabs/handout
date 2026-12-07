@@ -32,3 +32,13 @@ The delta between `docs/specs/SPEC-012-handout-state-rename.md` (Wave R1a) and w
 - `tests/share.sh` keeps its name and `SHARE_` control variables (R1c renames it). The suite reads `HANDOUT_TEST_*` after the same normalization loop the CLI uses, then clears both prefixes (TS-02).
 - Suite tests that seed `.config/share` or `~/share` keep running under `share` names via auto-detection, so most existing assertions are unchanged. Tests that run `setup` on a fresh fake HOME now produce handout paths; their path/label/Keychain assertions are flipped mechanically.
 - HR-02: the embedded Worker source is untouched; the proof file records identical SHAs before and after. The heredoc delimiter stays `SHARE_WORKER_JS`: `tests/worker.mjs` and the old binary's extractor match that tag literally, and it is source plumbing, not a surface a user sees.
+
+## Review blocker (antigravity, PR #110 @ ed191d7)
+
+`cmd_serve` exported only `HANDOUT_API_TOKEN_OFF`; the hourly `bash "$0" prune` child re-ran
+`names_resolve` on a mixed home and died `names_mixed` in serve.log, so expired links were never
+pruned (spec Section 2: serve's children inherit the resolved paths). Fix: cmd_serve now exports
+`HANDOUT_CONFIG_DIR`/`SHARE_CONFIG_DIR`/`HANDOUT_ROOT`/`SHARE_ROOT` with the resolved values, which
+is the same pinned-paths bypass `names_mixed_next` already documents for an emergency stop. MX-12
+grew the failing-first check: HANDOUT_PRUNE_EVERY=1 on start, a seeded expired row after the mixed
+flip, then row gone + pub dir gone + the live link still 200 (RED `1 1` pre-fix, GREEN post-fix).
