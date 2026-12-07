@@ -282,7 +282,7 @@ Han added one wave after locking this brief. **The `share` to `handout` rename o
 | Above, the brief says | Now |
 |---|---|
 | Section 3: #72 conflicts with the kept-names door, "Close it" | **#72 stays open** until [SPEC-012](../specs/SPEC-012-handout-state-rename.md) ships and the live cutover passes |
-| Section 5: three waves | Four. v0.11.5 sits between v0.11 and v0.12 |
+| Section 5: three waves | Four. `v0.11.5 State & Source Rename (#72)` sits between v0.11 and v0.12 |
 | v1.0: "Register the domain, search the trademark, close #72" | The domain and trademark checks stay in v1.0. #72 closes earlier |
 
 **Why before v0.12:** the redesign edits the Swift files this wave moves.

@@ -235,7 +235,15 @@ What counts as an install:
 | 10 | no | yes | yes | yes | `share`; `status` notes the second root |
 | 11 | yes | yes | any | any | refuse `names_mixed` |
 
-When exactly one of `HANDOUT_ROOT` and `HANDOUT_CONFIG_DIR` is set, that one is used, and the other comes from the same table with the root columns skipped.
+When exactly one of `HANDOUT_ROOT` and `HANDOUT_CONFIG_DIR` is set, that one is used, and the other comes from the same table without the overridden side's columns.
+
+When both are set, the config dir says which names the install uses for Keychain stores and for a new service label:
+
+| Config dir | Names |
+|---|---|
+| In the new base, or in the old base through a compat link | `handout` |
+| In the old base, a real folder | `share` |
+| Anywhere else | `custom`: a store keeps the Keychain name that already holds an item, and uses the new one if neither does |
 
 #### Both `~/.config/handout` and `~/.config/share` exist
 
@@ -280,7 +288,7 @@ For each profile, the first match wins:
 | 2 | A `so.console.handout[.<profile>]` file exists | new |
 | 3 | A `foundation.d.share[.<profile>]` file exists | old |
 | 4 | No file, and the install uses share names | old |
-| 5 | Anything else | new |
+| 5 | Anything else (`handout` or `custom` names) | new |
 
 - A new profile on an install that has not migrated gets the old label. One install, one set of names.
 - `svc_installed`, `start`, `stop`, `uninstall`, `status` and `state.service` all use the resolved label.
@@ -400,13 +408,24 @@ An unfinished run skips this list and goes on from its plan file.
 | 2 keys | Copies each item, reads it back, compares digests. Links are still up | The new item has the same digest | Delete the copies |
 | 3 stop | Stops every serving profile; waits until its process and ports are gone | Nothing runs | Start what was serving |
 | 4 config | Renames the config base, then links the old path to it | The old path is the compat link | Remove the link, rename back |
-| 5 links | The same for the root base. A rename, so every `pub/` file, log and row keeps its bytes | The old path is the compat link | Remove the link, rename back |
+| 5 links | The same for the root base. A rename, so every file keeps its bytes | The old path is the compat link | Remove the link, rename back |
 | 6 service | Per profile: parks the old file, writes the new one, loads it if the profile was serving | The new file exists and the old one is parked | Unload and remove the new file, put the old one back |
 | 7 verify | Each profile that was serving runs again, answers on its local port and reports the tunnel ready if it was ready before. Every unexpired link in the plan is still listed | Always runs | Roll back |
 | 8 finish | Moves the parked files to `.handout-names/services/`; renames `plan.json` to `done.json` | `done.json` exists | `--rollback` |
 
+What moves, with every `profiles/<name>/` inside it:
+
+| Base | Contents |
+|---|---|
+| Config | `config`, the mode 600 token files, the Cloudflare login certificate and its zone note, `.health` |
+| Root | `index.tsv`, `index.migrated`, `pub/`, `migrated/`, `r2-own`, `access-pending`, `host-pending`, `ops/`, `trash/`, `.serve-exit`, `Caddyfile`, every log |
+
+- **`state` is not a file.** It is computed on each read, so there is nothing to move.
+- **The `Caddyfile` holds absolute paths** (the admin socket and the site folders). `serve` writes it again at every start, so step 6 gives it the new paths.
+
 Details that matter:
 
+- **Each profile runs as a child.** One process knows one profile, so the command runs each profile's stop, service and start as a child, as `handout profiles` does. It sets both paths and the label for the child. That is also what lets the child past `names_migrating`, in a migration and in a rollback.
 - **Parked, not deleted.** launchd loads only `*.plist` at login, so the old file becomes `<label>.plist.parked` beside the new one. It stays there until step 7 passes, and the two services can never both load. On Linux the old unit is disabled and stays in place.
 - **Rename, never copy, and never into a folder.** `mv` onto an existing folder nests inside it, so each rename first checks that the target does not exist.
 - **The local check decides, not the internet.** A public probe that fails only warns. An outage somewhere else must not undo a good migration.
@@ -427,7 +446,7 @@ Every other verb refuses with `names_migrating` while the plan file exists, so n
 | 6, part way | Some services new, some old | some up | up, except a profile killed between its park and its write | Finishes the rest |
 | 7 or 8 | All new | up | up, new service | Verifies, finishes |
 
-**The guard:** today `serve` creates a missing root. After step 5 and before its link, that would make an empty `~/share` in the way of the link. So `serve` exits with `names_migrating` when the plan file exists and its root does not. launchd tries again 30 seconds later.
+**The guard:** today `serve` creates a missing root. After step 5 and before its link, that would make an empty `~/share` in the way of the link. So `serve` exits with `names_migrating` when the plan file exists and its config dir or its root does not, before it creates anything. launchd tries again 30 seconds later.
 
 ### Running it again
 
@@ -492,13 +511,14 @@ The end-to-end rows set `HOME`, never `HANDOUT_ROOT`. With both paths set, detec
 | LG-03 | The same, then `setup` stores a new token | Written under the old name; an older CLI still reads it | Guard |
 | MX-01 to MX-11 | One test per row of the folder table | The result in the table | Only one name is known |
 | MX-12 | Both configs exist while a service is serving | `add` exits 1 with `names_mixed`; both trees unchanged; the link still answers; an expired link is still pruned | Writes to the old tree |
+| MX-13 | Both paths set: old base, new base, compat link, elsewhere | The names in the custom-path table | Only one name is known |
 | **Keychain** | | | |
 | KC-01 | Only the old item exists | Found; the role stays `origin` | Guard |
 | KC-02 | Both exist with different values | The new one is used; `teardown` deletes both | The new one is ignored |
 | KC-03 | Copy | No value in the stub's argv log, in output or in the plan file | No copy exists |
 | **Migration** | | | |
 | MG-01 | `--dry-run` on default, `work` and `team` | Checksums and modes of the whole `HOME` are the same before and after; no `launchctl` or `security` call that writes | No such flag |
-| MG-02 | The full run on default and `work` | Every link answers 200 with the same bytes; only new labels loaded; a stopped profile stays stopped | No such verb |
+| MG-02 | The full run on default and `work` | Every link answers 200 with the same bytes; only new labels loaded; no old path in any `Caddyfile`; a stopped profile stays stopped; a profile started without a service serves again | No such verb |
 | MG-03 | A second run | Exit 0, no restart (same pids), nothing written | No such verb |
 | MG-04 | `kill -9` at each of the 8 steps, through `HANDOUT_OP_PAUSE`, and between each rename and its link | The next run ends like MG-02 | No such verb |
 | MG-05 | The same kills, then `--rollback` | Both trees match the start; old services loaded; links answer | No such verb |
@@ -506,7 +526,7 @@ The end-to-end rows set `HOME`, never `HANDOUT_ROOT`. With both paths set, detec
 | MG-07 | Each preflight refusal | Its code, and nothing changed | No such verb |
 | MG-08 | A v0.10.0 CLI on a migrated install | `ls`, `add` and `state` work through the compat links | Guard |
 | MG-09 | `migrate --to` a machine with an older CLI, and from one | Both moves work | Guard |
-| MG-10 | `serve` from the old service between step 5 and its link | Exits; no new `~/share` | Creates it |
+| MG-10 | `serve` from the old service between step 4 or 5 and its link | Exits; no new `~/share` or `~/.config/share` | Creates the root |
 | MG-11 | `--cleanup`, then `--rollback` | Links, old items and parked files gone; rollback refuses | No such verb |
 | **Handout Bar** | | | |
 | MB-01 | `swift test --package-path mac` | At least 447 tests, the count at the audit base, all pass from `HandoutBarCoreTests` | No such target |
@@ -519,6 +539,14 @@ The end-to-end rows set `HOME`, never `HANDOUT_ROOT`. With both paths set, detec
 | HR-02 | The Worker source | Its SHA is the same before and after the wave | Guard |
 
 "Guard" means the row passes today and must keep passing. Its proof is a negative control: break the rule, see red, restore.
+
+### Verification
+
+| Wave | Commands |
+|---|---|
+| R1a, R1b | `bash scripts/check.sh --suite`, then `bash mac/compat-check.sh <last tag>` |
+| R1c | `bash tests/ci/shard-check.sh`, then `bash tests/handout.sh` |
+| R2 | `swift test --package-path mac`, `bash mac/compat-check.sh <last tag>`, `bash scripts/check.sh`, MB-03 by hand |
 
 ## 5. Build waves
 
