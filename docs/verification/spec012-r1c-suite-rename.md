@@ -29,6 +29,20 @@ shards: 1089s wall clock, 3 shards, 0 failed
 Verdict: PASS
 ```
 
+With the proof file in place, the whole harness run is green, Swift tests included:
+
+```
+Command: bash scripts/check.sh
+Exit: 0
+Output:
+pr-shape: 0 failed
+check-no-tenant-leak: PASS (1002 files scanned, 0 leaks)
+features-sync: PASS (37 rows, 36 shipped)
+swift test: Executed 470 tests, with 0 failures (0 unexpected) in 10.362 (10.394) seconds
+check: all clear
+Verdict: PASS
+```
+
 The first run of this command found a real bug in this branch: the quoting of the old-binary compat env block was broken, and `shellcheck -S warning` flagged it (SC2206). The fix is the commit `fix(tests): quote the compat env block in the handout suite`. The first run also showed the three shards cut off at a 10 minute limit of the runner, not by a failure; the rerun above had no limit.
 
 ```
