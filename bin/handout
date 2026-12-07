@@ -7869,13 +7869,13 @@ cmd_member_renew() { # the token's expires_on moved in place (PUT, same id, same
 
 # --- leave and the member's own status (TASK-2e): removal is shown only from a record read as removed; a 401 is a key problem (DEC-79) ---
 leave_root() { # this profile's own entries of the root, as one Trash item named like the root. profiles/ stays: the default root holds every other
-  # profile's root there. ops/ stays: the journal closes last. With no trash command trash/ stays: to_trash moves the item into it
+  # profile's root there. ops/ stays: the journal closes last. Never the root itself: with no trash command to_trash moves the item into $root/trash
   [[ -d $root ]] || return 0
   local e b item
   b="$(mktemp -d "$root/.left.XXXXXX")"; item="$b/$(basename "$root")"; mkdir "$item"
   for e in "$root"/* "$root"/.[!.]* "$root"/..?*; do
     [[ -e $e || -L $e ]] || continue
-    case ${e##*/} in "${b##*/}"|profiles|ops) continue ;; trash) command -v trash >/dev/null || continue ;; esac
+    case ${e##*/} in "${b##*/}"|profiles|ops) continue ;; esac
     mv "$e" "$item/"
   done
   to_trash "$item"; rmdir "$b"
