@@ -55,7 +55,8 @@ struct ShareBarView: View {
     private static func menuHeight(for row: RowModel) -> CGFloat {
         let items = RowMenu.items(for: row)
         let danger = items.filter(\.isDestructive)
-        return CGFloat(items.count) * 28 + 8 + (danger.isEmpty || danger.count == items.count ? 0 : 9)
+        let hits: CGFloat = HitsLine.offered(for: row) ? 28 : 0
+        return CGFloat(items.count) * 28 + hits + 8 + (danger.isEmpty || danger.count == items.count ? 0 : 9)
     }
 
     // MARK: tenant menu
@@ -91,7 +92,8 @@ struct ShareBarView: View {
         let items = RowMenu.items(for: row)
         let safe = items.filter { !$0.isDestructive }
         let danger = items.filter(\.isDestructive)
-        let height = CGFloat(items.count) * 28 + 8 + (danger.isEmpty || safe.isEmpty ? 0 : 9)
+        let hitsHeight: CGFloat = HitsLine.offered(for: row) ? 28 : 0
+        let height = CGFloat(items.count) * 28 + hitsHeight + 8 + (danger.isEmpty || safe.isEmpty ? 0 : 9)
         let anchor = moreFrames[row.id] ?? CGRect(x: Self.width - 40, y: 100, width: 26, height: 26)
         let x = max(8, min(anchor.maxX - Self.menuWidth, Self.width - Self.menuWidth - 8))
         let bottom = max(listBottom, height + 16)
@@ -105,6 +107,15 @@ struct ShareBarView: View {
                     MenuRow(theme: theme, id: "menu-\(action.rawValue)", title: action.title, trailing: nil, checked: false, indent: false, active: $menuActive) {
                         store.choose(action, for: row)
                     }
+                }
+                if let visits = store.hitsLineText(for: row) {
+                    Text(visits)
+                        .font(theme.metaFont)
+                        .foregroundColor(theme.secondary)
+                        .padding(.horizontal, 10)
+                        .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+                        .accessibilityIdentifier("menu-hits")
+                        .accessibilityLabel(visits)
                 }
                 if !safe.isEmpty, !danger.isEmpty { Divider().padding(.vertical, 4) }
                 ForEach(danger, id: \.self) { action in
