@@ -1,64 +1,35 @@
 ---
 name: write-proof
-description: Write the proof file a behavior change owes. Use when a PR changes a file that is not documentation, when pr-shape fails with a proof or negative control message, or when asked to prove, verify or show that a change works. Covers the Command, Exit, Output, Verdict blocks and the negative control.
+description: Write the verification proof file a behavior change owes (VER-02, VER-03). Covers Command, Exit, Output, Verdict blocks and the negative control via scripts/negctl.sh.
 ---
 
 # Write a proof
 
-Rules VER-02 and VER-03. The full guide is `docs/verification/README.md`; this file is the step list. Run every command from the repo root.
+Run from repo root. Full guide: `docs/verification/README.md`.
 
-## 1. Decide whether you owe one
+## 1. Check scope and commit first
 
-A change to any file that is not documentation (not `.md`, `.txt`, and not an image or CSV under `docs/`) owes a proof. A change with no behavior effect (a comment, a rename, formatting) puts one line in the PR body instead: `no-proof: <reason, 10+ characters>`. Stop here if that is your case.
+Non-doc file changes owe `docs/verification/<slug>.md` (one file per PR). No-behavior edits (comments, renames, formatting) use PR body line `no-proof: <reason, 10+ chars>` instead (VER-05). Commit your code and tests first so `negctl.sh` can restore cleanly with git.
 
-## 2. Commit the work first
+## 2. Record green run and negative control
 
-The negative control restores files with git, so uncommitted edits would be lost.
+Start `docs/verification/<slug>.md` with `# Verification: <what changed>` and a short summary.
 
-```sh
-git add <paths>
-git commit -m "<type>(<scope>): <subject>"
+Include a real green run block:
 ```
-
-## 3. Create the file
-
-`docs/verification/<slug>.md`, where the slug is the branch name without the type. One file per PR. Start with `# Verification: <what changed>` and one paragraph on what the PR does.
-
-## 4. Add a green run
-
-Run each test, build or check that covers the change, including `bash scripts/check.sh`. Paste what it printed, in this shape:
-
-```
-Command: <the exact command, from the repo root>
-Exit: <the real exit code>
+Command: <exact command>
+Exit: 0
 Output:
-<the real output, trimmed to the lines that matter; say how many lines you cut>
+<real command output>
 Verdict: PASS
 ```
 
-Never write "should work" and never invent an output line.
-
-## 5. Add the negative control
-
-A test that cannot fail proves nothing. Let the script do it:
-
+Generate the negative control block with:
 ```sh
-bash scripts/negctl.sh "<test command>" "<command that breaks one thing the change adds>"
+bash scripts/negctl.sh "<test command>" "<command that breaks one thing>"
 ```
+Paste its output under a `## Negative control` heading (must contain `Exit:`, `Output:` followed by a non-empty line, `Verdict: RED`, and `"negative control"`). If the test stays green under mutation, strengthen the test first.
 
-It checks the test is green, applies the break, checks the test goes red, restores the files with git, and checks the test is green again. It prints a block that ends `Verdict: RED, as expected`. Paste that block under a heading that says "negative control". If it reports that the test stayed green, the test is too weak: fix the test, then run it again.
+## 3. Finish and verify
 
-By hand, without the script: break one thing, run the test, paste the red output, restore with `git checkout -- <file>`, run the test again and paste the green output.
-
-## 6. Finish the file
-
-- "Not proven": a short list of what you did not run or could not run.
-- "Rollback": only for a stateful change (a deploy, data, a migration, a secret).
-
-## 7. Check it
-
-```sh
-bash scripts/check.sh
-```
-
-The proof check needs, in one proof file: an `Exit:` line, an `Output:` line with a non-empty line right after it, a line that starts `Verdict: RED`, and the words "negative control". A missing part is named in the failure message.
+Add a short `## Not proven` section (plus `## Rollback` for stateful changes), commit the proof file, and run `bash scripts/check.sh` to verify `pr-shape` passes.
