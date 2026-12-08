@@ -56,7 +56,7 @@ for v in ${!SHARE_@}; do
 done
 unset n v
 
-HANDOUT_VERSION=0.10.0   # bin/release rewrites it in the release commit; the suite checks it against CHANGELOG.md's newest heading
+HANDOUT_VERSION=0.11.0   # bin/release rewrites it in the release commit; the suite checks it against CHANGELOG.md's newest heading
 
 die() { echo "handout: $*" >&2; exit 1; }
 

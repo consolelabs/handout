@@ -1,5 +1,47 @@
 # Changelog
 
+## [v0.11.0] - 2026-12-08
+
+### Features
+
+- **mac:** polish Handout Bar visual captures and add promo screenshots (#121)
+- **mac:** wire Handout Bar routes, polish layout, update capture hooks (#120)
+- **mac:** adopt Sequoia sidebar settings and Reflex/Kiri members view (#119)
+- **mac:** redesign Handout Bar popover to calm 480pt layout (#118)
+- **mac:** add Reflex cards and Kiri grouped table to All Links (#117)
+- **cli:** implement SPEC-012 R1b handout migrate --names (#114)
+- **cli:** implement SPEC-012 R1a name resolution and fallback (#110)
+- static landing page for Handout (#90)
+
+### Fixes
+
+- **tests:** align compat byte-identity paths after rename (#115)
+- **cli:** fix B13-B16, rehearsal #93-#96 and row-6 test flake (#109)
+- **cli:** fix CLI truth and member-edge bugs (B03, B05-B10) (#107)
+- **cli:** stop data loss on leave/host-add and fix link-id copy (#104)
+- **mac:** fix Handout Bar SM races (F1-F4) and popover hit count (#103)
+- say when add cannot find the path, plus rehearsal round 1 (#91)
+
+### Refactoring
+
+- **mac:** rename Handout Bar app and cask to Handout (#122)
+- **tests:** rename share test suite to handout and sync live docs (#116)
+- **mac:** rename ShareBar to HandoutBar and read state.paths (#112)
+
+### Documentation
+
+- **design:** align Handout Bar prototype with shipped CLI verbs (#111)
+- **spec:** add SPEC-012 for share -> handout rename wave (#72) (#108)
+- **brief:** add locked v0.11-v1.0 decision brief (#102)
+- **design:** System Design Rev D, SM audits, UML PNGs, UI prototype (#98)
+- **members:** mark merged sub-goals on the roadmap and board (#89)
+
+### Maintenance
+
+- **harness:** sync repokit harness and dual-mode guards (#113)
+- **harness:** run bash test shards in parallel in check.sh (#99)
+- **harness:** adopt Repokit M2 public-app, feature registry, roadmap (#97)
+
 ## [v0.10.0] - 2026-11-21
 
 ### Features
@@ -34,6 +76,7 @@
 
 ### Documentation
 
+- changelog for v0.10.0 (#87)
 - re-check member docs against the built verbs and grep them (#78)
 - member onboarding, rev C design, glossary and quality entries (#63)
 - **members:** record the live Cloudflare samples on Console Labs (#52)
