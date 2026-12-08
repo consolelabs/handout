@@ -14,7 +14,7 @@ public struct StateWord: Sendable, Equatable {
     }
 }
 
-/// The values of a share row's `link_state` (SPEC-010 G7 and SPEC-009 TASK-0c). Any other
+/// The values of a share row's `link_state` (SPEC-010 and SPEC-009 TASK-0c). Any other
 /// string reads as `live`: an unknown value must never hide or disable a link (SB-04).
 public enum LinkState: String, CaseIterable, Sendable {
     case live, offline, paused, expired, revoked, shadowed

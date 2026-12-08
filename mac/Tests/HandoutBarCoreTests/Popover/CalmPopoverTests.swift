@@ -199,16 +199,41 @@ final class CalmPopoverTests: XCTestCase {
         }
     }
 
-    func testMenuRoutesFallBackWhenTheOptionalHandlersAreNil() {
-        XCTAssertEqual(PopoverRouting.destination(for: .shareFile, hasMembersHandler: false), .filePicker)
-        XCTAssertEqual(PopoverRouting.destination(for: .allLinks, hasMembersHandler: false), .allLinks)
-        XCTAssertEqual(PopoverRouting.destination(for: .settings, hasMembersHandler: false), .settingsGeneral)
-        XCTAssertEqual(PopoverRouting.destination(for: .members, hasMembersHandler: false), .settingsMembers, "no dedicated route yet: Settings > Members")
-        XCTAssertEqual(PopoverRouting.destination(for: .members, hasMembersHandler: true), .membersWindow)
+    func testEveryMenuRowRoutesToItsOwnSurface() {
+        XCTAssertEqual(PopoverRouting.route(for: .shareFile), .filePicker)
+        XCTAssertEqual(PopoverRouting.route(for: .allLinks), .allLinks(.all), "All Links opens unfiltered, search ready")
+        XCTAssertEqual(PopoverRouting.route(for: .members), .settings(.members), "Members & Invites opens Settings on Members")
+        XCTAssertEqual(PopoverRouting.route(for: .settings), .settings(.general))
+        XCTAssertEqual(Set(PopoverMenuItem.all.map { PopoverRouting.route(for: $0.kind) }).count, PopoverMenuItem.all.count)
     }
 
-    func testTheAttentionLinkFallsBackToAllLinks() {
-        XCTAssertEqual(PopoverRouting.attention(hasHandler: true), .allLinksAttention)
-        XCTAssertEqual(PopoverRouting.attention(hasHandler: false), .allLinks)
+    func testTheAttentionLinkOpensAllLinksOnTheAttentionFilter() {
+        XCTAssertEqual(PopoverRouting.attention, .allLinks(.attention))
+        XCTAssertNotEqual(PopoverRouting.attention, PopoverRouting.route(for: .allLinks))
+        XCTAssertEqual(AllLinksState(statusFilter: .attention).tab, .needsLook, "the window shows the Needs a look tab")
+    }
+
+    func testTheFourShortcutsReachTheirRoutes() {
+        func route(_ key: String, shift: Bool = false) -> AppRoute? {
+            PopoverRouting.route(forKey: key, command: true, shift: shift, option: false, control: false)
+        }
+        XCTAssertEqual(route("n"), .filePicker)
+        XCTAssertEqual(route("k"), .allLinks(.all))
+        XCTAssertEqual(route("m", shift: true), .settings(.members))
+        XCTAssertEqual(route("M", shift: true), .settings(.members), "Shift upper-cases the typed character")
+        XCTAssertEqual(route(","), .settings(.general))
+    }
+
+    func testOtherKeyChordsAreNotMenuShortcuts() {
+        func route(_ key: String, command: Bool = true, shift: Bool = false, option: Bool = false, control: Bool = false) -> AppRoute? {
+            PopoverRouting.route(forKey: key, command: command, shift: shift, option: option, control: control)
+        }
+        XCTAssertNil(route("n", command: false), "a plain letter types into a field")
+        XCTAssertNil(route("m"), "Members needs Shift")
+        XCTAssertNil(route("k", shift: true))
+        XCTAssertNil(route("n", option: true))
+        XCTAssertNil(route("k", control: true))
+        XCTAssertNil(route("z"), "Command-Z stays Undo")
+        XCTAssertNil(route(""))
     }
 }

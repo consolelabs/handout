@@ -10,7 +10,7 @@ struct AllLinksView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var searchFocused: Bool
 
-    static let minWidth: CGFloat = 780
+    static let minWidth: CGFloat = AllLinksLayout.minWindowWidth
 
     var body: some View {
         let t = SettingsTheme(scheme)
@@ -24,13 +24,13 @@ struct AllLinksView: View {
                 if !model.selectedRows.isEmpty { bulkBar(model, t) }
                 contentBody(model, t)
             }
-            .padding(.horizontal, 18)
+            .padding(.horizontal, AllLinksLayout.contentPadding)
             .padding(.top, 14)
             .padding(.bottom, 12)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             footer(model, t)
         }
-        .frame(minWidth: Self.minWidth, minHeight: 460)
+        .frame(minWidth: Self.minWidth, minHeight: AllLinksLayout.minWindowHeight)
         .ignoresSafeArea(.container, edges: .top)
         .windowSurface()
         .background(
@@ -393,24 +393,24 @@ struct AllLinksView: View {
 
     private func tableHeader(_ model: AllLinksModel, _ t: SettingsTheme) -> some View {
         let allSelected = !model.rows.isEmpty && model.rows.allSatisfy { model.state.selection.contains($0.id) }
-        return HStack(spacing: 10) {
+        return HStack(spacing: AllLinksLayout.columnSpacing) {
             Toggle("", isOn: Binding(get: { allSelected }, set: { _ in store.state.selectAll(model.rows) }))
                 .toggleStyle(.checkbox)
                 .labelsHidden()
-                .frame(width: 18)
+                .frame(width: AllLinksLayout.checkboxWidth)
                 .accessibilityLabel("Select all")
                 .accessibilityIdentifier("l-all")
-            Text("Link").frame(minWidth: 180, maxWidth: .infinity, alignment: .leading)
-            Text("Owner").frame(width: 72, alignment: .leading)
-            Text("Storage").frame(width: 96, alignment: .leading)
-            Text("Size").frame(width: 56, alignment: .trailing)
-            Text("Hits").frame(width: 44, alignment: .trailing)
-            Text("Expires").frame(width: 60, alignment: .trailing)
-            Text("Quick Actions").frame(width: 158, alignment: .trailing)
+            Text("Link").frame(minWidth: AllLinksLayout.linkMinWidth, maxWidth: .infinity, alignment: .leading)
+            Text("Owner").frame(width: AllLinksLayout.ownerWidth, alignment: .leading)
+            Text("Storage").frame(width: AllLinksLayout.storageWidth, alignment: .leading)
+            Text("Size").frame(width: AllLinksLayout.sizeWidth, alignment: .trailing)
+            Text("Hits").frame(width: AllLinksLayout.hitsWidth, alignment: .trailing)
+            Text("Expires").frame(width: AllLinksLayout.expiresWidth, alignment: .trailing)
+            Text("Quick Actions").frame(width: AllLinksLayout.actionsWidth, alignment: .trailing)
         }
         .font(.system(size: 11, weight: .semibold))
         .foregroundColor(t.tertiary)
-        .padding(.horizontal, 12)
+        .padding(.horizontal, AllLinksLayout.rowPadding)
         .frame(height: 30)
         .background(t.surface.opacity(0.6))
     }
@@ -689,7 +689,7 @@ private struct ReflexLinkCard: View {
     @ViewBuilder
     private func cardBorder(_ t: SettingsTheme) -> some View {
         if row.needsAttention {
-            // Strict G8 dashed amber outline reserved ONLY for attention items
+            // Dashed amber outline reserved ONLY for attention items
             RoundedRectangle(cornerRadius: 12)
                 .stroke(t.attention, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
         } else if selected {
@@ -750,11 +750,11 @@ private struct KiriLinkTableRow: View {
 
     var body: some View {
         let t = SettingsTheme(scheme)
-        HStack(spacing: 10) {
+        HStack(spacing: AllLinksLayout.columnSpacing) {
             Toggle("", isOn: Binding(get: { selected }, set: { _ in store.state.toggle(row.id) }))
                 .toggleStyle(.checkbox)
                 .labelsHidden()
-                .frame(width: 18)
+                .frame(width: AllLinksLayout.checkboxWidth)
                 .accessibilityLabel("Select \(row.row.title)")
                 .accessibilityIdentifier("lc-\(row.id)")
 
@@ -777,30 +777,30 @@ private struct KiriLinkTableRow: View {
                     subtitleLine(t)
                 }
             }
-            .frame(minWidth: 180, maxWidth: .infinity, alignment: .leading)
+            .frame(minWidth: AllLinksLayout.linkMinWidth, maxWidth: .infinity, alignment: .leading)
 
             Text(row.owner)
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .frame(width: 72, alignment: .leading)
+                .frame(width: AllLinksLayout.ownerWidth, alignment: .leading)
 
             Text(row.livesOn)
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .frame(width: 96, alignment: .leading)
+                .frame(width: AllLinksLayout.storageWidth, alignment: .leading)
 
             Text(row.sizeText ?? "-")
                 .monospacedDigit()
-                .frame(width: 56, alignment: .trailing)
+                .frame(width: AllLinksLayout.sizeWidth, alignment: .trailing)
 
             Text(row.views.map(String.init) ?? "-")
                 .monospacedDigit()
-                .frame(width: 44, alignment: .trailing)
+                .frame(width: AllLinksLayout.hitsWidth, alignment: .trailing)
 
             Text(row.expires)
                 .monospacedDigit()
                 .foregroundColor(row.needsAttention ? t.attentionInk : (row.dimmed ? t.tertiary : t.secondary))
-                .frame(width: 60, alignment: .trailing)
+                .frame(width: AllLinksLayout.expiresWidth, alignment: .trailing)
 
             HStack(spacing: 3) {
                 kiriAction(
@@ -847,12 +847,12 @@ private struct KiriLinkTableRow: View {
                     ) { store.remove(row) }
                 }
             }
-            .frame(width: 158, alignment: .trailing)
+            .frame(width: AllLinksLayout.actionsWidth, alignment: .trailing)
             .opacity(isHovered || selected || isCopied ? 1.0 : 0.42)
         }
         .font(t.metaFont)
         .foregroundColor(row.dimmed ? t.tertiary : t.secondary)
-        .padding(.horizontal, 12)
+        .padding(.horizontal, AllLinksLayout.rowPadding)
         .padding(.vertical, 7)
         .background(selected ? t.info.opacity(0.10) : (isHovered ? t.hover.opacity(0.55) : Color.clear))
         .opacity(row.dimmed ? 0.65 : 1.0)

@@ -18,7 +18,9 @@ import SwiftUI
 /// `remove-member:<profile>:<member>`, `wait:<seconds>`. Members tab: `keys` (both key sources as stored commands), `mload` (wait for the roster),
 /// `mfilter:<all|needsLook|removed>`, `mquery=<text>`, `mmenu:<member>`, `mverb:<member>:<verb>`.
 /// All links window (the capture then takes that window): `links`, `ltab:<all|live|needsLook|expired>`,
-/// `lq=<text>`, `lselect:<id>+<id>`, `lbulkcopy`, `lbulkremove`.
+/// `lq=<text>`, `lselect:<id>+<id>`, `lbulkcopy`, `lbulkremove`, `lmode:<cards|table>` (Reflex cards or the Kiri
+/// table), `lgroup:<status|owner>`, `lfilter:<all|active|attention|expired>`. Diagnostics modal (the capture
+/// then takes Settings): `diag:<tenant-status|profiles-shares|state-json>` opens the sheet and waits for its output.
 @MainActor
 enum ShotsHooks {
     /// Set by `links`: the capture then takes the All links window, not Settings.
@@ -131,6 +133,16 @@ enum ShotsHooks {
         case "ltab":
             AllLinksWindowController.shared.store?.state.show(AllLinksTab(rawValue: rest) ?? .all)
         case "lq": AllLinksWindowController.shared.store?.setQuery(rest)
+        case "lmode": AllLinksWindowController.shared.store?.setDisplayMode(AllLinksDisplayMode(rawValue: rest) ?? .cards)
+        case "lgroup": AllLinksWindowController.shared.store?.setGroupBy(AllLinksGroupBy(rawValue: rest) ?? .status)
+        case "lfilter": AllLinksWindowController.shared.store?.setFilter(AllLinksStatusFilter(rawValue: rest) ?? .all)
+        case "diag":
+            if let kind = DiagnosticSheetKind(rawValue: rest) {
+                store.openDiagnostic(kind)
+                for _ in 0..<60 where store.diagnosticLoading || store.diagnosticOutput.isEmpty && store.diagnosticError == nil {
+                    try? await Task.sleep(nanoseconds: 100_000_000)
+                }
+            }
         case "lselect":
             for id in rest.split(separator: "+") { AllLinksWindowController.shared.store?.state.toggle(String(id)) }
         case "lbulkcopy": AllLinksWindowController.shared.store?.bulkCopy()

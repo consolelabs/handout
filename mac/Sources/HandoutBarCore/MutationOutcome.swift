@@ -33,7 +33,7 @@ public struct MutationAlert: Sendable, Equatable {
 }
 
 /// The CLI's `{"error":{"code","message","next"}}` stderr line, printed last under
-/// `SHARE_ERROR_JSON=1` (SPEC-010 G1). It never starts with `share: `.
+/// `SHARE_ERROR_JSON=1` (SPEC-010). It never starts with `share: `.
 public struct ErrorLine: Sendable, Equatable {
     public let code: String
     public let message: String
@@ -190,7 +190,7 @@ public enum StopWaiting {
         "The share may be left half-published; run it again from the terminal to finish. " +
         "If sharing was starting, this also stops it."
     /// What Stop Waiting says while an `add` runs: the add stops where it is and a bare
-    /// `share prune` finishes or removes what it left (SPEC-010 G9).
+    /// `share prune` finishes or removes what it left (SPEC-010).
     public static let addConfirmText = "The add stops where it is; handout prune cleans up what it left."
 
     public static func confirmText(isAdd: Bool) -> String {

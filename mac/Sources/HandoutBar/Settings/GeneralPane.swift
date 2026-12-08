@@ -59,18 +59,6 @@ struct GeneralPane: View {
                                 idPrefix: "g-scope"
                             )
                         }
-                        SettingsInsetDivider()
-                        SettingsInsetRow(
-                            title: "Recent links in popover",
-                            subtitle: "Keeps the menu-bar popover compact and easy to scan."
-                        ) {
-                            SBPopup(
-                                options: PopoverPrefs.recentChoices.map { ($0, "\($0)") },
-                                selection: Binding(get: { store.recentCount }, set: store.setRecent),
-                                id: "g-count",
-                                label: "Recent links"
-                            )
-                        }
                     }
                 }
 

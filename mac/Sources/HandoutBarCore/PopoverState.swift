@@ -1,7 +1,7 @@
 import Foundation
 
 /// A remove, revoke or bulk remove that waits for its Undo window before the CLI runs
-/// (gap G1, DEC-70). Not a navigation mode: it rides in `PopoverState.pending`.
+/// (DEC-70). Not a navigation mode: it rides in `PopoverState.pending`.
 public struct Undo: Sendable, Equatable {
     public enum Action: Sendable, Equatable {
         case remove, revoke, bulkRemove
@@ -66,7 +66,7 @@ public struct Footer: Sendable, Equatable {
     }
 }
 
-/// Everything that moves the popover (gap G1, DEC-44, DEC-70).
+/// Everything that moves the popover (DEC-44, DEC-70).
 public enum PopoverEvent: Sendable, Equatable {
     /// The profile list changed: `hasRole` is whether any profile has a role other than `none`.
     case profilesChanged(hasRole: Bool)

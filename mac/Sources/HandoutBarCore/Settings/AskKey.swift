@@ -1,6 +1,6 @@
 import Foundation
 
-/// A command that runs with a key the person typed once (gap G3). The key is a value of this
+/// A command that runs with a key the person typed once. The key is a value of this
 /// struct's environment only: it never enters argv, the app's defaults or a log, and the
 /// struct is dropped when the command exits.
 public struct AskedKeyCommand: Sendable {

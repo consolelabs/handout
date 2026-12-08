@@ -180,7 +180,7 @@ public enum Impact {
         }
     }
 
-    /// The refusal for a tenant that has members (gap G6, DEC-49): shown before anything runs.
+    /// The refusal for a tenant that has members (DEC-49): shown before anything runs.
     public static func refusedMembers(host: String) -> RefusalSheet {
         RefusalSheet(
             title: "Can't remove \(host) yet",

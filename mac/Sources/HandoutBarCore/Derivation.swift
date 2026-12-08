@@ -1,6 +1,6 @@
 import Foundation
 
-/// `state.role` (SPEC-010 G3). An older CLI prints none of it, and a value this app does
+/// `state.role` (SPEC-010). An older CLI prints none of it, and a value this app does
 /// not know reads as `.unknown`; both fall back to today's derivation.
 public enum Role: Sendable, Equatable {
     case unset, quick, origin, tenantOrigin, r2Profile, member, migrated
@@ -23,7 +23,7 @@ public enum Role: Sendable, Equatable {
     public var isOrigin: Bool { self == .origin || self == .tenantOrigin }
 }
 
-/// The serve sentence (G6): `serve.phase` read as copy. Pure display; the classification
+/// The serve sentence: `serve.phase` read as copy. Pure display; the classification
 /// stays the CLI's.
 public enum ServeSentence {
     /// The `Health` a phase implies, so a `serve` that contradicts `state`/`ready` is not

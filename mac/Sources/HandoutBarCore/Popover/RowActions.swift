@@ -1,6 +1,6 @@
 import Foundation
 
-/// One item of a link's row menu (gap G9, DEC-52).
+/// One item of a link's row menu (DEC-52).
 public enum RowAction: String, Sendable, Equatable, CaseIterable {
     case copyLink, openInBrowser, showInFinder, refresh, remove, revoke
 
@@ -107,9 +107,11 @@ extension PopoverState {
     }
 
     /// Remove, Revoke or the Delete key: appends an undo and puts its sentence in the footer
-    /// for the whole window. Nil when the menu would not offer the action.
+    /// for the whole window. Nil when the menu would not offer the action, or when the link
+    /// already waits in an open undo: a double click must not queue the same `rm` twice.
     public func removing(_ row: RowModel, now: Date) -> PopoverState? {
         guard LinkRemoval.allowed(for: row) else { return nil }
+        guard !pending.contains(where: { $0.ids.contains(row.id) }) else { return nil }
         let text = LinkRemoval.footer(for: row)
         var next = reduce(.remove(action: LinkRemoval.action(for: row), ids: [row.id], argv: LinkRemoval.argv(for: row), now: now, message: text)).state
         next.footer = Footer(text: text, kind: .toast, expires: now.addingTimeInterval(Undo.window))

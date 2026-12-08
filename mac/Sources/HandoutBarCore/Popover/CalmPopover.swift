@@ -140,24 +140,39 @@ public struct PopoverMenuItem: Sendable, Equatable, Identifiable {
     ]
 }
 
-/// Where a menu row or the attention link lands. The dedicated routes are optional handlers
-/// the app wires later; without one the row falls back to a surface that exists today.
-public enum PopoverDestination: Sendable, Equatable {
-    case filePicker, allLinks, allLinksAttention, membersWindow, settingsGeneral, settingsMembers
+/// Where a menu row, the attention link or a menu shortcut lands. The app's router runs this
+/// value; nothing outside `PopoverRouting` decides which filter or pane a route opens.
+public enum AppRoute: Sendable, Equatable, Hashable {
+    case filePicker
+    /// The All links window, opened on this status filter.
+    case allLinks(AllLinksStatusFilter)
+    /// The Settings window, opened on this pane.
+    case settings(SettingsPane)
 }
 
 public enum PopoverRouting {
-    public static func destination(for kind: PopoverMenuItem.Kind, hasMembersHandler: Bool) -> PopoverDestination {
+    public static func route(for kind: PopoverMenuItem.Kind) -> AppRoute {
         switch kind {
         case .shareFile: return .filePicker
-        case .allLinks: return .allLinks
-        case .members: return hasMembersHandler ? .membersWindow : .settingsMembers
-        case .settings: return .settingsGeneral
+        case .allLinks: return .allLinks(.all)
+        case .members: return .settings(.members)
+        case .settings: return .settings(.general)
         }
     }
 
-    /// The footer's amber link: the dedicated All Links route, else All Links.
-    public static func attention(hasHandler: Bool) -> PopoverDestination {
-        hasHandler ? .allLinksAttention : .allLinks
+    /// The footer's amber `N need a look`: All links, already filtered to what needs a look.
+    public static let attention: AppRoute = .allLinks(.attention)
+
+    /// The menu row a key press belongs to: Command plus the row's key, Shift only where the row
+    /// uses it, no Option or Control. `key` is the typed character, any case.
+    public static func item(forKey key: String, command: Bool, shift: Bool, option: Bool, control: Bool) -> PopoverMenuItem? {
+        guard command, !option, !control else { return nil }
+        let typed = key.lowercased()
+        return PopoverMenuItem.all.first { String($0.key) == typed && $0.usesShift == shift }
+    }
+
+    /// The route of a key press, or nil when it is not one of the four menu shortcuts.
+    public static func route(forKey key: String, command: Bool, shift: Bool, option: Bool, control: Bool) -> AppRoute? {
+        item(forKey: key, command: command, shift: shift, option: option, control: control).map { route(for: $0.kind) }
     }
 }

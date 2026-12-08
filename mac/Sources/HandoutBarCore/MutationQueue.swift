@@ -24,7 +24,7 @@ public actor MutationQueue {
     /// Waiting", TASK-017).
     private var running: (token: JobToken, job: CLIJob)?
 
-    /// Every mutation asks the CLI for its machine-readable error line (SPEC-010 G1), so
+    /// Every mutation asks the CLI for its machine-readable error line (SPEC-010), so
     /// a refusal shows the CLI's sentence and its `next` command (G11c). An older CLI
     /// ignores the variable and the alert falls back to the last `share: ` line.
     static let environment = ["SHARE_ERROR_JSON": "1"]

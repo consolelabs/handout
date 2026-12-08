@@ -1,7 +1,7 @@
 import Foundation
 
 /// The add journal's progress line and the placeholder row it drives (SPEC-009 TASK-4b10,
-/// SPEC-010 G9). Pure: the app only streams text in and draws the row model out.
+/// SPEC-010). Pure: the app only streams text in and draws the row model out.
 public enum PublishProgress {
     public struct Line: Sendable, Equatable {
         public let verb: String

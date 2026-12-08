@@ -37,10 +37,6 @@ final class PopoverStore: ObservableObject {
     var onChanged: () -> Void = {}
     /// The + button: the controller's file picker and publish dialog.
     var onAddFile: () -> Void = {}
-    /// Dedicated routes for the Members & Invites row and the footer's attention link. Nil keeps
-    /// today's fallbacks (Settings > Members, All Links) so no caller has to set them.
-    var onOpenMembers: (() -> Void)?
-    var onOpenAllLinksAttention: (() -> Void)?
     /// Closes the popover window.
     var onDismiss: () -> Void = {}
     /// Opens the popover when a drop or a picked file needs the first-run panel on screen.
@@ -591,28 +587,21 @@ final class PopoverStore: ObservableObject {
         router.openSettings(tab: tab)
     }
 
-    func openAllLinks() { router.openAllLinks() }
-
-    /// A grouped menu row: the file picker, All Links, Members & Invites or Settings.
+    /// A grouped menu row or its shortcut: the file picker, All Links, Members & Invites or Settings.
     func activate(_ kind: PopoverMenuItem.Kind) {
-        tenantMenuOpen = false
-        switch PopoverRouting.destination(for: kind, hasMembersHandler: onOpenMembers != nil) {
-        case .filePicker: onAddFile()
-        case .allLinks: openAllLinks()
-        case .membersWindow: onOpenMembers?()
-        case .settingsMembers: openSettings(.members)
-        case .settingsGeneral: openSettings(.general)
-        case .allLinksAttention: break
-        }
+        perform(PopoverRouting.route(for: kind))
     }
 
-    /// The footer's `N need a look`.
+    /// The footer's `N need a look`: All Links on its Needs a look tab.
     func openAttention() {
-        switch PopoverRouting.attention(hasHandler: onOpenAllLinksAttention != nil) {
-        case .allLinksAttention: onOpenAllLinksAttention?()
-        default: openAllLinks()
-        }
+        perform(PopoverRouting.attention)
     }
+
+    private func perform(_ route: AppRoute) {
+        tenantMenuOpen = false
+        if !router.open(route) { onAddFile() }
+    }
+
     func openAdd(_ kind: AddSheetKind) { router.openAddSheet(kind: kind) }
 }
 

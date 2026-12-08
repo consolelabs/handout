@@ -8,6 +8,7 @@
 #   setup <host> [--r2 ...] [--members]     journaled: setup-tunnel (8), setup-r2 (16), setup-members (5)
 #   start | stop | leave | teardown         edit the scenario's profiles.json
 #   member add <name> ...                   prints the one `share join <host> <code>` line
+#   status | ls                             read the profile's state and share list from profiles.json
 #
 #   SHARE_FAKE_DIR      required, as for the base: scenario/ is the writable copy, argv.log the calls.
 #   SHARE_FAKE_DELAY    seconds between progress lines (default 0.4).
@@ -221,6 +222,14 @@ case $verb in
     record
     [[ ! -f $scn/fail-$verb ]] || fail_with members_present "$(cat "$scn/fail-$verb")" "share member ls"
     edit '.profiles |= map(select(.name != $p))' --arg p "$profile"
+    ;;
+  status)
+    record
+    jq -r --arg p "$profile" '.profiles[] | select(.name == $p) | .state | "host:       \(.host)\nstate:      \(.state)\nserve:      \(.serve.phase // "n/a")\nrole:       \(.role // "n/a")\ntier:       \(.tier // "n/a")"' "$scn/profiles.json"
+    ;;
+  ls)
+    record
+    jq -r --arg p "$profile" '.profiles[] | select(.name == $p) | .state.shares[]? | "\(.id)  \(.name)  \(.link_state // "live")"' "$scn/profiles.json"
     ;;
   member)
     case ${1:-} in

@@ -87,7 +87,7 @@ public struct Share: Decodable, Sendable, Equatable {
     }
 }
 
-/// `state.serve`: the reasoned serving state behind the old `state`/`ready` pair (G6).
+/// `state.serve`: the reasoned serving state behind the old `state`/`ready` pair.
 public struct ServeInfo: Decodable, Sendable, Equatable {
     /// `not_setup`, `elsewhere`, `failed`, `stopped`, `starting`, `tunnel_down`,
     /// `worker_down` or `serving`; any other value is unknown and never shown.

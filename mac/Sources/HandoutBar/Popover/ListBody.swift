@@ -236,7 +236,6 @@ struct FooterBar: View {
                     Spacer()
                 } else {
                     baseline
-                    Spacer()
                 }
             }
             .padding(.leading, 10).padding(.trailing, 6).padding(.vertical, 6)
