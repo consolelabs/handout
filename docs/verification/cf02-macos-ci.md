@@ -60,6 +60,17 @@ bash5: /a/.config/share/config
 Verdict: PASS
 ```
 
+### 4. PR shape and owners checks
+
+```
+Command: bash scripts/pr-shape.sh && bash scripts/check-owners.sh
+Exit: 0
+Output:
+pr-shape: 0 failed
+owners: 18 paths, all have a row
+Verdict: PASS
+```
+
 ## Negative control
 
 ### 1. Automated negative control via `scripts/negctl.sh`
