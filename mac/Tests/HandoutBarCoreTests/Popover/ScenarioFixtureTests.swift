@@ -54,7 +54,8 @@ final class ScenarioFixtureTests: XCTestCase {
         XCTAssertEqual(mine.rows.map(\.title), ["notes.txt", "design-review.key"])
         XCTAssertNotNil(mine.scope)
         let team = PopoverViewModel(profiles: profiles, current: "console", scope: .team, query: "", now: now)
-        XCTAssertEqual(team.rows.count, 5, "expired never shows; revoked and the others do")
+        XCTAssertEqual(team.proof.activeCount, 5, "expired never counts; revoked and the others do")
+        XCTAssertEqual(team.rows.count, 4, "the calm popover shows four of them")
         XCTAssertEqual(mine.header.tenants.count, 3)
         XCTAssertGreaterThan(IssueList(profiles: profiles, current: "console", members: members, now: now).count, 0)
     }

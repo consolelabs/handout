@@ -33,17 +33,17 @@ final class PopoverViewModelTests: XCTestCase {
         makeProfiles([("console", makeSnapshot(host: "s.example.com", shares: shares, role: role, tier: "t2", member: member))])
     }
 
-    func testTheViewModelListsHeaderSearchScopeListShowAllFooterInOrder() throws {
+    func testTheViewModelListsHeaderDropStripListMenuFooterInOrder() throws {
         let vm = model(try fullProfiles())
-        XCTAssertEqual(vm.regions, [.header, .search, .scope, .list, .showAll, .footer])
+        XCTAssertEqual(vm.regions, [.header, .dropStrip, .list, .menu, .footer])
         XCTAssertEqual(vm.header.title, "s.example.com")
         XCTAssertEqual(vm.header.manageTitle, "Manage tenants…")
         XCTAssertEqual(vm.search.placeholder, "Search links")
         XCTAssertNotNil(vm.scope)
         XCTAssertEqual(vm.rows.map(\.id), ["c4c2a0", "b99924", "9d10aa"])
-        XCTAssertEqual(vm.showAllTitle, "Show all 7 links…")
         XCTAssertEqual(vm.footer, .allAnswer)
-        XCTAssertEqual(vm.footer.text, "All links answer")
+        XCTAssertEqual(vm.footer.text, "Ready")
+        XCTAssertEqual(vm.proof.attention, 0)
     }
 
     func testTheFooterNamesTheCountAndTheStatusItemLabelCarriesIt() throws {
@@ -82,7 +82,6 @@ final class PopoverViewModelTests: XCTestCase {
     func testScopeIsHiddenWhenEveryLinkIsOwn() {
         let vm = model(profiles([own("a1"), own("a2")]), scope: .team)
         XCTAssertNil(vm.scope)
-        XCTAssertEqual(vm.regions, [.header, .search, .list, .showAll, .footer])
         XCTAssertEqual(vm.rows.count, 2, "a hidden control never filters")
     }
 
@@ -105,17 +104,16 @@ final class PopoverViewModelTests: XCTestCase {
         XCTAssertTrue(none.rows.isEmpty)
         let empty = model(profiles([]))
         XCTAssertEqual(empty.emptyText, "No links yet. Drop a file on the menu bar icon to share it.")
-        XCTAssertNil(empty.showAllTitle)
-        XCTAssertEqual(empty.regions, [.header, .search, .list, .footer])
+        XCTAssertEqual(empty.proof.activeCount, 0)
     }
 
-    func testCapFollowsGeneral() {
+    func testTheCalmPopoverShowsFourWhateverGeneralHolds() {
         let shares = (1...14).map { own("a\($0)", "f\($0).txt") }
-        XCTAssertEqual(model(profiles(shares)).rows.count, 8, "the default")
-        XCTAssertEqual(model(profiles(shares), count: 5).rows.count, 5)
-        XCTAssertEqual(model(profiles(shares), count: 12).rows.count, 12)
-        XCTAssertEqual(model(profiles(shares), count: 5).rows.map(\.id), ["a1", "a2", "a3", "a4", "a5"], "the CLI's order is kept, newest first")
-        XCTAssertEqual(model(profiles(shares)).showAllTitle, "Show all 14 links…")
+        XCTAssertEqual(model(profiles(shares)).rows.count, 4, "the default 8 reads as the calm cap")
+        XCTAssertEqual(model(profiles(shares), count: 5).rows.count, 4)
+        XCTAssertEqual(model(profiles(shares), count: 12).rows.count, 4)
+        XCTAssertEqual(model(profiles(shares), count: 5).rows.map(\.id), ["a1", "a2", "a3", "a4"], "the CLI's order is kept, newest first")
+        XCTAssertEqual(model(profiles(shares)).proof.activeCount, 14, "the footer counts every live link")
     }
 
     func testRecentCountReadsOnlyTheThreeChoices() throws {
@@ -135,7 +133,7 @@ final class PopoverViewModelTests: XCTestCase {
         let shares = [own("a1", linkState: "expired"), own("a2", expires: past), own("a3")]
         let vm = model(profiles(shares))
         XCTAssertEqual(vm.rows.map(\.id), ["a3"], "an expired link by state or by the clock never shows")
-        XCTAssertEqual(vm.showAllTitle, "Show all 3 links…", "the count is every link")
+        XCTAssertEqual(vm.proof.activeCount, 1, "an expired link is not active")
     }
 
     func testAMembersOwnRowsAreTheOnesWithItsMemberId() {
