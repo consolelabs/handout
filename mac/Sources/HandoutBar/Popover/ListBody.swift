@@ -33,7 +33,7 @@ struct ListBody: View {
         HStack(spacing: 6) {
             Button { store.tenantMenuOpen = true } label: {
                 HStack(spacing: 6) {
-                    Circle().fill(model.footer.count > 0 ? theme.attentionInk : theme.ok).frame(width: 8, height: 8).accessibilityHidden(true)
+                    Circle().fill(model.proof.isCalm ? theme.ok : theme.attentionInk).frame(width: 8, height: 8).accessibilityHidden(true)
                     Text(model.header.title).font(theme.titleFont).foregroundColor(theme.label).lineLimit(1).truncationMode(.middle)
                     if model.header.hasChevron {
                         Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundColor(theme.secondary)
@@ -87,7 +87,7 @@ struct ListBody: View {
 
     private func recent(_ model: PopoverViewModel) -> some View {
         let uploads = store.uploadRows
-        let slots = CalmPopover.slots(uploads: uploads.count, recents: model.rows.count)
+        let slots = CalmPopover.slots(uploads: uploads.count, recents: model.rows.count, tallFooter: store.state.footer?.kind == .failure)
         return VStack(spacing: 0) {
             HStack {
                 Text("Recent").font(.system(size: 10.5, weight: .semibold)).foregroundColor(theme.tertiary)

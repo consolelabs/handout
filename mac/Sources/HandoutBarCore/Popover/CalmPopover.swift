@@ -19,16 +19,27 @@ public enum CalmPopover {
         static let menuRow: CGFloat = 28
         static let menuPadding: CGFloat = 8
         static let footer: CGFloat = 37
+        /// A failure sentence of three lines plus its next-step line and Copy button.
+        static let failureFooter: CGFloat = 85
     }
 
-    /// The tallest the resting popover gets: four rows, the four menu rows and a one-line footer.
-    /// A failure sentence with its next step grows the footer past this for a moment; a toast does not.
-    public static var worstCaseHeight: CGFloat {
+    /// The popover's height with `rows` link or placeholder rows, the four menu rows and either
+    /// the one-line footer or a failure footer.
+    public static func height(rows: Int, tallFooter: Bool) -> CGFloat {
         Metrics.header + Metrics.dropStrip + Metrics.divider + Metrics.sectionLabel
-            + CGFloat(maxRecent) * Metrics.rowHeight + Metrics.listPadding
+            + CGFloat(rows) * Metrics.rowHeight + Metrics.listPadding
             + Metrics.divider + CGFloat(PopoverMenuItem.all.count) * Metrics.menuRow + Metrics.menuPadding
-            + Metrics.footer
+            + (tallFooter ? Metrics.failureFooter : Metrics.footer)
     }
+
+    /// The tallest the popover gets in any state the slots allow: four rows under a one-line
+    /// footer, or three under a failure footer.
+    public static var worstCaseHeight: CGFloat {
+        max(height(rows: slotCount(tallFooter: false), tallFooter: false), height(rows: slotCount(tallFooter: true), tallFooter: true))
+    }
+
+    /// Row slots: four, one fewer while a failure sentence makes the footer tall.
+    static func slotCount(tallFooter: Bool) -> Int { tallFooter ? maxRecent - 1 : maxRecent }
 
     /// At most four links, links that answer first, the CLI's order inside each group.
     /// A General count under four still applies; one above it never raises the cap.
@@ -39,11 +50,12 @@ public enum CalmPopover {
         return Array((answering + rest).prefix(cap))
     }
 
-    /// Placeholders of files being published and recent links share the four slots, so a
-    /// queue of uploads never makes the popover taller.
-    public static func slots(uploads: Int, recents: Int) -> (uploads: Int, recents: Int) {
-        let up = min(max(0, uploads), maxRecent)
-        return (up, min(max(0, recents), maxRecent - up))
+    /// Placeholders of files being published and recent links share the slots, so a queue of
+    /// uploads or a tall failure footer never makes the popover taller than the budget.
+    public static func slots(uploads: Int, recents: Int, tallFooter: Bool = false) -> (uploads: Int, recents: Int) {
+        let total = slotCount(tallFooter: tallFooter)
+        let up = min(max(0, uploads), total)
+        return (up, min(max(0, recents), total - up))
     }
 }
 
@@ -78,21 +90,28 @@ public enum PopoverStorage: Sendable, Equatable {
 }
 
 /// The one quiet line under the menu: `Ready · 12 active · Cloudflare R2`, or the same facts
-/// without `Ready` beside an amber `N need a look` when something wants attention.
+/// without `Ready` beside an amber `N need a look` when something wants attention. `Ready`
+/// also needs the CLI to call the tenant healthy: a stopped service or a down tunnel drops it.
 public struct MicroProof: Sendable, Equatable {
+    /// Links that answer a visitor now (`link_state` live), not every row the CLI lists.
     public let activeCount: Int
     public let storage: PopoverStorage
     public let attention: Int
+    public let ready: Bool
 
-    public init(activeCount: Int, storage: PopoverStorage, attention: Int) {
+    public init(activeCount: Int, storage: PopoverStorage, attention: Int, ready: Bool = true) {
         self.activeCount = max(0, activeCount)
         self.storage = storage
         self.attention = max(0, attention)
+        self.ready = ready
     }
+
+    /// True when the footer may say `Ready` and the header dot may stay green.
+    public var isCalm: Bool { ready && attention == 0 }
 
     public var text: String {
         let facts = "\(activeCount) active · \(storage.label)"
-        return attention > 0 ? facts : "Ready · \(facts)"
+        return isCalm ? "Ready · \(facts)" : facts
     }
 
     /// Nil when nothing needs a look.
@@ -124,7 +143,7 @@ public struct PopoverMenuItem: Sendable, Equatable, Identifiable {
 /// Where a menu row or the attention link lands. The dedicated routes are optional handlers
 /// the app wires later; without one the row falls back to a surface that exists today.
 public enum PopoverDestination: Sendable, Equatable {
-    case filePicker, allLinks, allLinksAttention, issues, membersWindow, settingsGeneral, settingsMembers
+    case filePicker, allLinks, allLinksAttention, membersWindow, settingsGeneral, settingsMembers
 }
 
 public enum PopoverRouting {
@@ -137,9 +156,8 @@ public enum PopoverRouting {
         }
     }
 
-    /// The footer's amber link. Without a dedicated All Links route the needs-a-look screen opens,
-    /// since it carries each line's action (Open, Remove, Copy request) and All Links does not yet.
+    /// The footer's amber link: the dedicated All Links route, else All Links.
     public static func attention(hasHandler: Bool) -> PopoverDestination {
-        hasHandler ? .allLinksAttention : .issues
+        hasHandler ? .allLinksAttention : .allLinks
     }
 }

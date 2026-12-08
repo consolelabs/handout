@@ -175,7 +175,8 @@ public struct PopoverViewModel: Sendable, Equatable {
         query: String,
         recentCount: Int = PopoverPrefs.recentDefault,
         needCount: Int = 0,
-        now: Date = Date()
+        now: Date = Date(),
+        calm: Bool = true
     ) {
         let entries = (profiles?.profiles ?? []).filter { ProfileView(entry: $0).role != .unset }
         let currentEntry = entries.first { $0.name == current } ?? entries.first
@@ -220,13 +221,19 @@ public struct PopoverViewModel: Sendable, Equatable {
                     || (PopoverViewModel.ownerName(of: pair.1, state: state, role: role)?.lowercased().contains(needle) ?? false)
             }
         }
-        rows = CalmPopover.recent(visible.map(\.0), limit: recentCount)
+        // `calm: false` is for screenshot scenes that need every row, never the popover itself.
+        rows = calm ? CalmPopover.recent(visible.map(\.0), limit: recentCount) : visible.prefix(recentCount).map(\.0)
         if rows.isEmpty {
             emptyText = needle.isEmpty ? PopoverViewModel.emptyTenant : "No links match \"\(query.trimmingCharacters(in: .whitespaces))\"."
         } else {
             emptyText = nil
         }
-        proof = MicroProof(activeCount: live.count, storage: storage, attention: needCount)
+        proof = MicroProof(
+            activeCount: live.filter { $0.0.state.answers }.count,
+            storage: storage,
+            attention: needCount,
+            ready: !(currentView?.health.isAttention ?? false)
+        )
     }
 
     // MARK: rows

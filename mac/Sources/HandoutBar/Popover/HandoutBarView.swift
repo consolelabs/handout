@@ -49,7 +49,7 @@ struct HandoutBarView: View {
     private var menuMinHeight: CGFloat? {
         guard let id = store.menuRowID, let row = store.row(id) else { return nil }
         let anchor = moreFrames[id]?.maxY ?? 100
-        return max(230, anchor + 4 + Self.menuHeight(for: row) + 8)
+        return min(CalmPopover.maxHeight, max(230, anchor + 4 + Self.menuHeight(for: row) + 8))
     }
 
     private static func menuHeight(for row: RowModel) -> CGFloat {

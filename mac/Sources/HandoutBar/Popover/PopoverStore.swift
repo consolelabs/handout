@@ -38,7 +38,7 @@ final class PopoverStore: ObservableObject {
     /// The + button: the controller's file picker and publish dialog.
     var onAddFile: () -> Void = {}
     /// Dedicated routes for the Members & Invites row and the footer's attention link. Nil keeps
-    /// today's fallbacks (Settings > Members, the needs-a-look screen) so no caller has to set them.
+    /// today's fallbacks (Settings > Members, All Links) so no caller has to set them.
     var onOpenMembers: (() -> Void)?
     var onOpenAllLinksAttention: (() -> Void)?
     /// Closes the popover window.
@@ -501,7 +501,7 @@ final class PopoverStore: ObservableObject {
     #if DEBUG
     /// Every row of the current tenant, unfiltered by the recent count, for the screenshot hook.
     func allRowsForShots() -> [RowModel] {
-        PopoverViewModel(profiles: profiles, current: currentProfile, scope: .mine, query: "", recentCount: 50, needCount: 0, now: now).rows
+        PopoverViewModel(profiles: profiles, current: currentProfile, scope: .mine, query: "", recentCount: 50, needCount: 0, now: now, calm: false).rows
     }
     #endif
 
@@ -602,7 +602,7 @@ final class PopoverStore: ObservableObject {
         case .membersWindow: onOpenMembers?()
         case .settingsMembers: openSettings(.members)
         case .settingsGeneral: openSettings(.general)
-        case .allLinksAttention, .issues: break
+        case .allLinksAttention: break
         }
     }
 
@@ -610,7 +610,7 @@ final class PopoverStore: ObservableObject {
     func openAttention() {
         switch PopoverRouting.attention(hasHandler: onOpenAllLinksAttention != nil) {
         case .allLinksAttention: onOpenAllLinksAttention?()
-        default: showIssues()
+        default: openAllLinks()
         }
     }
     func openAdd(_ kind: AddSheetKind) { router.openAddSheet(kind: kind) }

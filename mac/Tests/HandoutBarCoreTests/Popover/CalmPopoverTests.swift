@@ -34,6 +34,14 @@ final class CalmPopoverTests: XCTestCase {
         XCTAssertLessThanOrEqual(CalmPopover.worstCaseHeight, CalmPopover.maxHeight)
     }
 
+    func testEveryStateTheSlotsAllowFitsAndTheLayoutRowMatchesTheTokenRow() {
+        XCTAssertLessThanOrEqual(CalmPopover.height(rows: 4, tallFooter: false), CalmPopover.maxHeight)
+        XCTAssertLessThanOrEqual(CalmPopover.height(rows: 3, tallFooter: true), CalmPopover.maxHeight)
+        XCTAssertGreaterThan(CalmPopover.height(rows: 4, tallFooter: true), CalmPopover.maxHeight, "why a failure footer takes a slot")
+        XCTAssertGreaterThan(CalmPopover.height(rows: 5, tallFooter: false), CalmPopover.maxHeight, "why the cap is four")
+        XCTAssertEqual(Double(CalmPopover.Metrics.rowHeight), Tokens.palette(.light).primitive.minRowHeight, "the budget uses the row the view draws")
+    }
+
     func testRecentSliceCapsEmptyOneFourAndTen() {
         XCTAssertEqual(CalmPopover.recent([]).map(\.id), [])
         XCTAssertEqual(CalmPopover.recent([row("a")]).map(\.id), ["a"])
@@ -75,6 +83,15 @@ final class CalmPopoverTests: XCTestCase {
         XCTAssertEqual([few.uploads, few.recents], [1, 1])
     }
 
+    func testATallFailureFooterTakesOneSlot() {
+        let tall = CalmPopover.slots(uploads: 0, recents: 4, tallFooter: true)
+        XCTAssertEqual([tall.uploads, tall.recents], [0, 3])
+        let both = CalmPopover.slots(uploads: 2, recents: 4, tallFooter: true)
+        XCTAssertEqual([both.uploads, both.recents], [2, 1])
+        let flood = CalmPopover.slots(uploads: 9, recents: 4, tallFooter: true)
+        XCTAssertEqual([flood.uploads, flood.recents], [3, 0])
+    }
+
     func testTheRegionsAreTheCalmOnes() {
         XCTAssertEqual(model(profiles([share("a1")])).regions, [.header, .dropStrip, .list, .menu, .footer])
         XCTAssertEqual(model(profiles([])).regions, [.header, .dropStrip, .list, .menu, .footer], "an empty tenant keeps every region")
@@ -103,6 +120,31 @@ final class CalmPopoverTests: XCTestCase {
         XCTAssertEqual(MicroProof(activeCount: 2, storage: .localMac, attention: 1).attentionText, "1 need a look")
     }
 
+    func testAnUnreadyTenantNeverReadsReady() {
+        let proof = MicroProof(activeCount: 3, storage: .localMac, attention: 0, ready: false)
+        XCTAssertEqual(proof.text, "3 active · Local Mac")
+        XCTAssertNil(proof.attentionText)
+        XCTAssertFalse(proof.isCalm)
+        XCTAssertTrue(MicroProof(activeCount: 3, storage: .localMac, attention: 0).isCalm)
+        XCTAssertFalse(MicroProof(activeCount: 3, storage: .localMac, attention: 1).isCalm)
+    }
+
+    func testActiveCountsOnlyLinksThatAnswer() {
+        let shares = [share("a1"), share("a2", linkState: "revoked"), share("a3", linkState: "paused"), share("a4", linkState: "offline"), share("a5", linkState: "expired")]
+        let vm = model(profiles(shares))
+        XCTAssertEqual(vm.proof.activeCount, 1)
+        XCTAssertEqual(vm.proof.text, "Ready · 1 active · Local Mac")
+    }
+
+    func testATunnelThatIsDownDropsReadyEvenWithNothingToLookAt() {
+        let down = makeProfiles([("p", makeSnapshot(ready: false, host: "s.example.com", shares: [share("a1")], role: "tenant_origin", tier: "t2"))])
+        let vm = model(down)
+        XCTAssertFalse(vm.proof.isCalm)
+        XCTAssertEqual(vm.proof.text, "1 active · Local Mac")
+        let stopped = makeProfiles([("p", makeSnapshot(state: "stopped", ready: false, host: "s.example.com", shares: [share("a1")], role: "tenant_origin", tier: "t2"))])
+        XCTAssertFalse(model(stopped).proof.isCalm)
+    }
+
     func testANegativeAttentionCountIsNoAttention() {
         XCTAssertNil(MicroProof(activeCount: 2, storage: .localMac, attention: -1).attentionText)
     }
@@ -110,6 +152,7 @@ final class CalmPopoverTests: XCTestCase {
     func testTheViewModelBuildsTheProofFromTheTenant() throws {
         let shares = [share("a1"), share("a2"), share("x1", linkState: "expired")]
         XCTAssertEqual(model(profiles(shares, backend: "r2", r2: true)).proof.text, "Ready · 2 active · Cloudflare R2")
+        XCTAssertEqual(model(profiles(shares, backend: "r2", r2: true), need: 1).proof.text, "2 active · Cloudflare R2")
         XCTAssertEqual(model(profiles(shares, r2: true, storageDefault: "cloud")).proof.text, "Ready · 2 active · Cloudflare R2")
         XCTAssertEqual(model(profiles(shares, r2: true, storageDefault: "local")).proof.text, "Ready · 2 active · Local Mac")
         XCTAssertEqual(model(profiles(shares)).proof.text, "Ready · 2 active · Local Mac")
@@ -164,8 +207,8 @@ final class CalmPopoverTests: XCTestCase {
         XCTAssertEqual(PopoverRouting.destination(for: .members, hasMembersHandler: true), .membersWindow)
     }
 
-    func testTheAttentionLinkFallsBackToTheNeedsALookScreen() {
+    func testTheAttentionLinkFallsBackToAllLinks() {
         XCTAssertEqual(PopoverRouting.attention(hasHandler: true), .allLinksAttention)
-        XCTAssertEqual(PopoverRouting.attention(hasHandler: false), .issues, "the lines with their actions stay one click away until All Links filters to Attention")
+        XCTAssertEqual(PopoverRouting.attention(hasHandler: false), .allLinks)
     }
 }
