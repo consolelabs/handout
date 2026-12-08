@@ -235,6 +235,12 @@ final class PopoverController: NSObject, NSPopoverDelegate {
         clock = nil
     }
 
+    /// The grouped menu rows, and so their shortcuts, are on screen: the link list, not first run,
+    /// an app-state panel or the needs-a-look list.
+    private var showsMenuRows: Bool {
+        store.appState.panel == nil && !store.isFirstRun && !store.showsIssues
+    }
+
     /// The keyboard of `### Accessibility targets`: Esc steps back, arrows move rows, Return
     /// copies, Delete removes through the undo window, the ContextMenu key or Shift-F10 opens
     /// the row menu, Command-Z undoes.
@@ -254,6 +260,16 @@ final class PopoverController: NSObject, NSPopoverDelegate {
         }
         let typing = event.window?.firstResponder is NSText
         let command = event.modifierFlags.contains(.command)
+        // The four menu shortcuts (⌘N, ⌘K, ⇧⌘M, ⌘,) work from anywhere in the list body, in
+        // the field or out, through the same routes the menu rows take.
+        if showsMenuRows {
+            let flags = event.modifierFlags
+            if let item = PopoverRouting.item(forKey: event.charactersIgnoringModifiers ?? "", command: command,
+                                              shift: flags.contains(.shift), option: flags.contains(.option), control: flags.contains(.control)) {
+                store.activate(item.kind)
+                return nil
+            }
+        }
         switch event.keyCode {
         case 53: // Esc
             if store.tenantMenuOpen {

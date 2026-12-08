@@ -1,4 +1,4 @@
-# TASK-4b9 "row menu on an own live link".
+# TASK-4b9 "row menu on an own live link". Capture target: popover-row-menu.
 scenario admin
 click status-item
 click more-c4c2a0
@@ -6,3 +6,4 @@ find menu-copyLink
 find menu-showInFinder
 find menu-remove
 shot row-menu-own-live
+shot popover-row-menu

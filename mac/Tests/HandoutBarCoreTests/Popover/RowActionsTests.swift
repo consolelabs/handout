@@ -137,6 +137,29 @@ final class RowActionsTests: XCTestCase {
         XCTAssertEqual(state.reduce(.tick(now: now.addingTimeInterval(6))).effects, [.run(["--profile", "console", "rm", "7f3a21"])])
     }
 
+    func testADoubleClickOnRemoveKeepsOneUndoAndOneRmCall() throws {
+        let first = try XCTUnwrap(PopoverState().removing(row("live", id: "aaaaaa"), now: now))
+        XCTAssertNil(first.removing(row("live", id: "aaaaaa"), now: now.addingTimeInterval(0.2)), "the second click of a double click adds nothing")
+        XCTAssertEqual(first.pending.count, 1)
+        let runs = first.reduce(.tick(now: now.addingTimeInterval(6))).effects
+        XCTAssertEqual(runs, [.run(["--profile", "console", "rm", "aaaaaa"])], "one rm call, not two")
+    }
+
+    func testARowCanBeRemovedAgainOnceItsUndoWasUsedOrItsRmRan() throws {
+        let first = try XCTUnwrap(PopoverState().removing(row("live", id: "aaaaaa"), now: now))
+        let undone = first.undone()
+        XCTAssertNotNil(undone.removing(row("live", id: "aaaaaa"), now: now.addingTimeInterval(1)), "after Undo the row is back")
+        let ran = first.reduce(.tick(now: now.addingTimeInterval(6))).state
+        XCTAssertNotNil(ran.removing(row("live", id: "aaaaaa"), now: now.addingTimeInterval(7)), "after the rm ran, a new remove is allowed")
+    }
+
+    func testARowInAPendingBulkRemoveIsNotQueuedASecondTime() throws {
+        var state = PopoverState()
+        state = state.reduce(.remove(action: .bulkRemove, ids: ["aaaaaa", "bbbbbb"], argv: ["--profile", "console", "rm", "aaaaaa", "bbbbbb"], now: now, message: "Removed 2 links.")).state
+        XCTAssertNil(state.removing(row("live", id: "aaaaaa"), now: now.addingTimeInterval(1)))
+        XCTAssertNotNil(state.removing(row("live", id: "cccccc"), now: now.addingTimeInterval(1)), "an unrelated row still queues")
+    }
+
     func testTheDeleteKeyOnARowTheMenuDoesNotOfferDoesNothing() {
         let others = row("live", own: false, role: "member", origin: "m-an-1a2b3c4d")
         XCTAssertNil(PopoverState().removing(others, now: now))

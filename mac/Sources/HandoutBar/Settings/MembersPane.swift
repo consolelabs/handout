@@ -1,7 +1,7 @@
 import HandoutBarCore
 import SwiftUI
 
-/// Settings > Members (G9 Reflex Cards + Kiri Grouped Table): search-first Cmd+K bar,
+/// Settings > Members (Reflex Cards + Kiri Grouped Table): search-first Cmd+K bar,
 /// lightweight status pills (`All`, `Active`, `Attention`), `Cards | Table` toggle,
 /// primary `+ Invite Member` button, dashed amber outline strictly on attention members,
 /// and hover quick-actions strictly bound to `can[]` from `handout member ls --json`.
@@ -610,7 +610,7 @@ private struct ReflexMemberCard: View {
     @ViewBuilder
     private func cardBorder(_ t: SettingsTheme) -> some View {
         if row.needsAttention {
-            // Strict G9 dashed amber outline reserved ONLY for attention members
+            // Dashed amber outline reserved ONLY for attention members
             RoundedRectangle(cornerRadius: 12)
                 .stroke(t.attention, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
         } else if highlighted {

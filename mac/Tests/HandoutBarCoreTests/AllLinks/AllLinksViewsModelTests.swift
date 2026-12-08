@@ -174,3 +174,18 @@ final class AllLinksViewsModelTests: XCTestCase {
         }
     }
 }
+
+final class AllLinksLayoutTests: XCTestCase {
+    func testTheMinimumWindowShowsTheWholeTableRow() {
+        XCTAssertGreaterThanOrEqual(AllLinksLayout.minWindowWidth, AllLinksLayout.minContentWidth, "no column clips at the minimum width")
+        XCTAssertGreaterThanOrEqual(AllLinksLayout.minWindowWidth, 840)
+        XCTAssertGreaterThanOrEqual(AllLinksLayout.defaultWindowWidth, 900)
+        XCTAssertGreaterThanOrEqual(AllLinksLayout.defaultWindowWidth, AllLinksLayout.minWindowWidth)
+    }
+
+    func testTheActionsColumnHoldsFourQuickActions() {
+        // Copy and Open are text buttons (about 46 pt each with padding), Refresh and Remove are icons (about 21 pt).
+        let four: CGFloat = 46 + 46 + 21 + 21 + 3 * 3
+        XCTAssertGreaterThanOrEqual(AllLinksLayout.actionsWidth, four)
+    }
+}

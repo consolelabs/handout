@@ -503,7 +503,7 @@ struct PickerSheetView: View {
     }
 }
 
-// MARK: - Diagnostics Modals (G6, shipped CLI verbs only)
+// MARK: - Diagnostics Modals (shipped CLI verbs only)
 
 struct DiagnosticSheetView: View {
     @ObservedObject var store: SettingsStore

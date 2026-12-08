@@ -74,7 +74,7 @@ struct SBField: View {
     }
 }
 
-/// A secure field for the asked key (gap G3): same look, bullets, no placeholder leak.
+/// A secure field for the asked key (typed once): same look, bullets, no placeholder leak.
 struct SBSecureField: View {
     let placeholder: String
     @Binding var text: String
@@ -234,7 +234,7 @@ struct EdgeRounded: Shape {
     }
 }
 
-// MARK: - macOS Sequoia Grouped Inset Cards (G5)
+// MARK: - macOS Sequoia Grouped Inset Cards
 
 /// Bold section heading placed directly above a `SettingsInsetCard`.
 struct SettingsSectionHeader: View {

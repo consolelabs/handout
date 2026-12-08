@@ -3,6 +3,15 @@
 #
 # Usage: mac/shots.sh <scenario> <step file|name>     e.g. mac/shots.sh calm open-popover
 #        mac/shots.sh all                             every step file, each with its own scenario
+#        mac/shots.sh targets                         the seven Handout Bar capture targets below
+#
+# Capture targets (`targets` runs them all, light then dark; the file is <task>-<target>-<light|dark>.png,
+# task `handout-bar` unless SHOTS_TASK says otherwise, folder docs/verification/share-bar/handout-bar):
+#   popover-calm, popover-row-menu       real clicks, popover/steps/calm-popover.steps and row-menu-own.steps
+#   all-links-cards, all-links-table     in-app hooks, settings/steps/all-links-cards.shot and all-links-table.shot
+#   settings-general, settings-members,  in-app hooks, settings/steps/settings-general.shot, settings-members.shot
+#   settings-diagnostics                 and settings-diagnostics.shot (the Tenant Status modal)
+# One target: mac/Tests/fixtures/popover/run-shots.sh <step name>, or settings/run-shots.sh <step name>.
 #
 # It builds the app, starts it against the fake CLI (mac/Tests/fixtures/bin/share) with one
 # scenario (mac/Tests/fixtures/scenarios/<scenario>), and replays the step file through the
@@ -41,7 +50,15 @@ WORK_ROOT="$MAC_DIR/build/shots"
 
 die() { echo "shots.sh: $*" >&2; exit 1; }
 
-[[ $# -ge 1 ]] || die "usage: mac/shots.sh <scenario> <step file|name> | all"
+[[ $# -ge 1 ]] || die "usage: mac/shots.sh <scenario> <step file|name> | all | targets"
+
+if [[ $1 == targets ]]; then
+  export SHOTS_OUT="${SHOTS_OUT:-$MAC_DIR/../docs/verification/share-bar/handout-bar}"
+  export SHOTS_TASK="${SHOTS_TASK:-handout-bar}"
+  bash "$FIXTURES/popover/run-shots.sh" calm-popover row-menu-own
+  bash "$FIXTURES/settings/run-shots.sh" all-links-cards all-links-table settings-general settings-members settings-diagnostics
+  exit 0
+fi
 
 # Globals, so the EXIT trap can read them after any function returns.
 APP_PID=""

@@ -52,7 +52,7 @@ struct AddForm: Equatable {
     var alsoCloud = false
 }
 
-/// A request for a key typed once (gap G3). `purpose` is the sentence under the title.
+/// A request for a key typed once. `purpose` is the sentence under the title.
 struct AskKeyRequest {
     let kind: KeyKind
     let purpose: String
@@ -106,7 +106,6 @@ final class SettingsStore: ObservableObject {
     @Published private(set) var storage: StorageChoice = .local
     @Published private(set) var openAtLogin = false
     @Published var menuShows: LinkScope
-    @Published var recentCount: Int
     @Published var copyAfter: Bool
     @Published var notifyAfter: Bool
     @Published var notifyOffline: Bool
@@ -122,7 +121,7 @@ final class SettingsStore: ObservableObject {
     @Published private(set) var pickerItems: [OnePasswordItem]?
     @Published private(set) var pickerError: String?
 
-    // Diagnostics modals (G6, shipped CLI verbs only)
+    // Diagnostics modals (shipped CLI verbs only)
     @Published private(set) var diagnosticLoading = false
     @Published private(set) var diagnosticOutput = ""
     @Published private(set) var diagnosticSecondaryOutput = ""
@@ -163,7 +162,6 @@ final class SettingsStore: ObservableObject {
         keyStore = KeySourceStore(defaults: defaults)
         popoverPrefs = PopoverPrefs(defaults: defaults)
         menuShows = general.menuShows
-        recentCount = general.recentCount
         copyAfter = general.copyAfterSharing
         notifyAfter = general.notifyAfterSharing
         notifyOffline = general.notifyOffline
@@ -336,11 +334,6 @@ final class SettingsStore: ObservableObject {
     func setMenuShows(_ scope: LinkScope) {
         menuShows = scope
         general.setMenuShows(scope, profiles: tenants.map(\.name))
-    }
-
-    func setRecent(_ count: Int) {
-        recentCount = count
-        general.recentCount = count
     }
 
     func setCopyAfter(_ on: Bool) { copyAfter = on; general.copyAfterSharing = on }

@@ -1,10 +1,12 @@
-# TASK-4b6 "calm popover", TASK-4b7 "calm without Mine and Team" (every link is the viewer's), TASK-4b8 "footer all answer".
+# The calm popover: header, drop strip, recent links, the four menu rows and the one-line footer.
+# Capture target: popover-calm.
 scenario calm
 click status-item
 find tenant-button
-find search
-find show-all
+find drop-strip
+find pop-menu-shareFile
+find pop-menu-allLinks
+find pop-menu-members
+find pop-menu-settings
 find footer-ok
-shot calm-popover
-shot calm-no-scope
-shot footer-all-answer
+shot popover-calm

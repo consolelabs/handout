@@ -16,7 +16,7 @@
 #   expect-argv <args>         a whole call in argv.log, `--profile <name>` ignored
 #   expect-no-argv <prefix>    no call starting with this (after `--profile` is ignored)
 #   expect-env <VAR>=<present|absent>   the last env.log line for VAR
-#   label <name>               the image name: 4b-<label>-<light|dark>.png
+#   label <name>               the image name: ${SHOTS_TASK:-4b}-<label>-<light|dark>.png
 #
 # Usage: mac/Tests/fixtures/settings/run-shots.sh [step name]...   (default: every step file)
 # Images land in docs/verification/share-bar/settings-a/. Needs jq and Screen Recording for the
@@ -105,7 +105,7 @@ capture() { # capture <step file> <light|dark>
   [[ $win =~ ^[1-9][0-9]*$ ]] || die "$name: the app reported no window ($win)"
   sleep 0.5
   mkdir -p "$IMG_DIR"
-  local image="$IMG_DIR/4b-$label-$appearance.png"
+  local image="$IMG_DIR/${SHOTS_TASK:-4b}-$label-$appearance.png"
   screencapture -x -o -l "$win" "$image" || die "$name: screencapture failed"
   [[ -s $image ]] || die "$name: screencapture wrote nothing"
 

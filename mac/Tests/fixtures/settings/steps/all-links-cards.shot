@@ -1,0 +1,3 @@
+scenario links
+script links,lmode:cards,wait:1
+label all-links-cards

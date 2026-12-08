@@ -1,6 +1,6 @@
 import Foundation
 
-/// The app states before any tenant view (`share-bar-interactions.md` section 1, gap G8).
+/// The app states before any tenant view (`share-bar-interactions.md` section 1).
 /// Pure: the CLI's answer picks the state, the view only draws its panel.
 public enum AppState: Sendable, Equatable {
     case loading

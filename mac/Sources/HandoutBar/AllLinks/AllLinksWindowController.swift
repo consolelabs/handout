@@ -2,15 +2,15 @@ import AppKit
 import HandoutBarCore
 import SwiftUI
 
-/// Owns the one All links window: resizable (>= 780 pt wide, default 860 x 600), the surface
+/// Owns the one All links window: resizable (>= 860 pt wide, default 920 x 600; `AllLinksLayout` holds the numbers), the surface
 /// painted on its root like Settings. `AppRouter.openAllLinks()` opens it; the status item
 /// controller hands it the popover's store.
 @MainActor
 final class AllLinksWindowController: NSObject, NSWindowDelegate {
     static let shared = AllLinksWindowController()
 
-    static let defaultSize = NSSize(width: 860, height: 600)
-    static let minSize = NSSize(width: 780, height: 460)
+    static let defaultSize = NSSize(width: AllLinksLayout.defaultWindowWidth, height: AllLinksLayout.defaultWindowHeight)
+    static let minSize = NSSize(width: AllLinksLayout.minWindowWidth, height: AllLinksLayout.minWindowHeight)
 
     private(set) var store: AllLinksStore?
     private var window: NSWindow?
