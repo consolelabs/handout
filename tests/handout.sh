@@ -5671,7 +5671,7 @@ sed 's/^        print }$/        next }/' "$SH" >"$GW/share-drop-unowned"
 gu_restore; printf 'x_future=1\n' >>"$GU_CONF"; GU_SH="$GW/share-drop-unowned" gwu setup gu.example.test --no-service >/dev/null 2>&1
 check "negative control NC-G4: a writer that drops unowned keys loses x_future=1" "0" "$(grep -c '^x_future=1$' "$GU_CONF")"
 cf02() { # cf02 <label> <fixture fn> <conf> <run fn>: HEAD's writer and this one, each on a fresh fixture, leave byte-identical configs; HEAD writes the share era, so a handout-era fixture is mirrored there first
-  local a b home="${3%%/.config/*}" oc="${3/.config\/handout/.config\/share}"
+  local a b home="${3%%/.config/*}" oc="${3/.config\/handout/.config/share}"
   "$2"; [[ ! -d $home/.config/handout || -e $home/.config/share ]] || cp -R "$home/.config/handout" "$home/.config/share"
   RUN_SH="$GW_OLD" "$4" >/dev/null 2>&1; a="$(cat "$oc" 2>/dev/null)"
   "$2"; RUN_SH="$SH" "$4" >/dev/null 2>&1; b="$(cat "$3" 2>/dev/null)"
