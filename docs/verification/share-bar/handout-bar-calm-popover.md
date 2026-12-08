@@ -33,7 +33,7 @@ Run in the branch worktree on the Mac Mini. Nothing was clicked on the desktop: 
 Command: swift build --package-path mac
 Exit: 0
 Output:
-Build complete! (2,53 secs)
+Build complete!
 Verdict: PASS
 ```
 
@@ -71,11 +71,14 @@ Verdict: PASS
 Command: bash scripts/check.sh
 Exit: 0
 Output (trimmed to the closing lines of each gate):
-pr-shape: all checks passed
-check-no-tenant-leak: PASS (1004 files scanned, 0 leaks)
+owners: 18 paths, all have a row
+secret-scan: 1005 tracked files, no secret found
+pr-shape: 0 failed
+check-no-tenant-leak: PASS (1005 files scanned, 0 leaks)
 features-sync: PASS (37 rows, 36 shipped)
 shard-check: 102 sections, 3 shards, each section in exactly one
 swift test: Executed 489 tests, with 0 failures (0 unexpected)
+check: all clear
 Verdict: PASS
 ```
 
