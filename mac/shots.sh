@@ -3,13 +3,22 @@
 #
 # Usage: mac/shots.sh <scenario> <step file|name>     e.g. mac/shots.sh calm open-popover
 #        mac/shots.sh all                             every step file, each with its own scenario
+#        mac/shots.sh targets                         the seven Handout Bar capture targets below
+#
+# Capture targets (`targets` runs them all, light then dark; the file is <task>-<target>-<light|dark>.png,
+# task `handout-bar` unless SHOTS_TASK says otherwise, folder docs/verification/share-bar/handout-bar):
+#   popover-calm, popover-row-menu       real clicks, popover/steps/calm-popover.steps and row-menu-own.steps
+#   all-links-cards, all-links-table     in-app hooks, settings/steps/all-links-cards.shot and all-links-table.shot
+#   settings-general, settings-members,  in-app hooks, settings/steps/settings-general.shot, settings-members.shot
+#   settings-diagnostics                 and settings-diagnostics.shot (the Tenant Status modal)
+# One target: mac/Tests/fixtures/popover/run-shots.sh <step name>, or settings/run-shots.sh <step name>.
 #
 # It builds the app, starts it against the fake CLI (mac/Tests/fixtures/bin/share) with one
 # scenario (mac/Tests/fixtures/scenarios/<scenario>), and replays the step file through the
 # Accessibility API (mac/Tests/fixtures/ax/axdrive.swift): a real mouse click at the centre
 # of a control found in the app's own tree, a real key press. Nothing sets state inside the
 # app (SPEC-009 DEC-56). Each step file runs twice, light then dark; the dark run starts the
-# debug app with `-ShareBarShotsAppearance dark`, so the machine's appearance never changes.
+# debug app with `-HandoutBarShotsAppearance dark`, so the machine's appearance never changes.
 #
 # Step file (mac/Tests/fixtures/steps/<name>.steps), one step per line, `#` starts a comment:
 #   scenario <name>            default scenario for `shots.sh all`
@@ -41,7 +50,15 @@ WORK_ROOT="$MAC_DIR/build/shots"
 
 die() { echo "shots.sh: $*" >&2; exit 1; }
 
-[[ $# -ge 1 ]] || die "usage: mac/shots.sh <scenario> <step file|name> | all"
+[[ $# -ge 1 ]] || die "usage: mac/shots.sh <scenario> <step file|name> | all | targets"
+
+if [[ $1 == targets ]]; then
+  export SHOTS_OUT="${SHOTS_OUT:-$MAC_DIR/../docs/verification/share-bar/handout-bar}"
+  export SHOTS_TASK="${SHOTS_TASK:-handout-bar}"
+  bash "$FIXTURES/popover/run-shots.sh" calm-popover row-menu-own
+  bash "$FIXTURES/settings/run-shots.sh" all-links-cards all-links-table settings-general settings-members settings-diagnostics
+  exit 0
+fi
 
 # Globals, so the EXIT trap can read them after any function returns.
 APP_PID=""
@@ -63,10 +80,10 @@ build_app() {
   swift build --package-path "$MAC_DIR" >/dev/null
   local bin
   bin="$(swift build --package-path "$MAC_DIR" --show-bin-path)"
-  [[ -x $bin/ShareBar ]] || die "build did not produce $bin/ShareBar"
+  [[ -x $bin/HandoutBar ]] || die "build did not produce $bin/HandoutBar"
   APP="$WORK_ROOT/Share Bar.app"
   mkdir -p "$APP/Contents/MacOS"
-  cp "$bin/ShareBar" "$APP/Contents/MacOS/ShareBar"
+  cp "$bin/HandoutBar" "$APP/Contents/MacOS/HandoutBar"
   cp "$MAC_DIR/Info.plist" "$APP/Contents/Info.plist"
   # Its own bundle id: the app under test never shares defaults with an installed Share Bar.
   /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier so.console.handout-bar.shots" "$APP/Contents/Info.plist"
@@ -110,9 +127,9 @@ run_steps() { # run_steps <scenario> <steps file> <light|dark>
   : > "$RUN_DIR/argv.log"
 
   local style_args=()
-  [[ $appearance == dark ]] && style_args=(-ShareBarShotsAppearance dark)
+  [[ $appearance == dark ]] && style_args=(-HandoutBarShotsAppearance dark)
   SHARE_BIN="$FIXTURES/bin/share" SHARE_FAKE_DIR="$RUN_DIR" SHARE_FAKE_DELAY=0.4 \
-    "$APP/Contents/MacOS/ShareBar" ${style_args[@]+"${style_args[@]}"} >"$RUN_DIR/app.log" 2>&1 &
+    "$APP/Contents/MacOS/HandoutBar" ${style_args[@]+"${style_args[@]}"} >"$RUN_DIR/app.log" 2>&1 &
   APP_PID=$!
 
   # The app is up once its status item is in the Accessibility tree.

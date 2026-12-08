@@ -6,7 +6,7 @@ The app follows the macOS Human Interface Guidelines: system font, SF Symbols, t
 
 ## Color
 
-Three tiers, in `mac/Sources/ShareBarCore/Tokens.swift`. A view never writes a hex value of its own: it reads `Theme` (`mac/Sources/ShareBar/Popover/Theme.swift`) or `SettingsTheme` (`mac/Sources/ShareBar/Settings/SettingsTheme.swift`), which turn the tokens into SwiftUI colors.
+Three tiers, in `mac/Sources/HandoutBarCore/Tokens.swift`. A view never writes a hex value of its own: it reads `Theme` (`mac/Sources/HandoutBar/Popover/Theme.swift`) or `SettingsTheme` (`mac/Sources/HandoutBar/Settings/SettingsTheme.swift`), which turn the tokens into SwiftUI colors.
 
 ```
  primitive tier ----> semantic tier ----> component tier
@@ -37,7 +37,7 @@ Three tiers, in `mac/Sources/ShareBarCore/Tokens.swift`. A view never writes a h
 
 - A fill is a chip background (at 14% light, 24% dark, over the window) or a dot. The ink is the text and the glyph of that tone. `ok` has no ink: its dot sits beside a word in the label color.
 - Focus ring: the info hue, `#4c9bff` in dark. Hover, pressed and selected tints are the label color at 6%, 10% and 8%. A separator is the label color at 9%.
-- Contrast is a test, not a promise: text and chip text reach 4.5:1, glyphs and the focus ring 3:1, in both appearances (`Palette.contrastPairs`, checked in `mac/Tests/ShareBarCoreTests/TokensAndStateWordTests.swift`). A new color adds its pair there.
+- Contrast is a test, not a promise: text and chip text reach 4.5:1, glyphs and the focus ring 3:1, in both appearances (`Palette.contrastPairs`, checked in `mac/Tests/HandoutBarCoreTests/TokensAndStateWordTests.swift`). A new color adds its pair there.
 - The popover root paints an opaque surface (`#eff0f3`, dark `#2b2c31`), calibrated so a capture reads as the design render. Those are local surfaces in `Theme`, not tokens.
 - Color never carries meaning alone: every state color sits beside a symbol and a word.
 
@@ -60,11 +60,11 @@ Write the words a person reads in sentence case, short and plain. A refused acti
 - A row is at least 40 points tall, with a 7 point corner radius. Buttons take 6, chips 4. An icon button is a 26 point square.
 - Padding steps of 4, 8, 12 and 16 points; a menu group is set off by a divider with 4 points above and below.
 - Every window paints its surface on its root (`WindowSurface`), so a window never shows the default background.
-- Windows and sheets are standard AppKit windows; the status item and its menu are an `NSStatusItem` (`mac/Sources/ShareBar/StatusItemController.swift`).
+- Windows and sheets are standard AppKit windows; the status item and its menu are an `NSStatusItem` (`mac/Sources/HandoutBar/StatusItemController.swift`).
 
 ## Components
 
-- **State word.** A symbol and a word for each link and member state (`mac/Sources/ShareBarCore/StateWord.swift`): `checkmark.circle` live, `moon` offline, `pause.circle` paused, `clock.badge.xmark` expired, `nosign` removed by admin, `square.on.square.dashed` replaced, `lock.slash` no login gate. A new state adds its symbol and word there; a test fails when one is missing.
+- **State word.** A symbol and a word for each link and member state (`mac/Sources/HandoutBarCore/StateWord.swift`): `checkmark.circle` live, `moon` offline, `pause.circle` paused, `clock.badge.xmark` expired, `nosign` removed by admin, `square.on.square.dashed` replaced, `lock.slash` no login gate. A new state adds its symbol and word there; a test fails when one is missing.
 - **Chip.** The state word on its tone's fill at chip opacity, the ink for text, 4 point radius.
 - **Row.** Name, state word, age in meta type; hover and pressed tints; a row menu with safe actions first and a divider before destructive ones.
 - **Toast.** Dark on light and light on dark (`toastBackground`, `toastForeground`), with one action in `toastAction`.

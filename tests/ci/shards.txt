@@ -1,6 +1,6 @@
-# CI shards for the bash suite. One line per shard: <name><TAB><extended regex for SHARE_TEST_ONLY>.
+# CI shards for the bash suite. One line per shard: <name><TAB><extended regex for HANDOUT_TEST_ONLY>.
 # tests/ci/shard-check.sh fails when a section runs in no shard or in two. It resolves the `# group` and `# pull` lines of
-# tests/share.sh the way the suite does, so a shard that names one member of a group runs the whole group.
+# tests/handout.sh the way the suite does, so a shard that names one member of a group runs the whole group.
 #
 # chain: the core, r2, groundwork and late groups. `late` pulls the other three, and r2 and groundwork read core's
 # variables (a run of either without core aborts or hangs), so they cannot be split. Its wall time is the floor of a PR run.

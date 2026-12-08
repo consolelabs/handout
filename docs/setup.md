@@ -1,5 +1,7 @@
 # Setup, service, teardown, and troubleshooting
 
+> **Names on this page.** Paths, variables and service labels below are the share-era names, which an existing install keeps until `handout migrate --names`. A fresh install uses `~/handout`, `~/.config/handout`, `so.console.handout*` and `HANDOUT_*`; every `SHARE_*` variable has a `HANDOUT_*` twin that wins. The full list is in [development.md](team/development.md#names-kept-from-the-share-era).
+
 ## 1. Authorize: browser login or API token
 
 `handout setup <hostname>` picks the path by itself.
@@ -310,6 +312,8 @@ CLOUDFLARE_API_TOKEN=<token with Tunnel Edit, DNS Edit, Zone Read> handout migra
 
 It copies every snapshot link with its id, name, dates, expiry, and gate, switches the hostname to a new tunnel on the new machine, checks every link through the public hostname, and only then moves the old rows aside (`~/share/index.migrated` and `~/share/migrated/<id>`; nothing is deleted). Expect up to about a minute of 530 during the switch. Live links and `--host` links do not move: `migrate` lists live ones, refuses while a `--host` row exists, and refuses a tenant with R2 on. If the switch or the verify fails, it prints the rollback line, `handout setup <host> --tunnel-name <old tunnel> --force`, to run on the old machine.
 
+**Rename a share-era install to handout.** `handout migrate --names` moves the local install to the new names in place: `~/.config/share` to `~/.config/handout`, `~/share` to `~/handout`, the `share-*` Keychain items to `handout-*`, and the login service labels `foundation.d.share*` to `so.console.handout*`. Compat links at the old paths keep older tools and a pre-rename CLI working. `handout migrate --names --dry-run` prints the plan and writes nothing. Serving profiles stop, restart under the new label, and are verified; a failed verify rolls the whole run back to the old names. `handout migrate --names --rollback` puts the old names back, and `handout migrate --names --cleanup` later removes the compat links, the old Keychain items and the parked service files; before `--cleanup`, check that backup jobs and sync tools follow the compat link or point at the new paths.
+
 ## 4i. Members: one line to onboard a teammate's machine
 
 A member is a named teammate registered in the tenant's bucket. A machine member keeps their links on their own machine, under your hostname, with no new subdomain and no dashboard visit. A cloud member publishes cloud links only. Design: [ADR-0009](decisions/ADR-0009-members.md); model: [how-it-works.md](how-it-works.md#members-one-hostname-many-machines). Members are named teammates only: every member's HTML runs under your origin, and the bucket token cannot tell members apart.
@@ -320,8 +324,8 @@ A member is a named teammate registered in the tenant's bucket. A machine member
 |---|---|
 | A tenant with R2 on (4h) | `handout setup <host> --r2 --bucket <name>` already ran |
 | The admin token | `CLOUDFLARE_API_TOKEN`, or `handout admin-token --cmd '<command>'`; with Cloudflare Tunnel Write and Connectivity Directory Admin added |
-| A minter token | `SHARE_MINTER_TOKEN`, or `handout minter-token --cmd '<command>'`: a user token with API Tokens Read and Write and nothing else, kept apart from the admin token. `handout minter-token --test` probes it |
-| Room for tokens | a user holds at most 50 API tokens, shared with everything they hold; `member ls` shows the free slots when `SHARE_MINTER_TOKEN` is set, and `add` refuses before the limit |
+| A minter token | `HANDOUT_MINTER_TOKEN`, or `handout minter-token --cmd '<command>'`: a user token with API Tokens Read and Write and nothing else, kept apart from the admin token. `handout minter-token --test` probes it |
+| Room for tokens | a user holds at most 50 API tokens, shared with everything they hold; `member ls` shows the free slots when `HANDOUT_MINTER_TOKEN` is set, and `add` refuses before the limit |
 
 Workers VPC is in beta. Members are therefore off until you turn them on, and `--no-members` turns them off again once every member is removed:
 

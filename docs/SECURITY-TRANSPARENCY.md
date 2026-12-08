@@ -47,7 +47,7 @@ Every outbound endpoint in the codebase, with the code that makes the call. `rg
 third-party CDNs, package registries at runtime, or any `github.com` fetch (the only
 `github.com` string is a documentation URL in the header comment, `bin/handout:42`).
 Handout Bar contains no `URLSession` or other network code; it only spawns the CLI
-and reads local files (`mac/Sources/ShareBarCore/CLI.swift`).
+and reads local files (`mac/Sources/HandoutBarCore/CLI.swift`).
 
 ## Cloudflare API permissions
 
@@ -82,17 +82,17 @@ cert is `cert.pem` mode 600 (`bin/handout:2157`).
 
 - Never stores a token. `KeySourceStore` persists only the *source kind* plus a
   1Password item id or your command text in `NSUserDefaults` -- never a secret value
-  (`mac/Sources/ShareBarCore/Settings/KeySource.swift`).
+  (`mac/Sources/HandoutBarCore/Settings/KeySource.swift`).
 - "Ask each time" keys exist only in the environment of the single CLI child that
-  uses them (`AskedKeyCommand`, `mac/Sources/ShareBarCore/Settings/AskKey.swift`);
+  uses them (`AskedKeyCommand`, `mac/Sources/HandoutBarCore/Settings/AskKey.swift`);
   they are dropped when that child exits.
 - 1Password integration runs `op item list --format json` -- item names/ids only,
-  never `op read` on a secret (`mac/Sources/ShareBar/Settings/SettingsStore.swift`);
-  the `SHAREBAR_OP_BIN` binary override is honored in DEBUG builds only.
+  never `op read` on a secret (`mac/Sources/HandoutBar/Settings/SettingsStore.swift`);
+  the `HANDOUTBAR_OP_BIN` binary override (the old `SHAREBAR_OP_BIN` still works) is honored in DEBUG builds only.
 - Every CLI spawn is `exec` of the located `handout` binary with an argv array -- no
-  shell, so no injection surface (`mac/Sources/ShareBarCore/CLI.swift:118`). Journal
+  shell, so no injection surface (`mac/Sources/HandoutBarCore/CLI.swift:118`). Journal
   rerun/rollback argv read from CLI-written journal files is shape-validated against
-  a per-verb allowlist before exec (`mac/Sources/ShareBarCore/JournalRun.swift`).
+  a per-verb allowlist before exec (`mac/Sources/HandoutBarCore/JournalRun.swift`).
 
 ## Invite codes (member flow)
 
@@ -197,7 +197,7 @@ your own Cloudflare resources.
    `sed -n '3718,3790p'` (single-use redeem). Pass: the code itself is the
    passphrase and only its hash is stored as the R2 key.
 9. **Verify the app spawns no shell.** `rg -n 'Process|spawnCancellable|exec'
-   mac/Sources/ShareBarCore/CLI.swift`. Pass: `Process` with an argv array; no
+   mac/Sources/HandoutBarCore/CLI.swift`. Pass: `Process` with an argv array; no
    `/bin/sh -c` anywhere.
 
 ## Reporting

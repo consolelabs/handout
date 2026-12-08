@@ -1,7 +1,7 @@
 #!/bin/bash
 # states-shots.sh: the popover screens of SPEC-009 TASK-4b21 to TASK-4b23, rendered through the app's
 # DEBUG hook with no pointer or key input on the desktop (DEC-83). Each scene is
-# `-ShareBarShotsRender <png> -ShareBarShotsScene <name>`; light and dark; the fake CLI answers from a
+# `-HandoutBarShotsRender <png> -HandoutBarShotsScene <name>`; light and dark; the fake CLI answers from a
 # scenario copy.
 #
 # Usage: mac/Tests/fixtures/states/states-shots.sh <out dir> [scene ...]
@@ -28,7 +28,7 @@ swift build --package-path "$MAC" >/dev/null
 BIN="$(swift build --package-path "$MAC" --show-bin-path)"
 APP="$WORK/Share Bar.app"
 mkdir -p "$APP/Contents/MacOS"
-command cp -f "$BIN/ShareBar" "$APP/Contents/MacOS/ShareBar"
+command cp -f "$BIN/HandoutBar" "$APP/Contents/MacOS/HandoutBar"
 command cp -f "$MAC/Info.plist" "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier so.console.handout-bar.shots.states" "$APP/Contents/Info.plist"
 codesign --force --sign - "$APP" >/dev/null 2>&1
@@ -50,13 +50,12 @@ prepare() { # prepare <scenario dir> [template]
 shoot() { # shoot <scene> <light|dark>
   local scene="$1" mode="$2" png="$OUT/$1-$2.png" args=()
   mv -f "$png" "$WORK/gone/$(basename "$png").$$" 2>/dev/null || true
-  args=(-ShareBarShotsRender "$png" -ShareBarShotsScene "$scene")
-  [[ $mode == dark ]] && args+=(-ShareBarShotsAppearance dark)
+  args=(-HandoutBarShotsRender "$png" -HandoutBarShotsScene "$scene")
+  [[ $mode == dark ]] && args+=(-HandoutBarShotsAppearance dark)
   SHARE_BIN="$FIX/bin/share" SHARE_FAKE_DIR="$RUN" SHARE_FAKE_DELAY=0 \
-    "$APP/Contents/MacOS/ShareBar" "${args[@]}" >"$RUN/app-$scene-$mode.log" 2>&1 &
+    "$APP/Contents/MacOS/HandoutBar" "${args[@]}" >"$RUN/app-$scene-$mode.log" 2>&1 &
   APP_PID=$!
-  local i
-  for i in $(seq 1 80); do kill -0 "$APP_PID" 2>/dev/null || break; sleep 0.5; done
+  for _ in $(seq 1 80); do kill -0 "$APP_PID" 2>/dev/null || break; sleep 0.5; done
   kill "$APP_PID" 2>/dev/null || true
   wait "$APP_PID" 2>/dev/null || true
   APP_PID=""

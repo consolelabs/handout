@@ -1,6 +1,6 @@
 # Proof of done: sync-repokit
 
-Date: 2026-12-07. Branch: `chore/sync-repokit`.
+Date: 2026-12-08. Branch: `chore/sync-repokit`.
 
 The harness is synced to Repokit v0.2.0: dual-mode `agent-guard.sh`, `secret-scan.sh` and `pr-merge.sh`, the one-job `repokit.yml` (public-app, GitHub-hosted runner), compressed skills and hooks, a trimmed `AGENTS.md` with a re-rendered `.cursor/rules/repokit.mdc`, and `.repokit/lock.toml` plus `.repokit/base/` at v0.2.0. The stricter v0.2.0 gates needed two repo-side fixes: lowercase statuses in `docs/FEATURES.md`, and `.repokit/tenant-allowlist.txt` for fake test fixtures (placeholder addresses and home paths).
 
@@ -10,9 +10,9 @@ Command: bash scripts/check-features-sync.sh && bash scripts/check-no-tenant-lea
 Exit: 0
 Output:
 features-sync: PASS (37 rows, 36 shipped, 0 package reminder(s))
-check-no-tenant-leak: PASS (1005 tracked files, 0 leaks)
+check-no-tenant-leak: PASS (1038 tracked files, 0 leaks)
 owners: 18 paths, all have a row
-secret-scan: 1013 tracked files, no secret found
+secret-scan: 1048 tracked files, no secret found
 Verdict: PASS
 
 ## Repokit check
@@ -20,7 +20,7 @@ Verdict: PASS
 Command: repokit check --json .
 Exit: 0
 Output:
-level M2, 32 of 32 controls pass (profile public-app); BLD-08 pass; agent_text_budget before: agents_bytes 17321, always_loaded_bytes 36016; after: agents_bytes 12493, always_loaded_bytes 26360
+level M2, 32 of 32 controls pass (profile public-app); BLD-08 pass; agent_text_budget before: agents_bytes 17321, always_loaded_bytes 36016; after: agents_bytes 12555, always_loaded_bytes 26484
 Verdict: PASS
 
 ## Negative control

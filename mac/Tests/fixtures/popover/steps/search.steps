@@ -1,12 +1,18 @@
-# TASK-4b7 "search with a match" and "search with no match": typed into the field with real key events.
+# The calm popover has no search field. Search lives in All links: the All Links row of the menu
+# opens the window with the search ready, and the keys land in it.
 scenario admin
 click status-item
-click search
-key d
-find row-9d10aa
-shot search-match
+click pop-menu-allLinks
+find lq
+type design
+find lr-9d10aa
+shot all-links-search-match
 key delete
-key z
-key z
-find empty
-shot search-no-match
+key delete
+key delete
+key delete
+key delete
+key delete
+type zz
+find links-empty
+shot all-links-search-no-match

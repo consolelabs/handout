@@ -436,7 +436,7 @@ relations:
 
 ## L2: Handout Bar components
 
-The app is a thin shell. Pure value types in `ShareBarCore` hold the rules, so tests drive whole machines without a window. Only `CLI` starts a `handout` process, always with an argv array. Keys typed into a sheet live in the environment of that one child.
+The app is a thin shell. Pure value types in `HandoutBarCore` hold the rules, so tests drive whole machines without a window. Only `CLI` starts a `handout` process, always with an argv array. Keys typed into a sheet live in the environment of that one child.
 
 ```uml
 id: c4-bar-components
@@ -445,8 +445,8 @@ view: component
 title: Handout Bar components
 level: L2
 boundaries:
-  - {id: ui, name: "ShareBar (AppKit, SwiftUI)", kind: container, tone: green}
-  - {id: core, name: "ShareBarCore (rules, no UI)", kind: container, tone: blue}
+  - {id: ui, name: "HandoutBar (AppKit, SwiftUI)", kind: container, tone: green}
+  - {id: core, name: "HandoutBarCore (rules, no UI)", kind: container, tone: blue}
 elements:
   - {id: status, name: StatusItemController, c4: component, tech: main thread, desc: "Status item, 60 s poll, wake.", boundary: ui, at: [0, 0]}
   - {id: pop, name: "PopoverController, PopoverStore", c4: component, tech: "@MainActor", desc: "Window, hotkey, 250 ms clock.", boundary: ui, at: [0, 1]}

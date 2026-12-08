@@ -1,11 +1,12 @@
 # Fake fixtures only: a@x.io style addresses and /Users/demo style paths in
-# tests, specs, one mock in the app and a quoted log in a dated proof. No real
+# tests, specs, one mock in the app and quoted logs in dated proofs. No real
 # host, email or person. One literal path per line, or a regex with ^ or $.
-tests/share.sh
+tests/handout.sh
 tests/worker.mjs
-^mac/Tests/ShareBarCoreTests/
-mac/Sources/ShareBar/Popover/PopoverController.swift
-mac/Sources/ShareBar/StatusItemController.swift
+^mac/Tests/HandoutBarCoreTests/
+mac/Sources/HandoutBar/Popover/PopoverController.swift
+mac/Sources/HandoutBar/StatusItemController.swift
 docs/specs/SPEC-004-access.md
 docs/specs/SPEC-006-menu-bar-profiles.md
 docs/verification/phase1-repokit-m2.md
+docs/verification/spec012-handout-bar-rename.md

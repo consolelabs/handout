@@ -6,45 +6,51 @@
 # Run it by hand before a release that touches setup --r2, --alias, or the tenant Worker; CI has
 # no account or token. TASK-9a of SPEC-008.
 #
-#   SHARE_E2E_TENANT_HOST=share-e2e-t1.example.com SHARE_E2E_ALIAS_HOST=share-e2e-a1.example.com \
-#     CLOUDFLARE_API_TOKEN=<admin> SHARE_E2E_R2_PUBLISHER_TOKEN=<token already scoped to a share-e2e-* bucket> \
-#     SHARE_E2E_ACCESS_EMAIL=you@example.com tests/e2e-tenant.sh
-#   ... SHARE_E2E_R2_TOKEN_ADMIN=<token with User API Tokens: Edit>   # mints fresh 2h publisher tokens instead
+#   HANDOUT_E2E_TENANT_HOST=share-e2e-t1.example.com HANDOUT_E2E_ALIAS_HOST=share-e2e-a1.example.com \
+#     CLOUDFLARE_API_TOKEN=<admin> HANDOUT_E2E_R2_PUBLISHER_TOKEN=<token already scoped to a share-e2e-* bucket> \
+#     HANDOUT_E2E_ACCESS_EMAIL=you@example.com tests/e2e-tenant.sh
+#   ... HANDOUT_E2E_R2_TOKEN_ADMIN=<token with User API Tokens: Edit>   # mints fresh 2h publisher tokens instead
 #
 # Inputs:
-#   SHARE_E2E_TENANT_HOST, SHARE_E2E_ALIAS_HOST   unused hostnames whose first label starts with
+#   HANDOUT_E2E_TENANT_HOST, HANDOUT_E2E_ALIAS_HOST   unused hostnames whose first label starts with
 #                          share-e2e, on a zone the admin token edits; never a real tenant hostname
 #   CLOUDFLARE_API_TOKEN  the admin token: Tunnel Edit, DNS Edit, Zone Read, Workers Scripts Edit,
 #                         Workers Routes Edit, Workers R2 Storage Edit, Access Apps Edit, Access
 #                         Organizations Read (account), DNS Read (zone)
-#   SHARE_E2E_R2_PUBLISHER_TOKEN   a bucket-scoped publisher token for a member join. With
-#                         SHARE_E2E_R2_TOKEN_ADMIN set instead, the script mints its own 2h tokens
+#   HANDOUT_E2E_R2_PUBLISHER_TOKEN   a bucket-scoped publisher token for a member join. With
+#                         HANDOUT_E2E_R2_TOKEN_ADMIN set instead, the script mints its own 2h tokens
 #                         (POST /user/tokens) and revokes them on exit, the tests/e2e-r2.sh model.
-#   SHARE_E2E_ACCESS_EMAIL   the gated-link leg; without it the gated checks SKIP (recorded, not failed)
-#   SHARE_E2E_ACCESS_RULE    group:<name> or domain:<domain>, in place of SHARE_E2E_ACCESS_EMAIL (tests/e2e-r2.sh model)
+#   HANDOUT_E2E_ACCESS_EMAIL   the gated-link leg; without it the gated checks SKIP (recorded, not failed)
+#   HANDOUT_E2E_ACCESS_RULE    group:<name> or domain:<domain>, in place of HANDOUT_E2E_ACCESS_EMAIL (tests/e2e-r2.sh model)
 #
 # The bucket is share-e2e-<6 hex> each run; the script refuses a hostname or bucket without the
 # share-e2e- prefix, so no existing tenant is reachable. Everything runs under mktemp HOMEs with a
-# stub `security` first on PATH (never a real Keychain prompt) and SHARE_TEST_PORT_BASE so a
+# stub `security` first on PATH (never a real Keychain prompt) and HANDOUT_TEST_PORT_BASE so a
 # concurrent run on the same machine does not collide. Tokens reach share through the environment
 # and `api-token --cmd`, never argv or a file, and are never printed. It tests the share on PATH;
-# set SHARE_BIN to test another.
+# set HANDOUT_BIN to test another.
 set -uo pipefail
+# An old knob name still works: HANDOUT_E2E_* and HANDOUT_BIN win, else SHARE_E2E_* and SHARE_BIN are copied over.
+for v in ${!SHARE_E2E_@} SHARE_BIN; do
+  n="HANDOUT_${v#SHARE_}"
+  [[ -n ${!v+x} && -z ${!n+x} ]] && export "$n=${!v}"
+done
+unset v n
 
-tenant="${SHARE_E2E_TENANT_HOST:?set SHARE_E2E_TENANT_HOST to an unused share-e2e* hostname}"
-alias_host="${SHARE_E2E_ALIAS_HOST:?set SHARE_E2E_ALIAS_HOST to a second unused share-e2e* hostname}"
+tenant="${HANDOUT_E2E_TENANT_HOST:?set HANDOUT_E2E_TENANT_HOST to an unused share-e2e* hostname}"
+alias_host="${HANDOUT_E2E_ALIAS_HOST:?set HANDOUT_E2E_ALIAS_HOST to a second unused share-e2e* hostname}"
 admin="${CLOUDFLARE_API_TOKEN:?set CLOUDFLARE_API_TOKEN to the admin token}"
-share="${SHARE_BIN:-handout}"
-rule="${SHARE_E2E_ACCESS_RULE:-${SHARE_E2E_ACCESS_EMAIL:+email:$SHARE_E2E_ACCESS_EMAIL}}"
-minter="${SHARE_E2E_R2_TOKEN_ADMIN:-}"
+share="${HANDOUT_BIN:-handout}"
+rule="${HANDOUT_E2E_ACCESS_RULE:-${HANDOUT_E2E_ACCESS_EMAIL:+email:$HANDOUT_E2E_ACCESS_EMAIL}}"
+minter="${HANDOUT_E2E_R2_TOKEN_ADMIN:-}"
 for h in "$tenant" "$alias_host"; do
   [[ ${h%%.*} == share-e2e* ]] || { echo "refused: hostname '$h' must have a first label starting with share-e2e"; exit 2; }
 done
 [[ ${tenant#*.} == "${alias_host#*.}" ]] || { echo "refused: $tenant and $alias_host must share one zone"; exit 2; }
 for c in jq curl python3; do command -v "$c" >/dev/null || { echo "missing: $c"; exit 2; }; done
-command -v "$share" >/dev/null || { echo "missing: $share on PATH (or set SHARE_BIN)"; exit 2; }
+command -v "$share" >/dev/null || { echo "missing: $share on PATH (or set HANDOUT_BIN)"; exit 2; }
 unset SHARE_CONFIG_DIR SHARE_ROOT SHARE_PROFILE XDG_CONFIG_HOME SHARE_HOSTNAME SHARE_BACKEND SHARE_R2_TOKEN SHARE_R2_DRY SHARE_R2_KEY_ID
-export SHARE_CLIPBOARD=0 SHARE_TEST_PORT_BASE=$((20000 + (RANDOM % 8000)))
+export SHARE_CLIPBOARD=0 HANDOUT_TEST_PORT_BASE=$((20000 + (RANDOM % 8000)))
 
 WORK=$(mktemp -d)
 mkdir -p "$WORK/bin" "$WORK/kc"
@@ -56,9 +62,9 @@ cat >"$WORK/bin/security" <<'PY'
 #!/usr/bin/env python3
 import sys, os, re
 # launchd's plist carries only PATH/SHARE_CONFIG_DIR/SHARE_ROOT (svc_install in bin/share), so a
-# serve process started by launchd never sees SHARE_E2E_KC_STORE; fall back to the store next to
+# serve process started by launchd never sees HANDOUT_E2E_KC_STORE; fall back to the store next to
 # this stub itself ($WORK/bin/security -> $WORK/kc), which launchd's baked PATH still resolves to.
-store = os.environ.get("SHARE_E2E_KC_STORE") or os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "kc")
+store = os.environ.get("HANDOUT_E2E_KC_STORE") or os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "kc")
 def path(key): return os.path.join(store, re.sub(r"[^A-Za-z0-9_.-]", "_", key))
 args = sys.argv[1:]
 if args[:1] == ["-i"]:
@@ -82,7 +88,7 @@ elif args[:1] == ["delete-generic-password"]:
 sys.exit(44)
 PY
 chmod +x "$WORK/bin/security"
-export PATH="$WORK/bin:$PATH" SHARE_E2E_KC_STORE="$WORK/kc"
+export PATH="$WORK/bin:$PATH" HANDOUT_E2E_KC_STORE="$WORK/kc"
 
 RUNLOG="$WORK/run.log"
 VERIF_DIR="$(cd "$(dirname "$0")/.." && pwd)/docs/verification"
@@ -134,7 +140,7 @@ pub_token() { # pub_token <name> <bucket>: PUBTOK holds the value
   if [[ -n $minter ]]; then
     mint "$1" "$2" '["b89a480218d04ceb98b4fe57ca29dc1f", "1e13c5124ca64b72b1969a67e8829049", "26bc23f853634eb4bff59983b9064fde"]' && PUBTOK="$mint_val"
   else
-    PUBTOK="${SHARE_E2E_R2_PUBLISHER_TOKEN:?set SHARE_E2E_R2_TOKEN_ADMIN, or SHARE_E2E_R2_PUBLISHER_TOKEN already scoped to this bucket}"
+    PUBTOK="${HANDOUT_E2E_R2_PUBLISHER_TOKEN:?set HANDOUT_E2E_R2_TOKEN_ADMIN, or HANDOUT_E2E_R2_PUBLISHER_TOKEN already scoped to this bucket}"
   fi
   mint_val=""
 }
@@ -375,7 +381,7 @@ if [[ -n $rule ]]; then
   out="$(fetch -o /dev/null -w '%{http_code} %{redirect_url}' --path-as-is "https://$tenant/$gid/gated/")"
   check "gated local link 302s to Access with kid == aud" 1 "$([[ $out == 302* && $out == *"kid=$gaud"* ]] && echo 1 || echo "0 ($out)")"
 else
-  echo "=== L1 gated leg: SKIP (no SHARE_E2E_ACCESS_EMAIL) ==="
+  echo "=== L1 gated leg: SKIP (no HANDOUT_E2E_ACCESS_EMAIL) ==="
 fi
 
 echo "=== L2 setup --r2 on A ==="
@@ -398,7 +404,7 @@ check "machine link unchanged through the Worker" "e2e tenant doc" "$(fetch "$ml
 if [[ -n ${gid:-} ]]; then
   out="$(fetch -o /dev/null -w '%{http_code} %{redirect_url}' --path-as-is "https://$tenant/$gid/gated/")"
   check "gated link still 302s unauthenticated" 1 "$([[ $out == 302* ]] && echo 1 || echo "0 ($out)")"
-  echo "  | service-token fetch (SPEC-007 TASK-1(l)) not exercised: no SHARE_E2E_ACCESS_SERVICE_TOKEN_ID/SECRET input"
+  echo "  | service-token fetch (SPEC-007 TASK-1(l)) not exercised: no HANDOUT_E2E_ACCESS_SERVICE_TOKEN_ID/SECRET input"
 fi
 check "live link answers a POST" "POST hello" "$(curl -s --doh-url https://1.1.1.1/dns-query -X POST -d hello "$llink")"
 wsout="$(python3 "$WORK/wsclient.py" "$tenant" "/$lid/ws" "ping" 2>&1)"
@@ -537,7 +543,7 @@ if [[ -n $rule ]]; then
   cgid="$(cut -d/ -f4 <<<"$cglink")"
   check "R1: C's gated cloud link printed" "https://$alias_host/$cgid/calias/" "$cglink"
 else
-  echo "R1 gated leg: SKIP (no SHARE_E2E_ACCESS_EMAIL)"; cgid=""
+  echo "R1 gated leg: SKIP (no HANDOUT_E2E_ACCESS_EMAIL)"; cgid=""
 fi
 
 A2="$WORK/a2"; mkdir -p "$A2"; export SHARE_PORT=$((APORT + 1))

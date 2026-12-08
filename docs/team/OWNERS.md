@@ -22,8 +22,8 @@
 
 | Path | What it does | Owner |
 |---|---|---|
-| `tests/share.sh` | The self-test suite: every behavior except the live Cloudflare legs, isolated by `SHARE_ROOT` and `SHARE_CONFIG_DIR` | @tieubao |
-| `tests/members.sh` | The members sections, sourced by `tests/share.sh` | @tieubao |
+| `tests/handout.sh` | The self-test suite: every behavior except the live Cloudflare legs, isolated by `HANDOUT_ROOT` and `HANDOUT_CONFIG_DIR` | @tieubao |
+| `tests/members.sh` | The members sections, sourced by `tests/handout.sh` | @tieubao |
 | `tests/worker.mjs` | Drive the real Worker against in-memory bindings | @tieubao |
 | `tests/e2e.sh` | Live leg: setup, publish, fetch, remove and teardown on a real zone | @tieubao |
 | `tests/e2e-r2.sh` | Live leg: the R2 backend, a publisher joining, teardown and purge | @tieubao |

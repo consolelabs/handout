@@ -4,7 +4,7 @@
 set -u
 root="${SHARD_CHECK_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 shards="$root/tests/ci/shards.txt"
-files=("$root/tests/share.sh" "$root/tests/members.sh")
+files=("$root/tests/handout.sh" "$root/tests/members.sh")
 
 # Section names that need a shard: every `section "<name>"`; `section_always` runs in every shard.
 names=()
@@ -15,11 +15,11 @@ gname=(); gre=(); gpull=()
 while IFS= read -r line; do
   n="${line#\# group }"; n="${n%% = *}"
   gname+=("$n"); gre+=("${line#* = }"); gpull+=("")
-done < <(grep -E '^# group [a-z0-9-]+ = ' "$root/tests/share.sh")
+done < <(grep -E '^# group [a-z0-9-]+ = ' "$root/tests/handout.sh")
 while IFS= read -r line; do
   n="${line#\# pull }"; n="${n%% -> *}"
   for i in "${!gname[@]}"; do [[ ${gname[i]} == "$n" ]] && gpull[i]="${line#* -> }"; done
-done < <(grep -E '^# pull [a-z0-9-]+ -> ' "$root/tests/share.sh")
+done < <(grep -E '^# pull [a-z0-9-]+ -> ' "$root/tests/handout.sh")
 
 bad=0; sname=(); sre=()
 while IFS=$'\t' read -r n re; do

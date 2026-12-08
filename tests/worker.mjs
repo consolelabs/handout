@@ -1,13 +1,13 @@
 // tests/worker.mjs: unit-drive the share Worker emitted from bin/share against
-// in-memory bindings. Prints ok/FAIL lines like tests/share.sh; exit 1 on any FAIL.
+// in-memory bindings. Prints ok/FAIL lines like tests/handout.sh; exit 1 on any FAIL.
 // Rows covered: 17 (serving shapes), 18 (path/record/Host refusals), 19 (hits),
 // 28 (the gated-record JWT check), the tenant rows 7 to 10 (PASS, ALIASES, the pass-through, the two-leg
 // /healthz, against a stubbed origin fetch whose answers hold immutable headers), the Worker v5 rows of SPEC-009
 // (`v5 <id>`: member pointers through a fake vpc_service binding, the redeem route against an R2 fake that honors
 // onlyIf.etagMatches, and the named row of every answer), plus the WORKER_SHA/WORKER_VERSION self-checks
-// and `node --check` on the emitted source. SHARE_WORKER_SRC=<file> reads the Worker from another bin/share (negative controls).
+// and `node --check` on the emitted source. HANDOUT_WORKER_SRC=<file> (or the old SHARE_WORKER_SRC) reads the Worker from another bin/handout (negative controls).
 // Integration mode, `node tests/worker.mjs --dir <dry bucket> --host <host> <path>...`:
-// the same Worker over a BUCKET loaded from a SHARE_R2_DRY_DIR, one "<code> <path>" line per path.
+// the same Worker over a BUCKET loaded from a HANDOUT_R2_DRY_DIR, one "<code> <path>" line per path.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtempSync, writeFileSync, readFileSync, readdirSync, unlinkSync, mkdirSync } from "node:fs";
@@ -17,7 +17,7 @@ import { join, dirname, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repo = dirname(dirname(fileURLToPath(import.meta.url)));
-const sharePath = process.env.SHARE_WORKER_SRC || join(repo, "bin/handout");
+const sharePath = process.env.HANDOUT_WORKER_SRC || process.env.SHARE_WORKER_SRC || join(repo, "bin/handout");
 let fails = 0;
 const check = (label, want, got) => {
   const ok = want instanceof RegExp ? want.test(String(got)) : want === got;

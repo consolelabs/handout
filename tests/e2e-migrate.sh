@@ -5,42 +5,48 @@
 #   M1  the same name migrated again (B already holds the copies): every snapshot link answers from B at the same
 #       URL, the gated one keeps its 302 and AUD, the live link is reported as not moved, A's tunnel is gone and the
 #       DNS record points at B's tunnel; the 530 gap is measured and logged
-#   M2  (optional) a second throwaway name moved from a real second machine (SHARE_E2E_AIR_SSH) to this one over ssh
+#   M2  (optional) a second throwaway name moved from a real second machine (HANDOUT_E2E_AIR_SSH) to this one over ssh
 # Run it by hand before the personal move (P2). CI has no account or token. TASK-9b of SPEC-008.
 #
-#   SHARE_E2E_TENANT_HOST=share-e2e-m1.example.com SHARE_E2E_AIR_HOST=share-e2e-m2.example.com \
-#     CLOUDFLARE_API_TOKEN=<admin> SHARE_E2E_ACCESS_RULE=group:<name> SHARE_E2E_AIR_SSH=air \
-#     SHARE_E2E_MINI_TARGET=mini-tieubao SHARE_BIN=bin/handout tests/e2e-migrate.sh
+#   HANDOUT_E2E_TENANT_HOST=share-e2e-m1.example.com HANDOUT_E2E_AIR_HOST=share-e2e-m2.example.com \
+#     CLOUDFLARE_API_TOKEN=<admin> HANDOUT_E2E_ACCESS_RULE=group:<name> HANDOUT_E2E_AIR_SSH=air \
+#     HANDOUT_E2E_MINI_TARGET=mini-tieubao HANDOUT_BIN=bin/handout tests/e2e-migrate.sh
 #
 # Inputs:
-#   SHARE_E2E_TENANT_HOST   an unused hostname whose first label starts with share-e2e, on a zone the admin token edits
-#   SHARE_E2E_AIR_HOST      a second such name in the same zone; with SHARE_E2E_AIR_SSH unset the M2 leg is skipped
+#   HANDOUT_E2E_TENANT_HOST   an unused hostname whose first label starts with share-e2e, on a zone the admin token edits
+#   HANDOUT_E2E_AIR_HOST      a second such name in the same zone; with HANDOUT_E2E_AIR_SSH unset the M2 leg is skipped
 #   CLOUDFLARE_API_TOKEN    the admin token: Tunnel Edit, DNS Edit, Zone Read, Access Apps Edit, Access Organizations Read
-#   SHARE_E2E_ACCESS_RULE   group:<name>, email:<a@b>, or domain:<d>: the gated snapshot (without it the gated checks SKIP)
-#   SHARE_E2E_AIR_SSH       the ssh alias of the machine that stands in for the Air; it must reach SHARE_E2E_MINI_TARGET
-#   SHARE_E2E_MINI_TARGET   how that machine reaches THIS one over ssh (a Host alias or user@host)
+#   HANDOUT_E2E_ACCESS_RULE   group:<name>, email:<a@b>, or domain:<d>: the gated snapshot (without it the gated checks SKIP)
+#   HANDOUT_E2E_AIR_SSH       the ssh alias of the machine that stands in for the Air; it must reach HANDOUT_E2E_MINI_TARGET
+#   HANDOUT_E2E_MINI_TARGET   how that machine reaches THIS one over ssh (a Host alias or user@host)
 # The script refuses a hostname without the share-e2e prefix, so no real tenant is reachable. Every leg runs under
 # mktemp HOMEs and its own share profiles (mga, mgb), so a real login service on either machine is never touched.
 # A stub `security` first on PATH keeps the real Keychain out of it. Tokens reach share through the environment and
-# stdin, never argv. It tests the share it is pointed at: SHARE_BIN (default: share on PATH).
+# stdin, never argv. It tests the share it is pointed at: HANDOUT_BIN (default: share on PATH).
 set -uo pipefail
+# An old knob name still works: HANDOUT_E2E_* and HANDOUT_BIN win, else SHARE_E2E_* and SHARE_BIN are copied over.
+for v in ${!SHARE_E2E_@} SHARE_BIN; do
+  n="HANDOUT_${v#SHARE_}"
+  [[ -n ${!v+x} && -z ${!n+x} ]] && export "$n=${!v}"
+done
+unset v n
 
-tenant="${SHARE_E2E_TENANT_HOST:?set SHARE_E2E_TENANT_HOST to an unused share-e2e* hostname}"
-air_host="${SHARE_E2E_AIR_HOST:-}"
+tenant="${HANDOUT_E2E_TENANT_HOST:?set HANDOUT_E2E_TENANT_HOST to an unused share-e2e* hostname}"
+air_host="${HANDOUT_E2E_AIR_HOST:-}"
 admin="${CLOUDFLARE_API_TOKEN:?set CLOUDFLARE_API_TOKEN to the admin token}"
-rule="${SHARE_E2E_ACCESS_RULE:-}"
-air_ssh="${SHARE_E2E_AIR_SSH:-}"
-mini_target="${SHARE_E2E_MINI_TARGET:-}"
-share="${SHARE_BIN:-handout}"
+rule="${HANDOUT_E2E_ACCESS_RULE:-}"
+air_ssh="${HANDOUT_E2E_AIR_SSH:-}"
+mini_target="${HANDOUT_E2E_MINI_TARGET:-}"
+share="${HANDOUT_BIN:-handout}"
 for h in "$tenant" ${air_host:+"$air_host"}; do
   [[ ${h%%.*} == share-e2e* ]] || { echo "refused: hostname '$h' must have a first label starting with share-e2e"; exit 2; }
 done
 [[ -z $air_host || ${tenant#*.} == "${air_host#*.}" ]] || { echo "refused: $tenant and $air_host must share one zone"; exit 2; }
-[[ -z $air_ssh || ( -n $air_host && -n $mini_target ) ]] || { echo "refused: SHARE_E2E_AIR_SSH needs SHARE_E2E_AIR_HOST and SHARE_E2E_MINI_TARGET"; exit 2; }
+[[ -z $air_ssh || ( -n $air_host && -n $mini_target ) ]] || { echo "refused: HANDOUT_E2E_AIR_SSH needs HANDOUT_E2E_AIR_HOST and HANDOUT_E2E_MINI_TARGET"; exit 2; }
 for c in jq curl python3 cloudflared caddy; do command -v "$c" >/dev/null || { echo "missing: $c"; exit 2; }; done
 # the M2 leg's target side runs under this account's own HOME (ssh gives it no other), so its profile must not exist yet
 [[ -z $air_ssh || ! -e $HOME/.config/handout/profiles/mgb ]] || { echo "refused: $HOME/.config/handout/profiles/mgb already exists; the M2 leg needs that profile name free"; exit 2; }
-command -v "$share" >/dev/null || { echo "missing: $share on PATH (or set SHARE_BIN)"; exit 2; }
+command -v "$share" >/dev/null || { echo "missing: $share on PATH (or set HANDOUT_BIN)"; exit 2; }
 share="$(command -v "$share")"; share="$(cd "$(dirname "$share")" && pwd)/$(basename "$share")"
 unset SHARE_CONFIG_DIR SHARE_ROOT SHARE_PROFILE XDG_CONFIG_HOME SHARE_HOSTNAME SHARE_BACKEND SHARE_R2_TOKEN SHARE_R2_DRY SHARE_R2_KEY_ID SHARE_PORT
 export SHARE_CLIPBOARD=0
@@ -53,7 +59,7 @@ mkdir -p "$WORK/bin" "$WORK/kc" "$WORK/failbin"
 cat >"$WORK/bin/security" <<'PY'
 #!/usr/bin/env python3
 import sys, os, re
-store = os.environ.get("SHARE_E2E_KC_STORE") or os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "kc")
+store = os.environ.get("HANDOUT_E2E_KC_STORE") or os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "kc")
 def path(key): return os.path.join(store, re.sub(r"[^A-Za-z0-9_.-]", "_", key))
 args = sys.argv[1:]
 def opt(flag): return args[args.index(flag) + 1] if flag in args and args.index(flag) + 1 < len(args) else ""
@@ -79,7 +85,7 @@ elif args[:1] == ["delete-generic-password"]:
 sys.exit(44)
 PY
 chmod +x "$WORK/bin/security"
-export PATH="$WORK/bin:$PATH" SHARE_E2E_KC_STORE="$WORK/kc"
+export PATH="$WORK/bin:$PATH" HANDOUT_E2E_KC_STORE="$WORK/kc"
 # the remote side runs this share through a wrapper, so the one remote bin dir holds the stub and the binary under test
 printf '#!/bin/bash\nexec bash "%s" "$@"\n' "$share" >"$WORK/bin/share"; chmod +x "$WORK/bin/share"
 # M0's remote bin: the real setup runs (the switch happens), then the wrapper reports a failure
@@ -177,14 +183,14 @@ track_host "$tenant"
 [[ -z $air_host ]] || track_host "$air_host"
 
 # the machine-B stand-in is this machine under another HOME: the seam joins the remote argv into one string and runs it
-# through the login shell, as ssh would (the same shape tests/share.sh uses)
+# through the login shell, as ssh would (the same shape tests/handout.sh uses)
 cat >"$WORK/mssh" <<EOF
 #!/bin/bash
 joined=""
 for a in "\$@"; do joined="\$joined \$a"; done
 sh=sh; command -v fish >/dev/null 2>&1 && sh=fish
 exec env -u SHARE_ROOT -u HANDOUT_ROOT -u SHARE_CONFIG_DIR -u HANDOUT_CONFIG_DIR -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME -u SHARE_PROFILE -u HANDOUT_PROFILE -u SHARE_BACKEND -u HANDOUT_BACKEND -u SHARE_HOSTS -u HANDOUT_HOSTS \\
-  HOME="$WORK/h-b" SHARE_PORT=$BPORT SHARE_E2E_KC_STORE="$WORK/kc" PATH="$WORK/bin:\$PATH" "\$sh" -c "\$joined"
+  HOME="$WORK/h-b" SHARE_PORT=$BPORT HANDOUT_E2E_KC_STORE="$WORK/kc" PATH="$WORK/bin:\$PATH" "\$sh" -c "\$joined"
 EOF
 chmod +x "$WORK/mssh"
 mkdir -p "$WORK/h-a" "$WORK/h-b"
@@ -213,7 +219,7 @@ if [[ -n $rule ]]; then
   g_id="$(cut -d/ -f4 <<<"$l3")"
   g_aud="$(api "/accounts/$acct/access/apps?per_page=100" | jq -r --arg s "share $g_id $tenant " '[.result[]? | select(.name | startswith($s))] | first | .aud // empty')"
 else
-  echo "gated leg: SKIP (no SHARE_E2E_ACCESS_RULE)"
+  echo "gated leg: SKIP (no HANDOUT_E2E_ACCESS_RULE)"
 fi
 check "the snapshot link answers from A" "snapshot one" "$(fetch "$l1")"
 check "the folder link answers from A" 1 "$(fetch "$l2" | grep -c '<h1>folder</h1>')"
@@ -280,7 +286,7 @@ REAL_HOME="$HOME"
 H="$PWD/h"; mkdir -p "$H" "$PWD/bin" "$PWD/kc" "$PWD/src/folder" "$PWD/live"
 cp ./airsec "$PWD/bin/security"; chmod +x "$PWD/bin/security"
 chmod +x ./share
-export PATH="$PWD/bin:$PATH" SHARE_E2E_KC_STORE="$PWD/kc" SHARE_CLIPBOARD=0
+export PATH="$PWD/bin:$PATH" HANDOUT_E2E_KC_STORE="$PWD/kc" SHARE_CLIPBOARD=0
 unset SHARE_CONFIG_DIR SHARE_ROOT SHARE_PROFILE XDG_CONFIG_HOME SHARE_HOSTNAME SHARE_BACKEND
 # this script runs under a throwaway HOME so share's config stays isolated, but ssh must still see the real one (its Host aliases and keys)
 printf '#!/bin/bash\nexport HOME="%s"\nexec ssh "$@"\n' "$REAL_HOME" >"$PWD/sshreal"; chmod +x "$PWD/sshreal"
