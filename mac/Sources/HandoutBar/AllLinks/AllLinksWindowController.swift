@@ -19,6 +19,10 @@ final class AllLinksWindowController: NSObject, NSWindowDelegate {
     var isShown: Bool { window?.isVisible ?? false }
     var windowNumber: Int { window?.windowNumber ?? 0 }
 
+    #if DEBUG
+    var debugWindow: NSWindow? { window }
+    #endif
+
     /// Called once by the status item controller, with the store the popover reads.
     func attach(_ popover: PopoverStore) {
         guard store == nil else { return }

@@ -47,42 +47,41 @@ Goal: give the repo the operating layer every other Console Labs repo has, and s
 | Phase 1A | Harness | Shipped | Repokit M2 adoption: `kit.toml`, `scripts/check.sh`, PR-shape checks, `scripts/check-features-sync.sh`. Two repo settings follow: the Actions policy for `repokit.yml` and branch protection |
 | Phase 1B | Docs | Shipped | `docs/FEATURES.md`, this roadmap, `docs/product/USER-JOURNEY.md`, stale v0.9.0 status prose refreshed, rehearsal findings filed |
 | System Design Rev D | Design | Shipped | `docs/SYSTEM-DESIGN.md` Rev D, drawn from the v0.10.0 code after two state-machine audits. Its open P0 and P1 gaps are the v0.11 stabilization targets |
-| Rehearsal round 1 | Stabilization | In progress | `docs/product/rehearsal/` walked 3 journeys on 0.10.0; fixes landed in [#91](https://github.com/consolelabs/handout/pull/91), the 5 remaining findings are filed below |
+| Rehearsal round 1 | Stabilization | Shipped | `docs/product/rehearsal/` walked 3 journeys on 0.10.0; fixes landed in [#91](https://github.com/consolelabs/handout/pull/91) and rehearsal findings [#92](https://github.com/consolelabs/handout/issues/92) to [#96](https://github.com/consolelabs/handout/issues/96) shipped in v0.11 |
 
 ## Upcoming - Road to v1.0
 
 The order is locked in the [decision brief](../briefs/DECISION-BRIEF-v1-roadmap-and-architecture.md) and its addendum. These are milestone names; `bin/release` picks the tags.
 
 ```text
- v0.11 Trust  -->  v0.11.5 State & Source Rename (#72)  -->  v0.12 New look  -->  v1.0 Launch
+ v0.11 Trust (Shipped)  -->  v0.11.5 State & Source Rename (#72, Code complete)  -->  v0.12 New look (Shipped)  -->  v1.0 Launch
 ```
 
 | Milestone | Status | What lands |
 |---|---|---|
-| v0.11 Trust | In progress | The P0 and P1 fixes, honest link-id wording, Handout Bar F1 to F4; longer link ids last |
-| v0.11.5 State & Source Rename ([#72](https://github.com/consolelabs/handout/issues/72)) | Designed: [SPEC-012](../specs/SPEC-012-handout-state-rename.md) | `HANDOUT_*`, `~/.config/handout`, `~/handout`, `handout-*` Keychain items and `so.console.handout*` services, with the old names still working; `handout migrate --names`; `HandoutBar*` sources and the `tests/handout.sh` suite renamed. Starts after v0.11 wave 3 merges |
-| v0.12 New look | Planned | The Handout Bar redesign, using CLI verbs that exist. Starts after v0.11.5 |
+| v0.11 Trust | Shipped | P0 and P1 fixes, honest link-id wording, Handout Bar F1 to F4, and rehearsal round 1 findings ([#92](https://github.com/consolelabs/handout/issues/92) to [#96](https://github.com/consolelabs/handout/issues/96)) |
+| v0.11.5 State & Source Rename ([#72](https://github.com/consolelabs/handout/issues/72)) | Code complete (awaiting live cutover on operator machines) | `HANDOUT_*`, `~/.config/handout`, `~/handout`, `handout-*` Keychain items and `so.console.handout*` services, with the old names still working; `handout migrate --names`; `HandoutBar*` sources and the `tests/handout.sh` suite renamed ([SPEC-012](../specs/SPEC-012-handout-state-rename.md)) |
+| v0.12 New look | Shipped and visually verified | Handout Bar redesign (calm 480pt popover, Reflex cards and Kiri grouped table in All Links, Sequoia sidebar Settings, Reflex/Kiri Members view, route wiring) verified in a clean macOS Sequoia guest VM; promo screenshot set ([#71](https://github.com/consolelabs/handout/issues/71)) added under `docs/promo/handout-bar/` |
 | v1.0 Launch | Planned | Domain, one landing page, privacy page, signing identity, rehearsal round 2 |
 
-## Upcoming - Rehearsal Round 1 Findings (all `ready`)
+## Shipped - Rehearsal Round 1 Findings
 
-Each is a self-contained fix filed from `docs/product/rehearsal/`, ordered cheapest first.
+Each fix filed from `docs/product/rehearsal/` shipped as part of v0.11 Trust.
 
-| Issue | Track | Summary |
-|---|---|---|
-| [#94](https://github.com/consolelabs/handout/issues/94) | CLI | `handout add <port>` warns when nothing listens on the port, instead of silently publishing a dead link |
-| [#93](https://github.com/consolelabs/handout/issues/93) | CLI | `handout add` prints the link's expiry beside the link (link stays the first stdout line) |
-| [#95](https://github.com/consolelabs/handout/issues/95) | Members | `handout join` ends by naming the member, the host and the next command, not an internal id |
-| [#96](https://github.com/consolelabs/handout/issues/96) | CLI | `handout hits` leaves out the owner's own requests, or gains `--others` (tunnel profiles only) |
-| [#92](https://github.com/consolelabs/handout/issues/92) | Handout Bar | The popover shows a link's visitor count (the only `hits` caller today is the retiring classic menu) |
+| Issue | Track | Status | Summary |
+|---|---|---|---|
+| [#94](https://github.com/consolelabs/handout/issues/94) | CLI | Shipped | `handout add <port>` warns when nothing listens on the port, instead of silently publishing a dead link |
+| [#93](https://github.com/consolelabs/handout/issues/93) | CLI | Shipped | `handout add` prints the link's expiry beside the link (link stays the first stdout line) |
+| [#95](https://github.com/consolelabs/handout/issues/95) | Members | Shipped | `handout join` ends by naming the member, the host and the next command, not an internal id |
+| [#96](https://github.com/consolelabs/handout/issues/96) | CLI | Shipped | `handout hits` leaves out the owner's own requests, or gains `--others` (tunnel profiles only) |
+| [#92](https://github.com/consolelabs/handout/issues/92) | Handout Bar | Shipped | The popover shows a link's visitor count (the only `hits` caller today is the retiring classic menu) |
 
 ## Upcoming - Open Issues (unscheduled)
 
 | Issue | Track | Summary |
 |---|---|---|
 | [#70](https://github.com/consolelabs/handout/issues/70) | Rehearsal | Product rehearsal rounds after multi-member tenants land (round 1 done; further rounds open) |
-| [#71](https://github.com/consolelabs/handout/issues/71) | Marketing | Promo screenshot set for Handout Bar |
-| [#72](https://github.com/consolelabs/handout/issues/72) | Branding | Choose a brandable product name and rename without breaking users (Handout chosen, brand layer renamed). Scheduled as v0.11.5; stays open until SPEC-012 ships |
+| [#72](https://github.com/consolelabs/handout/issues/72) | Branding | Choose a brandable product name and rename without breaking users (Handout chosen, brand layer and SPEC-012 code complete; stays open until live cutover on operator machines) |
 | [#73](https://github.com/consolelabs/handout/issues/73) | Marketing | Landing page for the product (shipped in [#90](https://github.com/consolelabs/handout/pull/90); issue needs a close pass) |
 
 ## Phase 3 - Open Product Decisions (pending the owner)
@@ -97,9 +96,8 @@ Nothing here is committed work. Each candidate paid layer needs the owner's call
 
 ## Contributor Assignment Guide
 
-Pick any unassigned `ready` issue in GitHub Issues and assign yourself before starting (`AGENTS.md`, Work queue). Clean parallel tracks right now:
+Pick any unassigned `ready` issue in GitHub Issues and assign yourself before starting (`AGENTS.md`, Work queue). Open tracks right now:
 
-- **CLI polish:** [#93](https://github.com/consolelabs/handout/issues/93) and [#94](https://github.com/consolelabs/handout/issues/94) both touch `cmd_add` output; take them in one PR or in order.
-- **Members UX:** [#95](https://github.com/consolelabs/handout/issues/95) touches `cmd_join` output and `docs/setup.md` 4i.
-- **Analytics:** [#96](https://github.com/consolelabs/handout/issues/96) (`hits` self-exclusion) then [#92](https://github.com/consolelabs/handout/issues/92) (surface it in Handout Bar).
-- **Marketing:** [#71](https://github.com/consolelabs/handout/issues/71) (promo shots) and the close pass on [#73](https://github.com/consolelabs/handout/issues/73).
+- **Rehearsal:** [#70](https://github.com/consolelabs/handout/issues/70) (rehearsal round 2 ahead of v1.0 launch).
+- **Cutover:** [#72](https://github.com/consolelabs/handout/issues/72) (live cutover of SPEC-012 state and service names on operator machines).
+- **Marketing:** close pass on [#73](https://github.com/consolelabs/handout/issues/73) (landing page shipped in [#90](https://github.com/consolelabs/handout/pull/90)).

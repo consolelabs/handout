@@ -21,10 +21,14 @@ import SwiftUI
 /// `lq=<text>`, `lselect:<id>+<id>`, `lbulkcopy`, `lbulkremove`, `lmode:<cards|table>` (Reflex cards or the Kiri
 /// table), `lgroup:<status|owner>`, `lfilter:<all|active|attention|expired>`. Diagnostics modal (the capture
 /// then takes Settings): `diag:<tenant-status|profiles-shares|state-json>` opens the sheet and waits for its output.
+/// Popover capture (used with `-HandoutBarShotsOutput <png>`): `popover` opens an offscreen popover window,
+/// `popover-menu:<rowID>` opens the popover with that row's context menu expanded.
 @MainActor
 enum ShotsHooks {
     /// Set by `links`: the capture then takes the All links window, not Settings.
     private static var captureAllLinks = false
+    /// Set by `popover` / `popover-menu`: the capture then takes this offscreen popover window.
+    private static var capturePopoverWindow: NSWindow?
 
     static func installIfRequested() {
         guard let script = UserDefaults.standard.string(forKey: "HandoutBarShotsScreen"), !script.isEmpty else { return }
@@ -42,8 +46,13 @@ enum ShotsHooks {
             try? await Task.sleep(nanoseconds: 450_000_000)
         }
         try? await Task.sleep(nanoseconds: 600_000_000)
+        let targetWindow: NSWindow? = capturePopoverWindow ?? (captureAllLinks ? AllLinksWindowController.shared.debugWindow : controller.debugWindow)
+        if let outputPath = UserDefaults.standard.string(forKey: "HandoutBarShotsOutput"), !outputPath.isEmpty, let targetWindow {
+            let dark = UserDefaults.standard.string(forKey: "HandoutBarShotsAppearance") == "dark"
+            renderWindow(targetWindow, dark: dark, to: outputPath)
+        }
         if let dir = EnvNames.value("HANDOUT_FAKE_DIR", fallback: "SHARE_FAKE_DIR") {
-            let number = captureAllLinks ? AllLinksWindowController.shared.windowNumber : controller.windowNumber
+            let number = targetWindow?.windowNumber ?? (captureAllLinks ? AllLinksWindowController.shared.windowNumber : controller.windowNumber)
             let info = "\(number)\n"
             try? info.write(toFile: dir + "/shots-ready", atomically: true, encoding: .utf8)
         }
@@ -157,8 +166,124 @@ enum ShotsHooks {
             let parts = rest.split(separator: ":").map(String.init)
             if parts.count == 2, let verb = MemberVerb(rawValue: parts[1]),
                let record = store.members.list?.members.first(where: { $0.name == parts[0] }) { store.memberVerb(verb, member: record) }
+        case "popover", "popover-menu":
+            guard let popover = AllLinksWindowController.shared.store?.popover else { return }
+            for _ in 0..<80 where popover.profiles == nil { try? await Task.sleep(nanoseconds: 100_000_000) }
+            popover.opened()
+            let dark = UserDefaults.standard.string(forKey: "HandoutBarShotsAppearance") == "dark"
+            let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            let hosting = NSHostingView(rootView: HandoutBarView(store: popover))
+            let window = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: HandoutBarView.width, height: 480),
+                styleMask: [.borderless],
+                backing: .buffered,
+                defer: false
+            )
+            window.appearance = appearance
+            window.isOpaque = false
+            window.backgroundColor = .clear
+            window.contentView = hosting
+            window.orderFront(nil)
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            if name == "popover-menu", !rest.isEmpty {
+                popover.openMenu(rest)
+                try? await Task.sleep(nanoseconds: 350_000_000)
+            }
+            let size = hosting.fittingSize
+            window.setContentSize(size)
+            hosting.frame = NSRect(origin: .zero, size: size)
+            hosting.layoutSubtreeIfNeeded()
+            capturePopoverWindow = window
         case "wait": try? await Task.sleep(nanoseconds: UInt64((Double(rest) ?? 1) * 1_000_000_000))
         default: break
+        }
+    }
+
+    private static func makeRetinaBitmap(for view: NSView) -> NSBitmapImageRep? {
+        view.layoutSubtreeIfNeeded()
+        let bounds = view.bounds
+        guard bounds.width > 0, bounds.height > 0 else { return nil }
+        let scale: CGFloat = 2.0
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: Int(round(bounds.width * scale)),
+            pixelsHigh: Int(round(bounds.height * scale)),
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ) else { return nil }
+        rep.size = bounds.size
+        view.cacheDisplay(in: bounds, to: rep)
+        return rep
+    }
+
+    private static func renderWindow(_ window: NSWindow, dark: Bool, to outputPath: String) {
+        let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        window.appearance = appearance
+        window.layoutIfNeeded()
+        window.displayIfNeeded()
+        guard let rootView = window.contentView?.superview ?? window.contentView,
+              let baseRep = makeRetinaBitmap(for: rootView) else { return }
+
+        var finalRep = baseRep
+        if let sheet = window.attachedSheet,
+           let sheetView = sheet.contentView?.superview ?? sheet.contentView {
+            sheet.appearance = appearance
+            sheet.layoutIfNeeded()
+            sheet.displayIfNeeded()
+            if let sheetRep = makeRetinaBitmap(for: sheetView),
+               let composite = NSBitmapImageRep(
+                   bitmapDataPlanes: nil,
+                   pixelsWide: baseRep.pixelsWide,
+                   pixelsHigh: baseRep.pixelsHigh,
+                   bitsPerSample: 8,
+                   samplesPerPixel: 4,
+                   hasAlpha: true,
+                   isPlanar: false,
+                   colorSpaceName: .deviceRGB,
+                   bytesPerRow: 0,
+                   bitsPerPixel: 0
+               ) {
+                composite.size = baseRep.size
+                NSGraphicsContext.saveGraphicsState()
+                if let ctx = NSGraphicsContext(bitmapImageRep: composite) {
+                    NSGraphicsContext.current = ctx
+                    let fullRect = NSRect(origin: .zero, size: baseRep.size)
+                    baseRep.draw(in: fullRect)
+                    NSColor.black.withAlphaComponent(dark ? 0.34 : 0.14).setFill()
+                    fullRect.fill()
+
+                    let dx = sheet.frame.origin.x - window.frame.origin.x
+                    let dy = sheet.frame.origin.y - window.frame.origin.y
+                    let sheetRect = NSRect(origin: NSPoint(x: dx, y: dy), size: sheetRep.size)
+
+                    let shadow = NSShadow()
+                    shadow.shadowOffset = NSSize(width: 0, height: -8)
+                    shadow.shadowBlurRadius = 24
+                    shadow.shadowColor = NSColor.black.withAlphaComponent(dark ? 0.55 : 0.28)
+                    ctx.saveGraphicsState()
+                    shadow.set()
+                    let clipPath = NSBezierPath(roundedRect: sheetRect, xRadius: 12, yRadius: 12)
+                    (dark ? NSColor(white: 0.14, alpha: 1) : NSColor.windowBackgroundColor).setFill()
+                    clipPath.fill()
+                    ctx.restoreGraphicsState()
+
+                    ctx.saveGraphicsState()
+                    clipPath.addClip()
+                    sheetRep.draw(in: sheetRect)
+                    ctx.restoreGraphicsState()
+                }
+                NSGraphicsContext.restoreGraphicsState()
+                finalRep = composite
+            }
+        }
+
+        if let png = finalRep.representation(using: .png, properties: [:]) {
+            try? png.write(to: URL(fileURLWithPath: outputPath))
         }
     }
 
