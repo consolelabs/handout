@@ -84,9 +84,9 @@ final class AppStateTests: XCTestCase {
     }
 
     func testTheStatusItemLabelCarriesTheCount() {
-        XCTAssertEqual(PopoverViewModel.statusItemLabel(count: 0), "Handout Bar")
-        XCTAssertEqual(PopoverViewModel.statusItemLabel(count: 1), "Handout Bar, 1 need a look")
-        XCTAssertEqual(PopoverViewModel.statusItemLabel(count: 4), "Handout Bar, 4 need a look")
+        XCTAssertEqual(PopoverViewModel.statusItemLabel(count: 0), "Handout")
+        XCTAssertEqual(PopoverViewModel.statusItemLabel(count: 1), "Handout, 1 need a look")
+        XCTAssertEqual(PopoverViewModel.statusItemLabel(count: 4), "Handout, 4 need a look")
     }
 
     // MARK: TASK-4b23

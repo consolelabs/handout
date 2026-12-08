@@ -51,7 +51,7 @@ public enum Health: Sendable, Equatable {
         switch health {
         case .error:
             // "Error: Update Share Bar" reads oddly, so that one text stands alone.
-            if let error = entry.error, error == "Update Handout Bar" { return error }
+            if let error = entry.error, error == "Update Handout" { return error }
             return "Error: \(entry.error ?? "state not readable")"
         case .notSetUp: return "Not set up"
         case .elsewhere: return "Not serving on this Mac (hosts=\(entry.state?.hosts ?? ""))"
@@ -300,7 +300,7 @@ public struct MenuModel: Sendable {
         if isLoading { return "Loading…" }
         if case .cliNotFound? = failure { return "handout CLI not found" }
         if case .oldCLI? = failure { return "Update handout CLI" }
-        if let profiles, profiles.schema > 1 { return "Update Handout Bar" }
+        if let profiles, profiles.schema > 1 { return "Update Handout" }
         if case .other(let message)? = failure { return message }
         if let running = sections.lazy.flatMap(\.ops).first(where: \.alive) { return running.text }
         let attention = sections.filter { $0.health.isAttention }

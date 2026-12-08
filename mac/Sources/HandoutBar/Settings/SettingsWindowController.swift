@@ -35,7 +35,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         window.styleMask = [.titled, .closable, .resizable, .fullSizeContentView]
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
-        window.title = "Handout Bar Settings"
+        window.title = "Handout Settings"
         window.isReleasedWhenClosed = false
         window.isMovableByWindowBackground = true
         window.minSize = NSSize(width: SettingsRootView.minWidth, height: SettingsRootView.minHeight)

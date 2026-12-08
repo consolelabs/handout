@@ -6,7 +6,7 @@ What Handout is for, what stays free, what could be paid, and what the owner sti
 
 - Name: Handout (chosen). The domain and a trademark search are still to do before a public launch.
 - Publisher: Console Labs (chosen).
-- Paid candidates, from the owner's plan: the Mac app (Handout Bar) as a one-time purchase, and a team plan per seat, with members on one hostname and links held in R2. Pricing stays undecided.
+- Paid candidates, from the owner's plan: the Mac app (Handout) as a one-time purchase, and a team plan per seat, with members on one hostname and links held in R2. Pricing stays undecided.
 
 ## What Handout is for
 
@@ -52,7 +52,7 @@ Each row starts from something that exists or is specced, so a layer is a produc
 | Team on one hostname | Tenants and members, shipped in v0.10.0: one hostname, one shared list, members' links served from their own machines, with R2 for links that stay up (ADR-0007, ADR-0008, ADR-0009) | Seats, invites and member lifecycle managed for a team, with one bill | Per seat is the candidate; price: undecided |
 | Private links at scale | Per-link Cloudflare Access login by email, domain or group (ADR-0006) | Rule groups and access lists managed in Handout, an audit of who opened what | Needs Zero Trust on the user's account today; price: undecided |
 | Visitor analytics | `handout hits` counts requests and unique IPs; the Worker already writes one Analytics Engine point per answer under 400 (`docs/how-it-works.md`) | A view over time per link and per folder, exports, a weekly digest | Retention and privacy terms; price: undecided |
-| Handout Bar | The menu bar app: state, share list, drop to publish, a members tab (ADR-0003, ADR-0009) | A one-time purchase for the Mac app | One-time purchase is the candidate; price: undecided |
+| Handout app | The menu bar app: state, share list, drop to publish, a members tab (ADR-0003, ADR-0009) | A one-time purchase for the Mac app | One-time purchase is the candidate; price: undecided |
 
 Proposed, not charged for: the ability to publish at all, the link format, and leaving. A user can always `teardown` and keep their files and their Cloudflare resources.
 

@@ -306,9 +306,9 @@ final class StatusItemController: NSObject, @unchecked Sendable {
 
         menu.addItem(.separator())
 
-        menu.addItem(actionItem("About Handout Bar", action: #selector(aboutHandoutBar)))
+        menu.addItem(actionItem("About Handout", action: #selector(aboutHandoutBar)))
 
-        let quitItem = NSMenuItem(title: "Quit Handout Bar", action: #selector(quit), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: "Quit Handout", action: #selector(quit), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
     }
@@ -1029,7 +1029,7 @@ final class StatusItemController: NSObject, @unchecked Sendable {
         actionLogger.log("drop refused: file promise")
         let alert = NSAlert()
         alert.messageText =
-            "Handout Bar can't share this drag (Mail, Photos, and similar apps hand over a promise, " +
+            "Handout can't share this drag (Mail, Photos, and similar apps hand over a promise, " +
             "not a file). Save it to disk first, then drop the file."
         alert.alertStyle = .warning
         alert.addButton(withTitle: "OK")

@@ -5,9 +5,9 @@
 	<key>CFBundleIdentifier</key>
 	<string>foundation.d.share.bar</string>
 	<key>CFBundleName</key>
-	<string>Handout Bar</string>
+	<string>Handout</string>
 	<key>CFBundleDisplayName</key>
-	<string>Handout Bar</string>
+	<string>Handout</string>
 	<key>CFBundleExecutable</key>
 	<string>HandoutBar</string>
 	<key>CFBundleIconFile</key>

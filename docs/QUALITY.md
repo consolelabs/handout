@@ -123,8 +123,8 @@ The worktree has no `docs/QUALITY.md` (checked 2026-11-13), so these are the fir
   - Check: spec rows OC-01 to OC-04 (`tests/handout.sh` and `tests/members.sh`) and OC-05 (`tests/worker.mjs`, which builds the v4 Worker from commit f28cb13 and skips when that commit is not fetched); OC-06 has no labelled test, the decode side sits in `GroundworkCompatTests` and `NewKeyDecodeTests`
 
 - ID: `Q-COMPAT-3`
-  - Quality: compatibility (the shipped Handout Bar)
-  - Scenario: the released v0.9.0 Handout Bar reads every profile the new CLI reports
+  - Quality: compatibility (the shipped Handout app)
+  - Scenario: the released v0.9.0 Handout app reads every profile the new CLI reports
   - Measure: `bash mac/compat-check.sh v0.9.0` exits 0; `state` stays schema 1 with no new `state.state` value
   - Check: `mac/compat-check.sh` (TASK-4b1); spec rows OC-06 and OC-08 have no labelled test; the unknown-key and unreadable-state decode rows sit in `SnapshotDecodeTests` and `NewKeyDecodeTests`
 

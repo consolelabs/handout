@@ -36,7 +36,7 @@
 | `tests/ci/shard-check-test.sh` | Negative controls for the shard check | @tieubao |
 | `.github/scripts/ci-changes-test.sh` | Run the `changes` step of CI against fake diffs | @tieubao |
 
-## Handout Bar
+## Handout app
 
 | Path | What it does | Owner |
 |---|---|---|

@@ -16,7 +16,7 @@ every claim here yourself. Audited against `bin/handout` and `mac/Sources/` at H
   bucket). Nobody at Console Labs, or anywhere else, runs a relay that sees your
   bytes.
 - **Credentials live in three places only:** your environment, the macOS Keychain, or
-  `0600` files under `~/.config/share`. Handout Bar never writes a token anywhere;
+  `0600` files under `~/.config/share`. The Handout app never writes a token anywhere;
   keys you type into it exist only in the environment of the one CLI child that uses
   them.
 - **Invite codes are sealed.** A member invite is AES-256-CBC encrypted (PBKDF2,
@@ -46,7 +46,7 @@ Every outbound endpoint in the codebase, with the code that makes the call. `rg
 **Not present anywhere:** crash reporting, usage statistics, version/update checks,
 third-party CDNs, package registries at runtime, or any `github.com` fetch (the only
 `github.com` string is a documentation URL in the header comment, `bin/handout:42`).
-Handout Bar contains no `URLSession` or other network code; it only spawns the CLI
+The Handout app contains no `URLSession` or other network code; it only spawns the CLI
 and reads local files (`mac/Sources/HandoutBarCore/CLI.swift`).
 
 ## Cloudflare API permissions
@@ -78,7 +78,7 @@ cert is `cert.pem` mode 600 (`bin/handout:2157`).
   `api_token_forget` move files to the Trash and delete the Keychain item on teardown
   (`bin/handout:494-498`, `:2551-2553`, `:1410`).
 
-### Handout Bar (the macOS app)
+### Handout app (the macOS app)
 
 - Never stores a token. `KeySourceStore` persists only the *source kind* plus a
   1Password item id or your command text in `NSUserDefaults` -- never a secret value
@@ -120,7 +120,7 @@ cert is `cert.pem` mode 600 (`bin/handout:2157`).
 | `~/.config/share` (or `.../profiles/<name>`) | `config` (key=value settings, never a token value; mode 644); `api-token`, `tunnel-token`, `cert.pem` (mode 600) | Tokens: readable by any process running as your user, but not other users |
 | `~/Library/LaunchAgents/foundation.d.share*.plist` | launchd service definition | Low |
 | macOS Keychain | Items `share-tunnel[.<profile>]:<host>`, `share-api[.<profile>]:<host>` under account `share` | Keychain access controls apply; `security` CLI reads them |
-| Handout Bar `NSUserDefaults` | Preferences only: current profile, scope, recent count, key-source metadata | Low; no secrets |
+| Handout app `NSUserDefaults` | Preferences only: current profile, scope, recent count, key-source metadata | Low; no secrets |
 
 What leaves the machine: your files (to your tunnel origin or your R2 bucket), share
 metadata to your own Worker/bucket, hit counts to your own Analytics Engine dataset

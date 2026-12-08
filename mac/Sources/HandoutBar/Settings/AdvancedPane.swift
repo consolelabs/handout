@@ -233,11 +233,11 @@ struct AboutPane: View {
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 20) {
                 VStack(alignment: .leading, spacing: 8) {
-                    SettingsSectionHeader(title: "Handout Bar")
+                    SettingsSectionHeader(title: "Handout")
                     SettingsInsetCard {
                         SettingsInsetRow(
                             title: "Version",
-                            subtitle: "Handout Bar \(store.appVersion) (macOS Sequoia SwiftUI shell)"
+                            subtitle: "Handout \(store.appVersion) (macOS Sequoia SwiftUI shell)"
                         ) {
                             SettingsStatusPill(text: "Up to date", tone: .ok)
                         }

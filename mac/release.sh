@@ -45,7 +45,7 @@ set -euo pipefail
 
 REPO="consolelabs/handout"
 TAP_REPO="consolelabs/homebrew-tap"
-CASK_NAME="handout-bar"
+CASK_NAME="handout"
 CASK_CAVEATS_LINE="Menu bar app: brew install --cask consolelabs/tap/$CASK_NAME"
 
 die() { echo "release.sh: $*" >&2; exit 1; }
@@ -56,7 +56,7 @@ VERSION="${TAG#v}"
 
 MAC_DIR="$(cd "$(dirname "$0")" && pwd)"
 DRY="${RELEASE_DRY:-0}"
-ZIP_NAME="Handout-Bar-$VERSION.zip"
+ZIP_NAME="Handout-$VERSION.zip"
 
 KEYFILE=""
 ITEMFILE=""
@@ -154,8 +154,8 @@ cask "$CASK_NAME" do
   version "$VERSION"
   sha256 "$SHA"
 
-  url "https://github.com/$REPO/releases/download/v#{version}/Handout-Bar-#{version}.zip"
-  name "Handout Bar"
+  url "https://github.com/$REPO/releases/download/v#{version}/Handout-#{version}.zip"
+  name "Handout"
   desc "Menu bar app for handout: live status, quick links, drag-to-publish"
   homepage "https://github.com/$REPO"
 
@@ -167,13 +167,40 @@ cask "$CASK_NAME" do
   depends_on formula: "consolelabs/tap/handout"
   depends_on macos: :ventura
 
-  app "Handout Bar.app"
+  app "Handout.app"
 
   uninstall quit: "foundation.d.share.bar"
 
   zap trash: "~/Library/Preferences/foundation.d.share.bar.plist"
 end
 RUBY
+}
+
+# Rewrite the formula caveats: drop the pre-rename handout-bar line and its
+# description (and the blank line after them), then add the current pair unless
+# that exact line is already there. Safe to rerun.
+patch_formula_caveats() {
+  local file="$1"
+  awk '
+    /consolelabs\/tap\/handout-bar/ { dropdesc = 1; next }
+    dropdesc && /^ +Installs / { dropdesc = 0; dropblank = 1; next }
+    dropblank && $0 == "" { dropblank = 0; next }
+    { dropdesc = 0 }
+    { dropblank = 0; print }
+  ' "$file" >"$file.tmp"
+  mv "$file.tmp" "$file"
+  if ! grep -qxF "      $CASK_CAVEATS_LINE" "$file"; then
+    awk -v line="      $CASK_CAVEATS_LINE" '
+      /Optional: brew install pandoc gh/ && !done {
+        print line
+        print "        Installs Handout, a menu bar app that shows shares and status."
+        print ""
+        done = 1
+      }
+      { print }
+    ' "$file" >"$file.tmp"
+    mv "$file.tmp" "$file"
+  fi
 }
 
 # --- build, sign, notarize -----------------------------------------------------
@@ -211,9 +238,9 @@ fi
 if [[ "$DRY" == "1" ]]; then
   echo "== Casks/$CASK_NAME.rb (placeholder sha256)"
   cask_body
-  echo "== Formula/handout.rb caveats addition (skipped when the line is already present)"
+  echo "== Formula/handout.rb caveats (a pre-rename handout-bar line is dropped; the new line is skipped when already present)"
   echo "      $CASK_CAVEATS_LINE"
-  echo "        Installs Handout Bar, a menu bar app that shows shares and status."
+  echo "        Installs Handout, a menu bar app that shows shares and status."
   exit 0
 fi
 
@@ -225,18 +252,7 @@ git clone --quiet --depth 1 "https://github.com/$TAP_REPO.git" "$WORK/tap"
 cask_body >"$WORK/tap/Casks/$CASK_NAME.rb"
 
 FORMULA_FILE="$WORK/tap/Formula/handout.rb"
-if ! grep -qF "$CASK_CAVEATS_LINE" "$FORMULA_FILE"; then
-  awk -v line="      $CASK_CAVEATS_LINE" '
-    /Optional: brew install pandoc gh/ && !done {
-      print line
-      print "        Installs Handout Bar, a menu bar app that shows shares and status."
-      print ""
-      done = 1
-    }
-    { print }
-  ' "$FORMULA_FILE" >"$FORMULA_FILE.tmp"
-  mv "$FORMULA_FILE.tmp" "$FORMULA_FILE"
-fi
+patch_formula_caveats "$FORMULA_FILE"
 
 cd "$WORK/tap"
 git checkout -q -b "$BRANCH"
@@ -250,8 +266,11 @@ git push -q -f "https://github.com/$TAP_REPO.git" "HEAD:$BRANCH"
 
 pr="$(gh pr list --repo "$TAP_REPO" --head "$BRANCH" --state open --json url -q '.[0].url' 2>/dev/null || true)"
 if [[ -z "$pr" ]]; then
-  pr="$(gh pr create --repo "$TAP_REPO" --title "feat: $CASK_NAME $VERSION" \
-        --head "$BRANCH" --body "Adds/bumps the $CASK_NAME cask for $TAG." 2>&1 | tail -1)"
+  create_out="$(gh pr create --repo "$TAP_REPO" --title "feat: $CASK_NAME $VERSION" \
+        --head "$BRANCH" --body "Adds/bumps the $CASK_NAME cask for $TAG." 2>&1)" \
+    || die "gh pr create failed: $create_out"
+  pr="$(printf '%s\n' "$create_out" | grep -Eo 'https://github\.com/[^[:space:]]+' | tail -1 || true)"
+  [[ -n "$pr" ]] || die "no PR url in gh pr create output: $create_out"
   echo "cask PR: $pr"
 else
   echo "cask PR (updated): $pr"

@@ -1,6 +1,6 @@
-# Handout Bar Promo Screenshots
+# Handout app Promo Screenshots
 
-Padded Light and Dark promo frames for Handout Bar on macOS Sequoia, generated from real 2x Retina captures of the app (`docs/verification/share-bar/handout-bar/`).
+Padded Light and Dark promo frames for Handout app on macOS Sequoia, generated from real 2x Retina captures of the app (`docs/verification/share-bar/handout-bar/`).
 
 ## Frames
 

@@ -23,4 +23,18 @@ final class BundleIdentityTests: XCTestCase {
     func testTheExecutableIsRenamed() throws {
         XCTAssertEqual(try infoPlist()["CFBundleExecutable"] as? String, "HandoutBar")
     }
+
+    func testTheAppIsNamedHandoutWithoutBar() throws {
+        let info = try infoPlist()
+        XCTAssertEqual(info["CFBundleName"] as? String, "Handout")
+        XCTAssertEqual(info["CFBundleDisplayName"] as? String, "Handout")
+    }
+
+    func testNoPlistStringSaysHandoutBar() throws {
+        for (key, value) in try infoPlist() {
+            if let text = value as? String {
+                XCTAssertFalse(text.contains("Handout Bar"), "\(key) still says Handout Bar")
+            }
+        }
+    }
 }

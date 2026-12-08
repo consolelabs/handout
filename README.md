@@ -55,7 +55,7 @@ handout profiles                                                       # default
 | **No domain needed** | `handout setup --quick` serves at a random `trycloudflare.com` URL |
 | **Agent-native** | `handout skill --install` drops a SKILL.md for Claude Code and friends |
 | **Always on** | a login service (launchd/systemd) brings links back after reboot |
-| **Menu bar app** | Handout Bar shows what's shared and lets you drag a file onto the icon to publish it |
+| **Menu bar app** | The Handout app shows what's shared and lets you drag a file onto the icon to publish it |
 | **Profiles** | `handout --profile work ...` runs a second setup (another account or hostname) beside the first, on its own port and service |
 | **Private links** | `--access email:a@x,b@y`, `domain:example.com`, or `group:<rule group>` puts a Cloudflare Access login (one-time PIN) on one link; the other links stay public. See [Private links](#private-links) |
 | **One hostname per tenant** | local by default; the admin can turn R2 on at the origin (`setup <host> --r2 --bucket <name>`) and each link picks local or cloud (`add --cloud`). See [One hostname per tenant](#one-hostname-per-tenant) |
@@ -211,7 +211,7 @@ handout add --local ./notes           # on the origin's disk
 | Live dev servers, `--host` | yes | yes, on the origin |
 | Rollback | none needed | `setup <host> --no-r2` deletes the route; the tunnel serves alone again |
 
-`setup <host> --r2 --bucket <name> --alias <old-host>` folds a former r2 hostname into the tenant: the old name answers 301 to the same path and each gated link keeps its Access app. `handout migrate --to <ssh-target>` moves an R2-off tenant to another always-on machine with every link kept, and prints the rollback line if a step fails. Handout Bar shows one section per tenant, and each row carries a storage badge, a file-type icon, the link type, and a lock for gated links. Admin steps, tokens, and rollbacks: [docs/setup.md](docs/setup.md#4h-one-hostname-per-tenant-r2-on-the-origin-the-alias-fold-moving-the-origin); the model: [docs/how-it-works.md](docs/how-it-works.md#tenants-one-hostname-local-or-cloud) and [ADR-0008](docs/decisions/ADR-0008-one-host-per-tenant.md).
+`setup <host> --r2 --bucket <name> --alias <old-host>` folds a former r2 hostname into the tenant: the old name answers 301 to the same path and each gated link keeps its Access app. `handout migrate --to <ssh-target>` moves an R2-off tenant to another always-on machine with every link kept, and prints the rollback line if a step fails. The Handout app shows one section per tenant, and each row carries a storage badge, a file-type icon, the link type, and a lock for gated links. Admin steps, tokens, and rollbacks: [docs/setup.md](docs/setup.md#4h-one-hostname-per-tenant-r2-on-the-origin-the-alias-fold-moving-the-origin); the model: [docs/how-it-works.md](docs/how-it-works.md#tenants-one-hostname-local-or-cloud) and [ADR-0008](docs/decisions/ADR-0008-one-host-per-tenant.md).
 
 ## Members
 
@@ -230,10 +230,10 @@ Admin verbs: `member add`, `ls`, `sync`, `rm`, `purge`, `pause`, `resume`, `invi
 ## Menu bar app
 
 ```sh
-brew install --cask consolelabs/tap/handout-bar    # macOS; also pulls the handout formula (after `brew trust consolelabs/tap`)
+brew install --cask consolelabs/tap/handout        # macOS; also pulls the handout formula (after `brew trust consolelabs/tap`)
 ```
 
-Handout Bar is a menu bar icon for Handout: no terminal needed to see what's shared or to publish something new. Click the icon for the current state and the share list, each with Copy Link, Open in Browser, Refresh, and Remove. Drop a file or folder on the icon to run `handout add` on it.
+The Handout app is a menu bar icon for Handout: no terminal needed to see what's shared or to publish something new. Click the icon for the current state and the share list, each with Copy Link, Open in Browser, Refresh, and Remove. Drop a file or folder on the icon to run `handout add` on it.
 
 First run, before anything is set up:
 
@@ -246,7 +246,7 @@ First run, before anything is set up:
 
 The app only reads through the CLI (`handout profiles --json`, one call for every profile) and only acts through the CLI's own verbs (`--profile <name>` before each, `default` included); it never touches the data folder directly. Publishing a file or folder can target any stopped or serving profile, publicly or behind a login rule (`group:`, `email:`, `domain:` on a named setup); the app never sees a Cloudflare token. To see what the app is doing, `log stream --predicate 'subsystem == "foundation.d.share.bar"'` shows every CLI call and action.
 
-Working on Handout Bar: `swift test --package-path mac` runs the unit tests, `bash mac/build.sh <version>` builds the signed app, and `bash mac/compat-check.sh <tag>` decodes today's CLI output with the `HandoutBarCore` sources of a release tag (`ShareBarCore` in a tag cut before the rename), so a shipped Handout Bar keeps working against a newer CLI. `bash mac/shots.sh <scenario> <step file>` starts the app against a fake CLI under `mac/Tests/fixtures/bin/`, replays real clicks through the Accessibility API, and saves a light and a dark screenshot under `docs/verification/`; it needs Accessibility granted to your terminal.
+Working on Handout app: `swift test --package-path mac` runs the unit tests, `bash mac/build.sh <version>` builds the signed app, and `bash mac/compat-check.sh <tag>` decodes today's CLI output with the `HandoutBarCore` sources of a release tag (`ShareBarCore` in a tag cut before the rename), so a shipped Handout app keeps working against a newer CLI. `bash mac/shots.sh <scenario> <step file>` starts the app against a fake CLI under `mac/Tests/fixtures/bin/`, replays real clicks through the Accessibility API, and saves a light and a dark screenshot under `docs/verification/`; it needs Accessibility granted to your terminal.
 
 ## Docs
 

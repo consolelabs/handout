@@ -8,13 +8,13 @@ decided:
   - "The Worker has one write: it claims, then deletes, a sealed invite."
   - "A removed member's cloud links stay until they expire, unless the admin passes `--cloud-links delete`."
   - "The reconcile is two machines: the origin never reads tombstones, the member does."
-  - "Handout Bar holds no state of its own about links. Every link read and write goes through the CLI, with an argv array and no shell."
+  - "The Handout app holds no state of its own about links. Every link read and write goes through the CLI, with an argv array and no shell."
   - "Still cut: member move, an edit verb, teardown --cascade, gated member links, a Worker hit count for member links."
 ---
 
 # Handout system design
 
-Handout publishes a file, a folder or a local port at `https://<host>/<id>/`. It is one bash CLI (`bin/handout`, v0.10.0), a Cloudflare Worker that the CLI deploys into the user's own account, and Handout Bar, a macOS menu bar app that drives the CLI. There is no Handout server.
+Handout publishes a file, a folder or a local port at `https://<host>/<id>/`. It is one bash CLI (`bin/handout`, v0.10.0), a Cloudflare Worker that the CLI deploys into the user's own account, and the Handout app, a macOS menu bar app that drives the CLI. There is no Handout server.
 
 Rev D is drawn from the code, not from the specs. Two audits read the code first: `docs/research/2026-12-07-cli-worker-sm-audit.md` (CLI and Worker) and `docs/research/2026-12-07-handout-bar-sm-audit.md` (the app). They hold the `file:line` cites; this page holds the design. L1 is who uses it, L2 the structure, L3 the data and the flows, L4 the state machines.
 
@@ -22,7 +22,7 @@ Colors: blue is the owner's side, violet a member, green a publish or a write, g
 
 ## L1: Use cases
 
-Five people meet Handout. A solo creator and a team owner run the same CLI; the owner also turns on R2 and members. An invited member joins with a code, as a machine member or a cloud member. A recipient only opens links. A Handout Bar user drives the same verbs from the menu bar. A cloud publisher with a hand-made bucket token still works unregistered; `member adopt` puts that token in the registry.
+Five people meet Handout. A solo creator and a team owner run the same CLI; the owner also turns on R2 and members. An invited member joins with a code, as a machine member or a cloud member. A recipient only opens links. A Handout app user drives the same verbs from the menu bar. A cloud publisher with a hand-made bucket token still works unregistered; `member adopt` puts that token in the registry.
 
 ```uml
 id: use-cases
@@ -33,7 +33,7 @@ system: Handout (one hostname per tenant)
 actors:
   - {id: solo, name: Solo creator, kind: human, side: left, tone: blue}
   - {id: admin, name: Team owner, kind: human, side: left, tone: blue}
-  - {id: bar, name: Handout Bar user, kind: human, side: left, tone: green}
+  - {id: bar, name: Handout app user, kind: human, side: left, tone: green}
   - {id: visitor, name: Recipient, kind: human, side: right, tone: gray}
   - {id: member, name: Invited member, kind: human, side: right, tone: violet}
   - {id: cloudflare, name: Cloudflare, kind: external, side: right}
@@ -63,18 +63,18 @@ bands:
   - {name: solo and daily use, rows: [3, 6]}
   - {name: team owner, rows: [8, 15]}
   - {name: member side, rows: [17, 19]}
-  - {name: Handout Bar, rows: [21, 23]}
+  - {name: Handout app, rows: [21, 23]}
 ```
 
 ## L1: System context
 
 ```text
-  Solo creator   Team owner   Handout Bar user          Recipient
+  Solo creator   Team owner   Handout app user          Recipient
         \            |            /                         |
          v           v           v                          | HTTPS
       +-----------------------------+                       v
       |           HANDOUT           |   API, tunnel,  +------------------+
-      |  CLI + Handout Bar (local)  |---------------->|    Cloudflare    |
+      |  CLI + Handout app (local)  |---------------->|    Cloudflare    |
       |  Worker (the user's own     |    R2, Access   | the user's own   |
       |  Cloudflare account)        |<----------------| account          |
       +-----------------------------+    requests     +------------------+
@@ -112,7 +112,7 @@ relations:
 ```text
  ORIGIN MACHINE                         USER'S CLOUDFLARE ACCOUNT
  +------------------------------+       +----------------------------------+
- | Handout Bar --exec--> CLI    |--API->| DNS + route <host>/*             |
+ | Handout app --exec--> CLI    |--API->| DNS + route <host>/*             |
  |                        |     |       |   |                              |
  |  Keychain <------------+     |       |   v                              |
  |  ~/share  <------------+     |--S3-->| Worker v6 --GET--> R2 bucket     |
@@ -140,7 +140,7 @@ boundaries:
   - {id: acct, name: "User's Cloudflare account", kind: account, tone: gray}
   - {id: mem, name: Member machine, kind: system, tone: violet}
 elements:
-  - {id: bar, name: Handout Bar, c4: container, tech: "SwiftUI, AppKit", desc: Menu bar app. Runs the CLI for every read and write., boundary: mac, at: [0, 0], zoom: c4-bar-components}
+  - {id: bar, name: Handout app, c4: container, tech: "SwiftUI, AppKit", desc: Menu bar app. Runs the CLI for every read and write., boundary: mac, at: [0, 0], zoom: c4-bar-components}
   - {id: cli, name: handout CLI, c4: container, tech: bash, desc: One file. Also carries the Worker source., boundary: mac, at: [0, 1], zoom: c4-cli-components}
   - {id: store, name: "~/share and config", c4: db, tech: files, desc: "index.tsv, pub/, ops/, r2-own.", boundary: mac, at: [0, 2], zoom: data-local}
   - {id: keys, name: Keychain, c4: db, tech: macOS, desc: Tunnel and publisher tokens., boundary: mac, at: [1, 0]}
@@ -220,7 +220,7 @@ relations:
   - {from: redeem, to: bucket, label: "Claim, delete", via: [[4.5, 2], [4.5, 3]]}
 ```
 
-## L2: Handout Bar components
+## L2: Handout app components
 
 The app is a thin shell. Pure value types in `HandoutBarCore` hold the rules, so tests drive whole machines without a window. Only `CLI` starts a `handout` process, always with an argv array. Keys typed into a sheet live in the environment of that one child.
 
@@ -228,7 +228,7 @@ The app is a thin shell. Pure value types in `HandoutBarCore` hold the rules, so
 id: c4-bar-components
 type: c4
 view: component
-title: Handout Bar components
+title: Handout app components
 level: L2
 boundaries:
   - {id: ui, name: "HandoutBar (AppKit, SwiftUI)", kind: container, tone: green}
@@ -271,10 +271,10 @@ relations:
        |- caddy       127.0.0.1:8787     Tunnel share-<host> --> 127.0.0.1:8787
        |- cloudflared metrics :8788      Tunnel + VPC Service share-<host>-<8hex>
        `- prune, once an hour            Access apps, Analytics Engine, DNS
-   Handout Bar.app (macOS only)
+   Handout.app (macOS only)
  A MEMBER'S MAC
    the same serve tree, role=member, reconcile with its own Keychain key
- HOMEBREW TAP: formula handout, cask handout-bar
+ HOMEBREW TAP: formula handout, cask handout
 ```
 
 No machine opens an inbound port: both tunnels dial out. The login service is launchd on macOS and systemd --user on Linux; members need a Mac, because their keys live in the Keychain. Labels, paths and object names keep the old product name `share`; renaming one breaks live installs.
@@ -290,7 +290,7 @@ boundaries:
   - {id: edge, name: Cloudflare account, kind: account, tone: gray}
   - {id: member, name: "Member's Mac", kind: system, tone: violet}
 elements:
-  - {id: app, name: Handout Bar.app, c4: node, tech: "macOS, cask handout-bar", desc: Optional., boundary: origin, at: [0, 0]}
+  - {id: app, name: Handout.app, c4: node, tech: "macOS, cask handout", desc: Optional., boundary: origin, at: [0, 0]}
   - {id: svc, name: "launchd foundation.d.share*", c4: node, tech: handout serve, desc: "Caddy, cloudflared, hourly prune.", boundary: origin, at: [0, 1]}
   - {id: disk, name: "~/share, ~/.config/share", c4: node, tech: files, desc: "Tokens in the Keychain, or in files with mode 600.", boundary: origin, at: [0, 2]}
   - {id: wk, name: "Worker share-<host>", c4: node, tech: "route <host>/*", desc: "VERSION 6, PAUSED, M_<8hex>.", boundary: edge, at: [2, 0]}
@@ -644,14 +644,14 @@ messages:
   - {from: Member CLI, to: R2 bucket, text: "DELETE t/<id>", kind: call}
 ```
 
-## L3: Handout Bar drop to link
+## L3: Handout app drop to link
 
 A drop becomes one `handout add` in the MutationQueue. Progress lines on stderr move the placeholder row. After the verb ends, a fresh profiles read goes through RefreshGate, so the list never shows a read that began before the add.
 
 ```uml
 id: seq-bar-drop
 type: sequence
-title: "Handout Bar: drop, queue, CLI, refresh"
+title: "Handout app: drop, queue, CLI, refresh"
 level: L3
 participants:
   - {name: User, tone: green}
@@ -775,7 +775,7 @@ transitions:
 
 ## L4: Step journal
 
-Every multi-step verb writes `ops/<verb>.<pid>.json` and names the step it is about to run. A die leaves the file, and `status`, `state.ops` and Handout Bar show the rerun line. A rerun starts at step 1 and skips what is in place; `join` resumes at its step.
+Every multi-step verb writes `ops/<verb>.<pid>.json` and names the step it is about to run. A die leaves the file, and `status`, `state.ops` and the Handout app show the rerun line. A rerun starts at step 1 and skips what is in place; `join` resumes at its step.
 
 ```uml
 id: sm-op
@@ -1244,14 +1244,14 @@ transitions:
   - {from: "bad JSON or record", to: "404", event: "BAD_JSON, BAD_RECORD"}
 ```
 
-## L4: Handout Bar lifecycle
+## L4: Handout app lifecycle
 
 `AppState` is worked out from the latest `profiles --json` read; nothing is stored. Any new read can move it to any state, first match wins. `cliMissing` and `cliTooOld` replace the list with a panel that copies the brew command.
 
 ```uml
 id: sm-bar-lifecycle
 type: state
-title: "Handout Bar: app lifecycle"
+title: "Handout app: app lifecycle"
 level: L4
 states:
   - {name: loading, initial: true, at: [0, 2], tone: gray}
@@ -1270,14 +1270,14 @@ transitions:
   - {from: "ready, list kept, stale mark", to: ready, event: next good read}
 ```
 
-## L4: Handout Bar popover
+## L4: Handout app popover
 
 `PopoverState` is a pure reducer with one mode; undo, publishing and the footer run beside it. Menu, Quick Look and drop target remember the mode under them and go back to it. Effects are values that `PopoverStore` runs, so the reducer never starts a verb.
 
 ```uml
 id: sm-bar-popover
 type: state
-title: "Handout Bar: popover mode"
+title: "Handout app: popover mode"
 level: L4
 states:
   - {name: firstRun, initial: true, at: [0, 2], tone: gray}
@@ -1300,14 +1300,14 @@ transitions:
   - {from: dropTarget, to: the mode under it, event: "drop, dragLeave"}
 ```
 
-## L4: Handout Bar undo
+## L4: Handout app undo
 
 A removal waits 6 seconds before the verb runs. Keyboard focus on Undo holds the clock, and leaving it restarts every window. Closing the popover commits single removals; a bulk removal belongs to the All links window.
 
 ```uml
 id: sm-bar-undo
 type: state
-title: "Handout Bar: undo window"
+title: "Handout app: undo window"
 level: L4
 states:
   - {name: row shown, initial: true, at: [0, 0]}
@@ -1326,14 +1326,14 @@ transitions:
   - {from: committed, to: link still live, event: "F1: quit, queue busy over 10 s", tone: amber}
 ```
 
-## L4: Handout Bar mutation queue
+## L4: Handout app mutation queue
 
 The queue runs one write verb at a time, in order, for the popover and Settings together. A job has no timeout, because a gated add can wait for minutes. After 60 seconds the app offers Stop Waiting, which ends only the job it was shown for.
 
 ```uml
 id: sm-bar-mutation-queue
 type: state
-title: "Handout Bar: MutationQueue"
+title: "Handout app: MutationQueue"
 level: L4
 states:
   - {name: idle, initial: true, at: [0, 0], tone: gray}
@@ -1352,14 +1352,14 @@ transitions:
   - {from: next job waits, to: no working mark, event: "F3: first job clears both", tone: amber}
 ```
 
-## L4: Handout Bar refresh gate
+## L4: Handout app refresh gate
 
 One profiles read runs at a time. A plain request during a read is dropped. A fresh request is remembered, because it needs a read that began after its verb ended. Below the gate, `ProfilesCoalescer` gives callers of `CLI.profiles` the same guarantee.
 
 ```uml
 id: sm-bar-refresh-gate
 type: state
-title: "Handout Bar: RefreshGate"
+title: "Handout app: RefreshGate"
 level: L4
 states:
   - {name: idle, initial: true, at: [0, 0], tone: gray}
@@ -1372,14 +1372,14 @@ transitions:
   - {from: "reading, fresh wanted", to: reading, event: "finish: read again"}
 ```
 
-## L4: Handout Bar publish flow
+## L4: Handout app publish flow
 
 Each dropped or picked path is one `handout add`, run in order. The app copies the link the CLI prints. When the CLI prints none, the app polls for a new row for 3 seconds and takes the first one it sees.
 
 ```uml
 id: sm-bar-publish-flow
 type: state
-title: "Handout Bar: publish flow"
+title: "Handout app: publish flow"
 level: L4
 states:
   - {name: drop or pick, initial: true, at: [0, 0]}
@@ -1400,14 +1400,14 @@ transitions:
   - {from: look for a new row, to: wrong or no link copied, event: "F4: first new row, or 3 s", tone: amber}
 ```
 
-## L4: Handout Bar settings flows
+## L4: Handout app settings flows
 
 Settings has one sheet slot. A confirm sheet makes Cancel the default button. Verbs that need a key ask for it one sheet at a time, then pass it in the child's environment only. Esc closes every sheet except progress. The four step flows are join, tunnel setup, R2 setup and members setup.
 
 ```uml
 id: sm-bar-settings-flows
 type: state
-title: "Handout Bar: settings sheets and flows"
+title: "Handout app: settings sheets and flows"
 level: L4
 states:
   - {name: no sheet, initial: true, at: [0, 1], tone: gray}
@@ -1433,14 +1433,14 @@ transitions:
   - {from: stopping, to: "stopped at step n", event: exit}
 ```
 
-## L4: Handout Bar setup window
+## L4: Handout app setup window
 
 The first-run window runs one setup job. Closing the window or quitting the app ends the job. A late result from a cancelled job can land on the next run.
 
 ```uml
 id: sm-bar-setup-window
 type: state
-title: "Handout Bar: setup window"
+title: "Handout app: setup window"
 level: L4
 states:
   - {name: form, initial: true, at: [0, 0], tone: gray}
@@ -1457,14 +1457,14 @@ transitions:
   - {from: "cancelled, form again", to: window stuck, event: "F2: Set Up again, then the old job's result lands", tone: amber, via: [[0, 2.5], [4, 2.5]]}
 ```
 
-## L4: Handout Bar member roster
+## L4: Handout app member roster
 
 The roster loads when the Members tab opens and after a member verb, never on the 60 second poll. Each request takes a number, and only the newest answer is shown.
 
 ```uml
 id: sm-bar-members
 type: state
-title: "Handout Bar: member roster"
+title: "Handout app: member roster"
 level: L4
 states:
   - {name: no roster, initial: true, at: [0, 0], tone: gray}
@@ -1480,14 +1480,14 @@ transitions:
   - {from: loaded, to: "loading (request n)", event: a member verb ran}
 ```
 
-## L4: Handout Bar hit counts
+## L4: Handout app hit counts
 
 Hit counts load only in the classic menu, one row submenu at a time. The cache lives as long as the menu is open. A killed job never fills the cache.
 
 ```uml
 id: sm-bar-hits
 type: state
-title: "Handout Bar: hit counts (classic menu)"
+title: "Handout app: hit counts (classic menu)"
 level: L4
 states:
   - {name: empty, initial: true, at: [0, 0], tone: gray}
@@ -1500,14 +1500,14 @@ transitions:
   - {from: cached, to: empty, event: menu closes or reopens, via: [[4, -0.5], [0, -0.5]]}
 ```
 
-## L4: Handout Bar notices
+## L4: Handout app notices
 
 The app posts a notice for a machine gone offline, a link that expires within a day, or a member that needs a look. The first read only primes the list, so starting the app never posts old news.
 
 ```uml
 id: sm-bar-attention
 type: state
-title: "Handout Bar: notices"
+title: "Handout app: notices"
 level: L4
 states:
   - {name: not primed, initial: true, at: [0, 0], tone: gray}
@@ -1534,7 +1534,7 @@ lanes:
   - {id: setup, name: Setup and migrate}
   - {id: member, name: Members}
   - {id: r2, name: R2 and journal}
-  - {id: bar, name: Handout Bar}
+  - {id: bar, name: Handout app}
 nodes:
   - {id: B01, name: "B01 (P0)", note: "repeated --host breaks every link", lane: serve, tone: amber, at: [0, 0]}
   - {id: B04, name: B04, note: "expired --host link stays public", lane: serve, tone: amber, at: [0, 1]}
@@ -1561,7 +1561,7 @@ edges: []
 
 ## Open Design-vs-Code Gaps and Stabilization Targets (Planned / Amber)
 
-Nothing in this table is fixed yet. B rows are in [the CLI and Worker audit](research/2026-12-07-cli-worker-sm-audit.md), section 6, with a reproduction and a fix for each, plus 26 P2 rows. F rows are in [the Handout Bar audit](research/2026-12-07-handout-bar-sm-audit.md), section 3. Evidence: ran means reproduced with real verbs in a throwaway home (some on a built or patched state), read means found by reading the code.
+Nothing in this table is fixed yet. B rows are in [the CLI and Worker audit](research/2026-12-07-cli-worker-sm-audit.md), section 6, with a reproduction and a fix for each, plus 26 P2 rows. F rows are in [the Handout app audit](research/2026-12-07-handout-bar-sm-audit.md), section 3. Evidence: ran means reproduced with real verbs in a throwaway home (some on a built or patched state), read means found by reading the code.
 
 | ID | Level | What happens today | Machine | Evidence |
 |---|---|---|---|---|
@@ -1586,7 +1586,7 @@ Nothing in this table is fixed yet. B rows are in [the CLI and Worker audit](res
 | F3 | P1 | Two overlapping verbs share one working flag and one Stop Waiting timer | `sm-bar-mutation-queue` | read |
 | F4 | P1 | When the CLI prints no link, the app can copy another member's link, or none | `sm-bar-publish-flow` | read |
 
-Planned order for v0.11: stop the loss (B01, B02, B04, B12), tell the truth (B03, B05, B09), member edges (B06, B07, B08, B10), tunnel edits (B13, B14, B16), R2 housekeeping (B11, B15). The Handout Bar fixes F1 to F4 have no wave yet. The Handout Bar redesign in [the benchmark](design/handout-bar-benchmark.md) and [the prototype](design/handout-bar-prototype.html) is also planned work.
+Planned order for v0.11: stop the loss (B01, B02, B04, B12), tell the truth (B03, B05, B09), member edges (B06, B07, B08, B10), tunnel edits (B13, B14, B16), R2 housekeeping (B11, B15). The Handout app fixes F1 to F4 have no wave yet. The Handout app redesign in [the benchmark](design/handout-bar-benchmark.md) and [the prototype](design/handout-bar-prototype.html) is also planned work.
 
 ## Wire and on-disk contract
 
@@ -1686,7 +1686,7 @@ Rev C carried 25 open questions. The code answers all of them.
 - Setup verbs refuse before the first write. Member verbs do not yet: the Worker version test runs after the intent is written (B10).
 - The Worker denies a bad record, a failed gate and an expired link with one 404 body. A failed or slow bucket read is a miss, so it passes to the origin.
 - The admin and minter tokens come from the environment or a command in the config. Handout never stores either one. Member tokens travel once, inside the sealed invite, into the member's Keychain.
-- Handout Bar never classifies a link. It shows what `state` says, and an unknown word never hides a link.
+- The Handout app never classifies a link. It shows what `state` says, and an unknown word never hides a link.
 
 ## Risks and technical debt
 

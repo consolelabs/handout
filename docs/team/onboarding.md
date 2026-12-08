@@ -14,7 +14,7 @@ Install these, then run each check. Every command should succeed.
 | `caddy`, `cloudflared`, `jq`, `curl` | The CLI serves with caddy, publishes with cloudflared, reads JSON with jq. `brew install caddy cloudflared jq` | `caddy version`, `cloudflared --version`, `jq --version`, `curl --version` |
 | `shellcheck` | Lint, the same as CI | `shellcheck --version` |
 | Node 22 | `tests/worker.mjs`, which the suite runs. CI fails a run with no Node | `node --version` |
-| Swift 5.9 or newer, macOS 13 or newer | Handout Bar (`mac/`). Skip it if you only touch the CLI | `swift --version` |
+| Swift 5.9 or newer, macOS 13 or newer | Handout app (`mac/`). Skip it if you only touch the CLI | `swift --version` |
 | `pandoc`, `gh` | Optional. Without pandoc the suite skips its markdown checks. `gh` opens PRs | `pandoc --version`, `gh --version` |
 
 ## First hour
@@ -66,7 +66,7 @@ One CLI and one app. The CLI has two ways to serve links. Pick the one you need.
 |---|---|---|
 | CLI | `bin/handout` | One bash file: setup, add, serve, access, R2, members, state, prune. It carries the Worker source it deploys |
 | Installer | `install.sh` | Dependencies and the symlink or download |
-| Handout Bar | `mac/Sources/HandoutBar`, `mac/Sources/HandoutBarCore` | Swift menu bar app; reads `handout profiles --json` and acts through the CLI's own verbs |
+| Handout app | `mac/Sources/HandoutBar`, `mac/Sources/HandoutBarCore` | Swift menu bar app; reads `handout profiles --json` and acts through the CLI's own verbs |
 | Suite | `tests/handout.sh`, `tests/members.sh`, `tests/worker.mjs` | Local self-test; CI splits it into shards (`tests/ci/`) |
 | Live legs | `tests/e2e*.sh` | Run by hand against a real Cloudflare zone |
 | Release | `bin/release`, `bin/changelog`, `mac/release.sh` | Version, tag, tap formula, cask |
@@ -129,7 +129,7 @@ Pick one more skill each week and do its exercise. The exercises are for you. No
 | `gh` CLI | PRs, issues, merges | Install yourself | `gh auth login` with access to this repo |
 | `shellcheck` | Lint, as CI | Install yourself | [Prerequisites](#prerequisites) |
 | Git hooks | Refuse a commit on `main`, run `scripts/check.sh` before a push | Once per clone | `bash scripts/doctor.sh --fix` |
-| Swift toolchain | Handout Bar | Install yourself | [Prerequisites](#prerequisites) |
+| Swift toolchain | Handout app | Install yourself | [Prerequisites](#prerequisites) |
 | `vhs`, `ffmpeg` | Re-record the README GIFs | Optional | [`../../demo/README.md`](../../demo/README.md) |
 | PR template, issue forms | The PR sections; the Task and Bug shapes | In repo | `.github/pull_request_template.md`, `.github/ISSUE_TEMPLATE/`. Nothing to set up |
 | CI | Lint, the suite in shards, the Swift tests | In repo | `.github/workflows/ci.yml`; see [development.md](development.md#ci) |

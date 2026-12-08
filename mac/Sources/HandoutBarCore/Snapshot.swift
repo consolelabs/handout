@@ -500,7 +500,7 @@ extension ProfileEntry: Decodable {
         }
         if schema > 1 {
             state = nil
-            error = "Update Handout Bar"
+            error = "Update Handout"
             return
         }
         if let decoded = try? container.decode(Snapshot.self, forKey: .state) {

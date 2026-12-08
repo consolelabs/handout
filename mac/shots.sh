@@ -3,7 +3,7 @@
 #
 # Usage: mac/shots.sh <scenario> <step file|name>     e.g. mac/shots.sh calm open-popover
 #        mac/shots.sh all                             every step file, each with its own scenario
-#        mac/shots.sh targets                         the seven Handout Bar capture targets below
+#        mac/shots.sh targets                         the seven Handout capture targets below
 #
 # Capture targets (`targets` runs them all, light then dark; the file is <task>-<target>-<light|dark>.png,
 # task `handout-bar` unless SHOTS_TASK says otherwise, folder docs/verification/share-bar/handout-bar):

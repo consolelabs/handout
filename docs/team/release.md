@@ -1,8 +1,8 @@
 # Releasing
 
-Channel: GitHub Releases on `consolelabs/handout` (tags `vX.Y.Z`), the Homebrew formula and the Handout Bar cask in the `consolelabs/homebrew-tap` tap, and the `install.sh` download over curl (REL-04).
+Channel: GitHub Releases on `consolelabs/handout` (tags `vX.Y.Z`), the Homebrew formula and the Handout app cask in the `consolelabs/homebrew-tap` tap, and the `install.sh` download over curl (REL-04).
 
-One command cuts a release: `bin/release`, from a clean, synced `main`. It works out the version, writes the changelog, tags, publishes the GitHub release through CI, bumps the Homebrew formula, and builds, signs and notarizes Handout Bar for the cask. Only a maintainer runs it.
+One command cuts a release: `bin/release`, from a clean, synced `main`. It works out the version, writes the changelog, tags, publishes the GitHub release through CI, bumps the Homebrew formula, and builds, signs and notarizes the Handout app for the cask. Only a maintainer runs it.
 
 ```sh
 git switch main && git pull --ff-only
@@ -36,7 +36,7 @@ The version lives in `bin/handout` as `HANDOUT_VERSION`. The release commit rewr
 
 Step 3 is the one direct push to `main` the repo allows. Every other change goes through a pull request.
 
-## Handout Bar
+## Handout app
 
 `mac/release.sh <tag>` signs and notarizes the app through `mac/build.sh`, uploads the zip to the tag's GitHub release, then bumps the cask in the tap and adds a caveats line to the formula, each through a throwaway tap clone and a PR. It is idempotent: a rerun for the same tag updates an open cask PR, and a merged cask for the tag is a no-op. A notarization failure prints the notary log, skips the upload and the cask, and exits non-zero.
 
@@ -67,19 +67,19 @@ A wrong release is fixed with a new patch release. Do not move or delete a tag t
 | Part | Version | How it ships | Compatibility |
 |---|---|---|---|
 | CLI (`bin/handout`) | `HANDOUT_VERSION`, one number for the repo | The tag, the tap formula, `install.sh` from `main` | `state` keeps `schema: 1`; a renamed or removed refusal code bumps `codes_v`, never `schema` |
-| Handout Bar | The tag it was built for | The cask, a notarized zip on the GitHub release | It reads the CLI only. `mac/compat-check.sh <tag>` proves a shipped app still decodes today's CLI output |
+| Handout app | The tag it was built for | The cask, a notarized zip on the GitHub release | It reads the CLI only. `mac/compat-check.sh <tag>` proves a shipped app still decodes today's CLI output |
 | Worker (R2 profiles and tenants) | A version and sha, shown by `/healthz` as `X-Share-Worker` | Deployed by whoever holds the admin token, with `handout setup` | After a release that changes the Worker, the admin reruns the same `setup`; publishers see a line when the deployed Worker differs from their CLI |
 | Members | `min_cli` in the bucket marker, written when the admin turns members on | `handout setup <host> --r2 --bucket <name> --members` | A CLI older than `min_cli` still reads but refuses any write with `cli_below_min`; `member rm`, `purge` and `leave` are exempt |
 
-**Rule: the formula bump and the Handout Bar cask ship in the same release.** The old Share Bar app does not read the new CLI's `handout:` prefix or the `handout join` invite line. A formula bump without the cask leaves cask users on a menu bar app that cannot read the CLI. If step 6 stops (no signing identity), finish `mac/release.sh <tag>` before you announce the release.
+**Rule: the formula bump and the Handout app cask ship in the same release.** The old Share Bar app does not read the new CLI's `handout:` prefix or the `handout join` invite line. A formula bump without the cask leaves cask users on a menu bar app that cannot read the CLI. If step 6 stops (no signing identity), finish `mac/release.sh <tag>` before you announce the release.
 
 There is no central Worker to deploy. Every tenant's admin runs the Worker in their own Cloudflare account.
 
 ## Homebrew names and migration
 
-The tap `consolelabs/tap` (repo `consolelabs/homebrew-tap`) is settled. It holds `Formula/handout.rb`, which installs `handout` and a `share` symlink (on the v0.9.0 tarball it installs `bin/share` as `handout`), and `Casks/handout-bar.rb`. The old tap carries `tap_migrations` for `share` and `share-bar`, so an existing install moves on `brew update`.
+The tap `consolelabs/tap` (repo `consolelabs/homebrew-tap`) is settled. It holds `Formula/handout.rb`, which installs `handout` and a `share` symlink (on the v0.9.0 tarball it installs `bin/share` as `handout`), and `Casks/handout.rb`. The cask was named `handout-bar` (zip `Handout-Bar-<version>.zip`, app `Handout Bar.app`) through v0.10.0; `mac/release.sh` writes the new cask and rewrites the formula caveats line, and the old `Casks/handout-bar.rb` stays in the tap until a maintainer retires it. The old tap carries `tap_migrations` for `share` and `share-bar`, so an existing install moves on `brew update`.
 
-Homebrew refuses formulae from an untrusted tap, and trust is per name. A new user runs `brew trust consolelabs/tap`, then `brew install consolelabs/tap/handout` (cask: `brew install --cask consolelabs/tap/handout-bar`). Upgrade with `brew upgrade consolelabs/tap/handout`. A user moving from `share` runs:
+Homebrew refuses formulae from an untrusted tap, and trust is per name. A new user runs `brew trust consolelabs/tap`, then `brew install consolelabs/tap/handout` (cask: `brew install --cask consolelabs/tap/handout`). Upgrade with `brew upgrade consolelabs/tap/handout`. A user moving from `share` runs:
 
 ```sh
 brew update && brew trust consolelabs/tap

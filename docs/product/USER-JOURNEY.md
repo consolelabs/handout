@@ -6,7 +6,7 @@ Four end-to-end journeys through Handout, told as what you type, what comes back
 Solo Creator:            install -> setup -> add -> send link -> hits -> expire/revoke
 Team Owner (admin):      setup --r2 --members -> member add -> manage members -> reconcile
 Invited Member:          join <host> <code> -> add -> leave
-Handout Bar user:        drop on the menu bar -> link copied -> manage in the popover
+Handout app user:        drop on the menu bar -> link copied -> manage in the popover
 ```
 
 ## Journey 1: Solo Creator
@@ -103,7 +103,7 @@ The invite is one-time and expires (default window; the admin re-issues with `me
 
 Known rough edge (filed): `join` ends on an internal id like `m-ana-1a2b3c4d` without naming the next step ([#95](https://github.com/consolelabs/handout/issues/95)).
 
-## Journey 4: Handout Bar (macOS menu bar)
+## Journey 4: Handout app (macOS menu bar)
 
 The same CLI, driven from the menu bar. The app only ever calls `handout`; it keeps no state of its own (ADR-0003).
 

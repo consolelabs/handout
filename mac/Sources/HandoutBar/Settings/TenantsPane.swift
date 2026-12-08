@@ -363,7 +363,7 @@ struct DefaultsExpiryPane: View {
                     SettingsInsetCard {
                         SettingsInsetRow(
                             title: "Default expiry (ttl=)",
-                            subtitle: "Saved in handout config so the CLI and Handout Bar share the same default."
+                            subtitle: "Saved in handout config so the CLI and Handout share the same default."
                         ) {
                             SBSegmented(
                                 options: ExpiryChoice.allCases.map { ($0, $0 == .never ? "Never" : $0.rawValue) },
