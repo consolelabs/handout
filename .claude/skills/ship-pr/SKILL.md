@@ -1,61 +1,46 @@
 ---
 name: ship-pr
-description: Take a GitHub issue to a merged PR in this repo. Use when asked to do, build, fix or ship an issue, or when a change is ready to push. Covers claim, branch, proof file, scripts/check.sh, the PR, CI and merge.
+description: Take a GitHub issue or change to a conforming PR in this repo. Covers branch, build, proof file, scripts/check.sh, PR creation, and guarded merge.
 ---
 
 # Ship a PR
 
-Run every command from the repo root. The rules behind each step are in `AGENTS.md`; this file holds the commands only.
+Run from repo root. Rules live in `AGENTS.md`; this file lists the sequence.
 
-## 1. Take the issue
+## 1. Claim and branch
 
 ```sh
-gh issue list --assignee @me --label ready --state open
 gh issue view <n>
 gh issue edit <n> --add-assignee @me
-```
-
-Read Goal, Done when and Scope. Done when is your finish check. Anything that touches secrets or access: stop and ask a human.
-
-## 2. Branch
-
-```sh
 git fetch origin
-base="$(git symbolic-ref -q --short refs/remotes/origin/HEAD || { git rev-parse -q --verify origin/main >/dev/null && echo origin/main; } || echo origin/master)"
+base="$(git symbolic-ref -q --short refs/remotes/origin/HEAD || echo origin/main)"
 git switch -c <type>/<slug> "$base"
 ```
 
-`base` is the default branch: `origin/HEAD`, else `origin/main`, else `origin/master`. `git remote set-head origin --auto` sets a missing `origin/HEAD`. `<type>` is feat, fix, refactor, docs, test, chore or ci. The slug is two to five kebab-case words. Never commit on the default branch (BLD-03).
+Use `<type>` in `feat|fix|refactor|docs|test|chore|ci` with a 2-5 word kebab-case slug. Never commit on `main` (BLD-03). Stop and ask a human before touching secrets or access.
 
-## 3. Build
+## 2. Build and commit
 
-Make the change. Run the build and test commands from the Commands table in `AGENTS.md`. One logical change per commit, with a conventional subject. Stage explicit paths.
+Make the change and run the commands in `AGENTS.md`'s Commands table. Stage explicit paths and commit with a conventional subject. If changing `product_paths` in `kit.toml`, add a tagged bullet (`- tag: summary`) under `## [Unreleased]` in `CHANGELOG.md` (REL-01).
 
-## 4. Proof
+## 3. Write proof
 
-A change to a file that is not documentation owes `docs/verification/<slug>.md` (VER-02): Command, Exit, Output and Verdict blocks with pasted output, and a negative control that went red (VER-03). Follow the `write-proof` skill: commit the work first, then `bash scripts/negctl.sh "<test command>" "<command that breaks one thing>"` shows the test green, red and green again and prints the block to paste. How to write one: `docs/verification/README.md`.
+For any non-doc change, add `docs/verification/<slug>.md` (VER-02, VER-03; see `write-proof` skill): commit code first, run `bash scripts/negctl.sh "<test cmd>" "<break cmd>"`, and paste real green + red negative-control output (`Exit:`, `Output:`, `Verdict: RED`, `"negative control"`).
 
-## 5. Check before you push
+## 4. Check, push, and open PR
 
 ```sh
 CHECK_PR_BODY='Closes #<n>' bash scripts/check.sh
-```
-
-A red check prints `FAIL <reason>` and a `fix:` line. Do what the fix line says, commit, run it again.
-
-## 6. Open the PR
-
-```sh
-git push -u origin <type>/<slug>
+CHECK_PR_BODY='Closes #<n>' git push -u origin <type>/<slug>
 gh pr create --title "<type(scope): subject>" --body-file <file>
 ```
 
-Write the body from `.github/pull_request_template.md`. Put `Closes #<n>` alone on its line, or `no-board-row: <reason>`.
+Keep PR title <=72 chars (MRG-02). Fill `.github/pull_request_template.md` (What, Demo, Proof, Bookkeeping) with `Closes #<n>` or `no-board-row: <reason, 10+ chars>`. Fix any `FAIL` line, commit, and re-run `scripts/check.sh`.
 
-## 7. Merge and clean up
+## 5. Guarded merge
 
 ```sh
 bash scripts/pr-merge.sh --wait <number>
 ```
 
-`--wait` waits for pending checks (15 minutes by default, `--timeout <seconds>` changes it), then judges. Never a bare `gh pr merge` (MRG-03). When the guard refuses, it names the reason: fix that, then run it again. A PR at a one-way door needs the body line `One-way door: <door>. Second yes: #<login>` and that person's approval (MRG-04). A repo with one login in `maintainers` in `kit.toml` (`[repo]`, or legacy `repokit.toml`) has a sole maintainer: a door PR needs neither that line nor an approval. A harness PR still needs `--allow-harness-change=<head sha>` (MRG-06); the refusal prints the sha.
+Never use bare `gh pr merge` (MRG-03). One-way doors need `One-way door: <door>. Second yes: #<login>` plus maintainer approval unless sole maintainer (MRG-04); harness edits require `--allow-harness-change=<head sha>` (MRG-06).

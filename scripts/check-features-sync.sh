@@ -4,12 +4,16 @@
 #   bash scripts/check-features-sync.sh [repo-root]
 #
 # Fails (exit 1) when:
-#   - the registry table header is missing or a row has the wrong cell count;
-#   - a row has an empty Feature or an unknown Status;
-#   - a Shipped row cites no code path, or cites a backticked path in
-#     "Code entrypoints" or "Tests / Verification proof" that does not exist.
-# A token that is not a repo path is skipped: a home path such as ~/share, an
-# absolute path, a URL, or a token with a space or a placeholder in it.
+#   - docs/FEATURES.md is missing, the registry table header is missing or a
+#     row has the wrong cell count;
+#   - a row has an empty Feature or Owner cell, an empty User doc cell, or a
+#     Status that is not shipped, planned, experimental or deprecated;
+#   - a shipped row cites no code path, or cites a backticked path in
+#     "Code entrypoints" or "Tests / Verification proof" that does not exist;
+#   - a top-level package under internal/ has no row that names it;
+#   - a CLI verb in cmd/repokit/main.go has no row that names `repokit <verb>`.
+# The last two checks only run in a repo that has internal/ or
+# cmd/repokit/main.go, so adopters with a different layout are not punished.
 # bash 3.2 safe: no mapfile, no associative arrays.
 set -euo pipefail
 
@@ -18,6 +22,7 @@ cd "${ROOT}"
 
 FILE=docs/FEATURES.md
 HEADER='| Feature | Status | Owner | Code entrypoints | Tests / Verification proof | User doc |'
+STATUSES='shipped planned experimental deprecated'
 
 if [ ! -f "${FILE}" ]; then
   echo "features-sync: ${FILE} is missing" >&2
@@ -64,19 +69,16 @@ check_paths() {
     tok="${rest%%\`*}"
     rest="${rest#*\`}"
     case "${tok}" in
-      '~'* | /* | *://* | *' '* | *'<'* | *'$'*) continue ;;
-    esac
-    case "${tok}" in
-      */* | *.md | *.sh | *.swift | *.mjs) ;;
+      */* | *.md | *.sh | *.go | *.toml) ;;
       *) continue ;;
     esac
     found=$((found + 1))
     if ! path_exists "${tok}"; then
-      err "line ${lineno}: Shipped row '${feature}' cites missing ${label} path: ${tok}"
+      err "line ${lineno}: shipped row '${feature}' cites missing ${label} path: ${tok}"
     fi
   done
   if [ -n "${require}" ] && [ "${found}" -eq 0 ]; then
-    err "line ${lineno}: Shipped row '${feature}' cites no backticked ${label} path"
+    err "line ${lineno}: shipped row '${feature}' cites no backticked ${label} path"
   fi
 }
 
@@ -119,24 +121,60 @@ EOF
   [ -n "${feature}" ] || err "line ${lineno}: empty Feature cell"
   [ -n "${owner}" ] || err "line ${lineno}: '${feature}' has an empty Owner cell"
   [ -n "$(trim "${c_doc}")" ] || err "line ${lineno}: '${feature}' has an empty User doc cell"
-  case "${status}" in
-    Planned | 'In Progress' | Deprecated) ;;
-    Shipped)
-      shipped=$((shipped + 1))
-      check_paths "${lineno}" "${feature}" "Code entrypoints" "${c_code}" require
-      check_paths "${lineno}" "${feature}" "Tests / Verification proof" "${c_tests}"
-      ;;
-    *) err "line ${lineno}: '${feature}' has unknown Status '${status}' (want Planned, In Progress, Shipped or Deprecated)" ;;
+  case " ${STATUSES} " in
+    *" ${status} "*) ;;
+    *) err "line ${lineno}: '${feature}' has unknown Status '${status}' (want one of: ${STATUSES})" ;;
+
   esac
+  if [ "${status}" = "shipped" ]; then
+    shipped=$((shipped + 1))
+    check_paths "${lineno}" "${feature}" "Code entrypoints" "${c_code}" require
+    check_paths "${lineno}" "${feature}" "Tests / Verification proof" "${c_tests}"
+  fi
 done < <(tail -n +$((sep_line + 1)) "${FILE}")
 
 if [ "${rows}" -eq 0 ]; then
   err "the registry table has no rows"
 fi
 
+# On repokit itself every top-level package under internal/ has a row. An
+# adopter without internal/ skips this check entirely.
+if [ -d internal ]; then
+  for dir in internal/*/; do
+    [ -d "${dir}" ] || continue
+    pkg="${dir%/}"
+    if ! grep -qF -- "\`${pkg}/" "${FILE}"; then
+      err "package ${pkg}/ has no row in ${FILE}; add one in this PR"
+    fi
+  done
+fi
+
+# On repokit itself every CLI verb named in the main switch of
+# cmd/repokit/main.go has a row that spells it as `repokit <verb>`.
+verbs=""
+if [ -f cmd/repokit/main.go ]; then
+  verbs=$(sed -n '/switch verb {/,/^	}/p' cmd/repokit/main.go | grep -o '"[a-z][a-z]*"' | tr -d '"' | sort -u)
+  for v in ${verbs}; do
+    if ! grep -qF -- "\`repokit ${v}\`" "${FILE}" && ! grep -qF -- "\`repokit ${v} " "${FILE}"; then
+      err "CLI verb '${v}' has no row in ${FILE}; add one that names \`repokit ${v}\`"
+    fi
+  done
+fi
+
+# cmd/ packages beyond repokit get a sync reminder only (exit stays 0).
+reminders=0
+for dir in cmd/*/; do
+  [ -d "${dir}" ] || continue
+  pkg="${dir%/}"
+  if ! grep -qF -- "\`${pkg}/" "${FILE}"; then
+    echo "features-sync: reminder: ${pkg}/ has no row in ${FILE}; add one in this PR"
+    reminders=$((reminders + 1))
+  fi
+done
+
 if [ "${errors}" -ne 0 ]; then
   echo "features-sync: FAILED (${errors} problem(s) in ${FILE})" >&2
   exit 1
 fi
 
-echo "features-sync: PASS (${rows} rows, ${shipped} shipped)"
+echo "features-sync: PASS (${rows} rows, ${shipped} shipped, ${reminders} package reminder(s))"

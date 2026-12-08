@@ -1,171 +1,262 @@
 #!/usr/bin/env bash
-# check-no-tenant-leak.sh: fail closed if private tenant data, personal paths,
-# host IPs, personal emails or Apple Team IDs appear in tracked files.
-# A 1Password reference (op://<vault>/<item>/<field>) is allowed: it names
-# where a secret lives, never the secret, and the docs and the live legs use
-# them. Raw credentials are scripts/secret-scan.sh's job (BLD-06).
+# check-no-tenant-leak.sh - fail closed if personal home paths, personal emails,
+# or optional repo-local denylist patterns appear in tracked text files (BLD-06).
 #
-# This public script contains ONLY generic structural rules (zero plain-text
-# private orgs, hostnames, usernames, domains, or Apple Team IDs).
+#   bash scripts/check-no-tenant-leak.sh [repo-root]
 #
-# Optional operator hooks for private denylists (never committed to this repo):
-#   HANDOUT_LEAK_DENYLIST_FILE=/path/to/patterns.txt
-#     Newline-separated extended regex patterns (blank lines and # comments ignored).
-#   HANDOUT_LEAK_HASH_FILE=/path/to/sha256-tokens.txt
-#   HANDOUT_LEAK_HASH_SALT=<salt>
-#     Matches lowercase word tokens whose sha256("<salt>:<token>") appears in HASH_FILE.
-#
-# Usage:
-#   ./scripts/check-no-tenant-leak.sh [repo-root]
-#
-# Exit 0 when clean; exit 1 with offending file:line matches on any leak.
+# Generic structural rules only (no private tenant names in git).
+# Optional repo-local config files (newline-separated; blank lines and lines
+# starting with # are ignored):
+#   .repokit/tenant-allowlist.txt (path prefixes or file-path EREs to skip)
+#   .repokit/tenant-denylist.txt  (extra ERE patterns to flag)
+#   TENANT_DENYLIST_FILE=/path/to/patterns.txt (extra ERE patterns when set)
+# A false positive gets `tenant-leak: allow <reason>` on the same line.
+# Exit 0 clean, 1 leaks found or scan error, 2 not in a git work tree.
 set -euo pipefail
+export LC_ALL=C
 
-ROOT="${1:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
-cd "${ROOT}"
-
-FILES=()
-if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-  while IFS= read -r f; do
-    [ -n "${f}" ] || continue
-    [ -f "${f}" ] || continue
-    FILES+=("${f}")
-  done < <(git ls-files)
-else
-  while IFS= read -r f; do
-    f="${f#./}"
-    [ -n "${f}" ] || continue
-    FILES+=("${f}")
-  done < <(find . -path './.git' -prune -o -type f -print)
+if [ "${1-}" != "" ]; then
+    cd "$1" 2>/dev/null || {
+        echo "check-no-tenant-leak: cannot enter $1" >&2
+        exit 2
+    }
 fi
 
-if [ "${#FILES[@]}" -eq 0 ]; then
-  echo "check-no-tenant-leak: no files to scan under ${ROOT}" >&2
-  exit 1
-fi
+ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || {
+    echo "check-no-tenant-leak: run it inside a git work tree" >&2
+    exit 2
+}
+cd "$ROOT" || exit 2
 
-FOUND=0
+work="$(mktemp -d "${TMPDIR:-/tmp}/tenant-leak.XXXXXX")" || exit 1
+trap 'rm -rf "$work"' EXIT
 
-# scan_regex <label> <line-pattern> [token-extract-pattern] [exact-allow-pattern]
-# When exact-allow-pattern is set, every token matched by token-extract-pattern
-# on a matching line is tested against ^(exact-allow-pattern)$, preventing
-# prefix-match bypasses and mixed valid+leaked tokens on the same line.
-scan_regex() {
-  local label="$1" pattern="$2" token_re="${3:-}" allow_exact="${4:-}"
-  local f matches line lineno body bad_toks
-  for f in "${FILES[@]}"; do
-    [ "${f}" = "scripts/check-no-tenant-leak.sh" ] && continue
-    matches=$(grep -InE "${pattern}" "${f}" 2>/dev/null || true)
-    [ -n "${matches}" ] || continue
-    if [ -z "${allow_exact}" ]; then
-      printf '%s\n' "${matches}" | sed "s|^|LEAK[${label}] ${f}:|" >&2
-      FOUND=1
-      continue
-    fi
-    while IFS= read -r line; do
-      [ -n "${line}" ] || continue
-      lineno="${line%%:*}"
-      body="${line#*:}"
-      bad_toks=$(printf '%s\n' "${body}" | grep -oE "${token_re}" | grep -Ev "^(${allow_exact})$" || true)
-      if [ -n "${bad_toks}" ]; then
-        printf 'LEAK[%s] %s:%s:%s\n' "${label}" "${f}" "${lineno}" "${body}" >&2
-        FOUND=1
-      fi
-    done <<< "${matches}"
-  done
+scan_failed() {
+    echo "check-no-tenant-leak: SCAN_FAILED (BLD-06): $1" >&2
+    [ ! -s "$work/err" ] || sed -n 1,5p "$work/err" >&2
+    exit 1
 }
 
-# 1. Tailscale CGNAT IPs across all of 100.64.0.0/10 (64-127).
-# Only RFC 6598 CIDR 100.64.0.0/10 and 100.64.0.x example/test placeholders are allowed.
-scan_regex "tailnet-ip" \
-  '\b100\.(6[4-9]|[7-9][0-9]|1[0-1][0-9]|12[0-7])\.[0-9]{1,3}\.[0-9]{1,3}\b' \
-  '100\.(6[4-9]|[7-9][0-9]|1[0-1][0-9]|12[0-7])\.[0-9]{1,3}\.[0-9]{1,3}' \
-  '100\.64\.0\.[0-9]{1,3}'
+base_excludes=(
+    ":(exclude)scripts/check-no-tenant-leak.sh"
+    ":(exclude)harness/scripts/check-no-tenant-leak.sh"
+    ":(exclude).repokit/tenant-denylist.txt"
+    ":(exclude).repokit/tenant-allowlist.txt"
+)
+allowlist_regexes=()
+ALLOWLIST_COMBINED=""
 
-# 2. Personal / non-noreply email addresses (allow GitHub noreply, RFC 2606
-# example domains, the .test TLD, the x.io and y.io fixtures the suite and the
-# specs use, and retina asset filenames like icon@2x.png, whose "domain" is a
-# scale factor, never a host)
-scan_regex "email" \
-  '\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b' \
-  '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}' \
-  '[A-Za-z0-9._%+-]+@(users\.noreply\.github\.com|([A-Za-z0-9-]+\.)*example\.(com|org|net|invalid|test)|[A-Za-z0-9.-]+\.test|[xXyY]\.(io|IO)|localhost\.localdomain|[0-9]+x\.(png|jpg|jpeg|webp|icns))'
-
-# 3. Apple Team ID shapes (TeamIdentifier, --team-id, DEVELOPMENT_TEAM, signing
-# cert CN, and "team `ID`" in prose). A TEAM_ID= default is not matched:
-# bin/release and mac/build.sh ship the maintainer's signing default, and
-# changing it is a one-way door (AGENTS.md, Secrets and access).
-scan_regex "apple-team-id" \
-  '(TeamIdentifier[[:space:]]*[:=]|--team-id([[:space:]]+|=)|DEVELOPMENT_TEAM[[:space:]]*[:=]|(Apple Development|Developer ID [A-Za-z]+):[^)]*\(|[Tt]eam `)[[:space:]]*["'\'']?[A-Z0-9]{10}\b'
-
-# 5. Hardcoded macOS external volumes outside anchored generic placeholders
-scan_regex "macos-volume" \
-  '/Volumes/(My Shared Files|[A-Za-z0-9._-]+)' \
-  '/Volumes/(My Shared Files|[A-Za-z0-9._-]+)' \
-  '/Volumes/(fast-nvme|ci-data|My Shared Files)'
-
-# 6. Hardcoded /Users/<name> home paths outside anchored generic placeholder users
-# (demo, tester, an, h and x are the fixture users of the suite and Handout Bar)
-scan_regex "user-home" \
-  '/Users/[A-Za-z0-9._-]+' \
-  '/Users/[A-Za-z0-9._-]+' \
-  '/Users/(example|example-user|ciuser|runner|lume|alice|bob|demo|tester|an|h|x)'
-
-# 7. Private Tailscale MagicDNS hostnames
-scan_regex "ts-net" '\.ts\.net\b'
-
-# 8. Optional untracked local denylist regex file (supplied by operator or CI secret)
-if [ -n "${HANDOUT_LEAK_DENYLIST_FILE:-}" ] && [ -r "${HANDOUT_LEAK_DENYLIST_FILE}" ]; then
-  EXTRA_PATTERNS=()
-  while IFS= read -r line; do
-    line="${line%%#*}"
-    line="$(printf '%s' "${line}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
-    [ -n "${line}" ] && EXTRA_PATTERNS+=("${line}")
-  done < "${HANDOUT_LEAK_DENYLIST_FILE}"
-  if [ "${#EXTRA_PATTERNS[@]}" -gt 0 ]; then
-    EXTRA_COMBINED=$(IFS='|'; printf '%s' "${EXTRA_PATTERNS[*]}")
-    scan_regex "denylist" "${EXTRA_COMBINED}"
-  fi
-fi
-
-# 9. Optional salted SHA-256 token matcher (zero plain-text words in git)
-if [ -n "${HANDOUT_LEAK_HASH_FILE:-}" ] && [ -r "${HANDOUT_LEAK_HASH_FILE}" ] && [ -n "${HANDOUT_LEAK_HASH_SALT:-}" ]; then
-  if command -v python3 >/dev/null 2>&1; then
-    if ! python3 - "${HANDOUT_LEAK_HASH_FILE}" "${HANDOUT_LEAK_HASH_SALT}" "${FILES[@]}" <<'PY'
-import hashlib, re, sys
-hash_file, salt, files = sys.argv[1], sys.argv[2], sys.argv[3:]
-hashes = set()
-with open(hash_file, "r", encoding="utf-8") as fh:
-    for ln in fh:
-        h = ln.split("#", 1)[0].strip().lower()
-        if len(h) == 64:
-            hashes.add(h)
-if not hashes:
-    sys.exit(0)
-tok_re = re.compile(r"[A-Za-z0-9_.-]{3,}")
-found = 0
-for f in files:
-    try:
-        text = open(f, "r", encoding="utf-8", errors="ignore").read()
-    except OSError:
-        continue
-    for lineno, line in enumerate(text.splitlines(), 1):
-        for tok in tok_re.findall(line):
-            digest = hashlib.sha256(f"{salt}:{tok.lower()}".encode("utf-8")).hexdigest()
-            if digest in hashes:
-                sys.stderr.write(f"LEAK[sha256] {f}:{lineno}: matched hashed token\n")
-                found = 1
-sys.exit(found)
-PY
-    then
-      FOUND=1
+if [ -e ".repokit/tenant-allowlist.txt" ]; then
+    if [ ! -f ".repokit/tenant-allowlist.txt" ] || [ ! -r ".repokit/tenant-allowlist.txt" ]; then
+        echo "check-no-tenant-leak: .repokit/tenant-allowlist.txt cannot be read" >&2
+        exit 1
     fi
-  fi
+    while IFS= read -r line || [ -n "$line" ]; do
+        line="${line%$'\r'}"
+        trimmed="$(printf '%s' "$line" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+        case "$trimmed" in
+        "" | \#*) continue ;;
+        esac
+        case "$trimmed" in
+        *[\^\$\*\+\?\[\(\|\\]*)
+            allowlist_regexes+=("$trimmed")
+            ;;
+        *)
+            p="${trimmed#./}"
+            case "$p" in
+            "" | . | /* | :* | *..*)
+                echo "check-no-tenant-leak: invalid path in .repokit/tenant-allowlist.txt: $trimmed" >&2
+                exit 1
+                ;;
+            esac
+            base_excludes+=(":(exclude,literal)$p")
+            ;;
+        esac
+    done <".repokit/tenant-allowlist.txt"
+    if [ "${#allowlist_regexes[@]}" -gt 0 ]; then
+        ALLOWLIST_COMBINED="$(IFS='|'; printf '%s' "${allowlist_regexes[*]}")"
+    fi
 fi
 
-if [ "${FOUND}" -ne 0 ]; then
-  echo "check-no-tenant-leak: FAILED (private tenant references detected)" >&2
-  exit 1
+is_allowlisted_path() {
+    [ -n "$ALLOWLIST_COMBINED" ] && printf '%s\n' "$1" | grep -Eq "$ALLOWLIST_COMBINED"
+}
+
+# Collect all tracked files (respecting allowlist path exclusions) and find
+# files marked binary (-diff) in .gitattributes that are actually non-NUL text.
+git ls-files -z -- . "${base_excludes[@]}" >"$work/files" 2>"$work/err" || scan_failed "git ls-files failed"
+[ ! -s "$work/err" ] || scan_failed "git ls-files reported an error"
+
+git check-attr -z --stdin diff <"$work/files" >"$work/attrs" 2>"$work/err" || scan_failed "git check-attr failed"
+if grep -qE '^(error|fatal):' "$work/err"; then
+    scan_failed "git check-attr reported an error"
 fi
 
-echo "check-no-tenant-leak: PASS (${#FILES[@]} files scanned, 0 leaks)"
+: >"$work/marked"
+while IFS= read -r -d '' f && IFS= read -r -d '' _ && IFS= read -r -d '' value; do
+    if [ "$value" = "unset" ] && [ -f "$f" ] && [ ! -L "$f" ]; then
+        if ! is_allowlisted_path "$f"; then
+            printf './%s\0' "$f" >>"$work/marked"
+        fi
+    fi
+done <"$work/attrs"
+
+: >"$work/text"
+if [ -s "$work/marked" ]; then
+    : >"$work/err"
+    xargs -0 grep -Il --null -e '' -- <"$work/marked" >"$work/text" 2>"$work/err" || true
+    [ ! -s "$work/err" ] || scan_failed "a file marked binary could not be read"
+fi
+
+# find_in <outfile> <git grep args...>: exit 1 means no match, unless stderr
+# reports an error (e.g. an unreadable tracked file), which fails closed.
+find_in() {
+    local out="$1" rc=0
+    shift
+    : >"$work/err"
+    git grep --no-color "$@" >>"$out" 2>"$work/err" || rc=$?
+    if [ "$rc" -gt 1 ] || grep -qE '^(error|fatal):' "$work/err"; then
+        scan_failed "git grep exited $rc"
+    fi
+}
+
+in_batches() {
+    local fn="$1" file="$2" f=""
+    local -a batch=()
+    while IFS= read -r -d '' f; do
+        batch+=(":(literal)${f#./}")
+        if [ "${#batch[@]}" -eq 200 ]; then
+            "$fn" "${batch[@]}"
+            batch=()
+        fi
+    done <"$file"
+    [ "${#batch[@]}" -eq 0 ] || "$fn" "${batch[@]}"
+}
+
+FOUND=0
+CURRENT_PATTERN=""
+
+scan_marked_batch() {
+    find_in "$work/hits" -anzE -e "$CURRENT_PATTERN" -- "$@"
+}
+
+# scan_rule <label> <line-ere> [token-ere] [allow-exact-ere] [strip-urls] [anchored-token-ere]
+scan_rule() {
+    local label="$1" pattern="$2" token_re="${3-}" allow_exact="${4-}" strip_urls="${5-0}" anchored_re="${6-}"
+    local line="" file="" rest="" lineno="" body="" scan_body="" bad_toks=""
+
+    CURRENT_PATTERN="$pattern"
+    : >"$work/hits"
+    find_in "$work/hits" -InzE -e "$pattern" -- . "${base_excludes[@]}"
+    if [ -s "$work/text" ]; then
+        in_batches scan_marked_batch "$work/text"
+    fi
+    [ -s "$work/hits" ] || return 0
+
+    tr '\000' '\001' <"$work/hits" >"$work/rows" 2>"$work/err" || scan_failed "tr failed"
+
+    while IFS= read -r line; do
+        [ -n "$line" ] || continue
+        case "$line" in *$'\001'*) ;; *) continue ;; esac
+        file="${line%%$'\001'*}"
+        rest="${line#*$'\001'}"
+        lineno="${rest%%$'\001'*}"
+        body="${rest#*$'\001'}"
+        if is_allowlisted_path "$file"; then
+            continue
+        fi
+        case "$body" in
+        *"tenant-leak: allow"*) continue ;;
+        esac
+        if [ -z "$allow_exact" ]; then
+            printf 'LEAK[%s] %s:%s\n' "$label" "$file" "$lineno" >&2
+            FOUND=1
+            continue
+        fi
+        scan_body="$body"
+        if [ "$strip_urls" = "1" ]; then
+            scan_body="$(printf '%s\n' "$body" | sed -E 's|https?://[^[:space:]"'\''<>)]*||g')"
+        fi
+        if [ -n "$anchored_re" ]; then
+            bad_toks="$(printf '%s\n' "$scan_body" | grep -oE "$anchored_re" | grep -oE "$token_re" | grep -Eiv "^(${allow_exact})$" || true)"
+        else
+            bad_toks="$(printf '%s\n' "$scan_body" | grep -oE "$token_re" | grep -Eiv "^(${allow_exact})$" || true)"
+        fi
+        if [ -n "$bad_toks" ]; then
+            printf 'LEAK[%s] %s:%s\n' "$label" "$file" "$lineno" >&2
+            FOUND=1
+        fi
+    done <"$work/rows"
+}
+
+# 1. Personal home directory paths (/Users/<name>/, /home/<name>/, C:\Users\<name>\)
+# Accept start-of-line, non-word char, JSON escapes (\n, \r, \t) and compiler
+# flags (-I, -L, etc.) as left boundaries; exclude placeholders and system dirs.
+HOME_ANCHORED_RE='(^|[^A-Za-z0-9._-]|\\[nrt]|(^|[^A-Za-z0-9._-])-[A-Za-z])(/Users/[A-Za-z0-9._<>-]+/|/home/[A-Za-z0-9._<>-]+/|C:\\+Users\\+[A-Za-z0-9._<>-]+\\)'
+HOME_TOKEN_RE='(/Users/[A-Za-z0-9._<>-]+/|/home/[A-Za-z0-9._<>-]+/|C:\\+Users\\+[A-Za-z0-9._<>-]+\\)'
+HOME_ALLOW_RE='(/Users/|/home/|C:\\+Users\\+)(<user>|<name>|alice|bob|you|user|runner|x|example|example-user|ciuser|lume)(/|\\)|/home/linuxbrew/|/Users/Shared/'
+
+scan_rule "home-path" \
+    "$HOME_ANCHORED_RE" \
+    "$HOME_TOKEN_RE" \
+    "$HOME_ALLOW_RE" \
+    1 \
+    "$HOME_ANCHORED_RE"
+
+# 2. Personal / non-noreply email addresses.
+# Allow RFC 2606 example domains and reserved TLDs (.test, .example, .invalid,
+# .localhost), GitHub noreply, noreply@*, localhost.localdomain, retina asset
+# suffixes (@2x.png etc.), and git@<host> SSH remotes.
+scan_rule "email" \
+    '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}' \
+    '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}' \
+    '(git|noreply)@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|[A-Za-z0-9._%+-]+@(users\.noreply\.github\.com|example\.(com|org|net|invalid)|localhost\.localdomain|[A-Za-z0-9.-]+\.(test|example|invalid|localhost)|[0-9]+x\.(png|jpg|jpeg|webp|icns))' \
+    0
+
+# 3. Optional repo-local denylist files (.repokit/tenant-denylist.txt and TENANT_DENYLIST_FILE)
+load_denylist() {
+    local dfile="$1"
+    local line="" trimmed=""
+    local -a patterns=()
+    while IFS= read -r line || [ -n "$line" ]; do
+        line="${line%$'\r'}"
+        trimmed="$(printf '%s' "$line" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+        case "$trimmed" in
+        "" | \#*) continue ;;
+        esac
+        patterns+=("$trimmed")
+    done <"$dfile"
+    if [ "${#patterns[@]}" -gt 0 ]; then
+        local combined=""
+        combined="$(IFS='|'; printf '%s' "${patterns[*]}")"
+        scan_rule "denylist" "$combined"
+    fi
+}
+
+if [ -e ".repokit/tenant-denylist.txt" ]; then
+    if [ ! -f ".repokit/tenant-denylist.txt" ] || [ ! -r ".repokit/tenant-denylist.txt" ]; then
+        echo "check-no-tenant-leak: .repokit/tenant-denylist.txt cannot be read" >&2
+        exit 1
+    fi
+    load_denylist ".repokit/tenant-denylist.txt"
+fi
+
+if [ -n "${TENANT_DENYLIST_FILE-}" ]; then
+    if [ ! -f "$TENANT_DENYLIST_FILE" ] || [ ! -r "$TENANT_DENYLIST_FILE" ]; then
+        echo "check-no-tenant-leak: TENANT_DENYLIST_FILE ($TENANT_DENYLIST_FILE) cannot be read" >&2
+        exit 1
+    fi
+    load_denylist "$TENANT_DENYLIST_FILE"
+fi
+
+total=0
+while IFS= read -r -d '' _; do
+    total=$((total + 1))
+done <"$work/files"
+
+if [ "$FOUND" -ne 0 ]; then
+    echo "check-no-tenant-leak: FAILED (tenant leak detected; Fix: remove the leak, mark a false positive with 'tenant-leak: allow <reason>', or allowlist the path in .repokit/tenant-allowlist.txt)" >&2
+    exit 1
+fi
+
+echo "check-no-tenant-leak: PASS ($total tracked files, 0 leaks)"

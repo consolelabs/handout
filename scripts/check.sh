@@ -8,6 +8,12 @@
 #   bash scripts/check.sh --shards   the same plus the suite as the 3 CI shards in parallel
 #                                    (chain, members-a, members-b on port bases 46100 to 46300)
 #
+# PR shape reads commits, so commit first. The base is the merge base with the
+# default branch: origin/HEAD, else origin/main, else origin/master
+# (CHECK_BASE_REF changes the ref). The title and body come from
+# the open PR when gh finds one. Else the title is the subject of the newest
+# commit (git log -1). CHECK_PR_TITLE and CHECK_PR_BODY override each on its
+# own, for a PR you have not opened yet: CHECK_PR_BODY='Closes #12'.
 # A tool that is not installed (shellcheck, swift) is skipped with a note: CI
 # runs it. The PR-shape check is skipped with a note only when there is no
 # merge base AND the clone is shallow AND neither CHECK_BASE_REF nor CI is
@@ -31,7 +37,19 @@ for arg in "$@"; do
     esac
 done
 
-base_ref="${CHECK_BASE_REF:-origin/main}"
+base_ref="${CHECK_BASE_REF-}"
+if [ -z "$base_ref" ]; then
+    base_ref="$(git symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null || true)"
+fi
+if [ -z "$base_ref" ]; then
+    for b in origin/main origin/master; do
+        if git rev-parse --verify -q "$b" >/dev/null 2>&1; then
+            base_ref="$b"
+            break
+        fi
+    done
+fi
+base_ref="${base_ref:-origin/main}"
 have_base=1
 if ! BASE_SHA="$(git merge-base "$base_ref" HEAD 2>/dev/null)"; then
     # Fail closed, with one narrow carve-out: a tagless shallow clone run standalone
@@ -41,7 +59,7 @@ if ! BASE_SHA="$(git merge-base "$base_ref" HEAD 2>/dev/null)"; then
         BASE_SHA=""
         echo "note  no merge base with $base_ref: the PR-shape check is skipped (a shallow clone has no base ref)"
     else
-        echo "check: no merge base with $base_ref. Run: git fetch origin main" >&2
+        echo "check: no merge base with $base_ref. Run: git fetch origin && git remote set-head origin --auto" >&2
         exit 2
     fi
 fi
@@ -54,6 +72,7 @@ fi
 
 PR_TITLE="${CHECK_PR_TITLE-}"
 PR_BODY="${CHECK_PR_BODY-}"
+pr_open=0
 if command -v gh >/dev/null 2>&1; then
     # gh pr view needs a branch. A detached HEAD has none, so look the PR up by its commit.
     pr_field() { # pr_field <title|body>
@@ -64,8 +83,14 @@ if command -v gh >/dev/null 2>&1; then
         fi
         printf '%s' "$value"
     }
-    if [ -z "$PR_TITLE" ]; then PR_TITLE="$(pr_field title)"; fi
-    if [ -z "$PR_BODY" ]; then PR_BODY="$(pr_field body)"; fi
+    if [ -z "$PR_TITLE" ]; then
+        PR_TITLE="$(pr_field title)"
+        if [ -n "$PR_TITLE" ]; then pr_open=1; fi
+    fi
+    if [ -z "$PR_BODY" ]; then
+        PR_BODY="$(pr_field body)"
+        if [ -n "$PR_BODY" ]; then pr_open=1; fi
+    fi
 fi
 if [ -z "$PR_TITLE" ]; then
     PR_TITLE="$(git log -1 --format=%s 2>/dev/null || true)"
@@ -185,9 +210,22 @@ run_shards() {
 
 if [ -f scripts/check-owners.sh ]; then step "owners (CI-05)" bash scripts/check-owners.sh; fi
 if [ -f scripts/secret-scan.sh ]; then step "secret scan (BLD-06)" bash scripts/secret-scan.sh; fi
-if [ "$have_base" -eq 1 ] && [ -f scripts/pr-shape.sh ]; then step "PR shape (PLAN-04, VER-02 to VER-05, MRG-02, REL-01, BLD-02)" bash scripts/pr-shape.sh; fi
-if [ -f scripts/check-no-tenant-leak.sh ]; then step "tenant leak gate" bash scripts/check-no-tenant-leak.sh; fi
-step "feature registry sync" bash scripts/check-features-sync.sh
+if [ -f scripts/check-no-tenant-leak.sh ]; then step "tenant leak (BLD-06)" bash scripts/check-no-tenant-leak.sh; fi
+if [ -f scripts/check-features-sync.sh ] && [ -f docs/FEATURES.md ]; then step "features sync" bash scripts/check-features-sync.sh; fi
+shape_fails=0
+shape_out=""
+if [ "$have_base" -eq 1 ] && [ -f scripts/pr-shape.sh ]; then
+    shape_before=$fails
+    echo "== PR shape (PLAN-04, VER-02 to VER-05, MRG-02, REL-01, BLD-02)"
+    shape_rc=0
+    shape_out="$(bash scripts/pr-shape.sh 2>&1)" || shape_rc=$?
+    printf '%s\n' "$shape_out"
+    if [ "$shape_rc" -ne 0 ]; then
+        fails=$((fails + 1))
+        echo "== PR shape (PLAN-04, VER-02 to VER-05, MRG-02, REL-01, BLD-02): FAILED"
+    fi
+    shape_fails=$((fails - shape_before))
+fi
 
 # The repo's own commands, the same ones CI runs (AGENTS.md, Commands).
 step "parse under /bin/bash 3.2" bash -c '/bin/bash -n bin/handout && /bin/bash -n install.sh'
@@ -213,7 +251,37 @@ elif [ "$suite" -eq 1 ]; then
 fi
 
 if [ -n "$swift_summary" ]; then echo "swift test: $swift_summary"; fi
+
 if [ "$fails" -ne 0 ]; then
+    # No PR yet and only the PR-shape checks failed: they ran on an empty
+    # title and body, so the fix is to pass them inline on the first push.
+    # That holds only when every FAIL is a missing-body check (VER-02 proof,
+    # PLAN-04 board, REL-01 changelog); a bad title, a dash, a shellcheck or
+    # mirror finding, or an incomplete proof is a real problem, not a
+    # first-push one.
+    body_only=0
+    if [ "$shape_fails" -gt 0 ]; then
+        body_only=1
+        saw_fail=0
+        while IFS= read -r line; do
+            case "$line" in
+            "FAIL  proof (VER-02)"* | "FAIL  board (PLAN-04)"* | "FAIL  changelog (REL-01)"*)
+                saw_fail=1 ;;
+            "FAIL  "*)
+                body_only=0 ;;
+            esac
+        done <<EOF
+$shape_out
+EOF
+        [ "$saw_fail" -eq 1 ] || body_only=0
+    fi
+    if [ "$pr_open" -eq 0 ] && [ -z "${CHECK_PR_BODY-}" ] && [ "$shape_fails" -eq "$fails" ] && [ "$body_only" -eq 1 ]; then
+        cur="$(git branch --show-current 2>/dev/null || true)"
+        echo "check: only the PR-shape checks failed and no PR is open on this branch yet,"
+        echo "       so the checks that read the PR title or body ran on an empty one."
+        echo "       Pass the body inline on the first push:"
+        printf '       CHECK_PR_BODY=$'"'"'no-proof: <reason, 10+ characters>\\nno-board-row: <reason, 10+ characters>'"'"' git push -u origin %s\n' "${cur:-<branch>}"
+    fi
     echo "check: $fails failed"
     exit 1
 fi
