@@ -1,7 +1,7 @@
 import Foundation
 
-/// What the popover shows for one profile list, in the order of its regions
-/// (SPEC-009 `### Layout & structure`): header, search, scope, list, show all, footer.
+/// What the popover shows for one profile list, in the order of its regions: header, drop
+/// strip, at most four recent links, the grouped menu rows and the micro-proof footer.
 /// Pure: every text and every decision comes from the CLI's keys; the view only draws it.
 
 /// The one word a tenant's role reads as in the tenant menu.
@@ -32,6 +32,8 @@ public struct HeaderModel: Sendable, Equatable {
     public let title: String
     public let tenants: [TenantEntry]
     public let manageTitle = "Manage tenants…"
+    /// The quiet tag beside the host: role and storage, like `Admin · R2`; empty before any tenant is set up.
+    public let tag: String
     /// A chevron only when there is another tenant to pick.
     public var hasChevron: Bool { tenants.count > 1 }
 }
@@ -48,7 +50,7 @@ public struct ScopeModel: Sendable, Equatable {
     public let teamTitle = "Team"
 }
 
-/// The footer status line: gray when every link answers, orange with a count otherwise.
+/// The attention count behind the footer: the micro-proof line when it is zero, an amber link otherwise.
 public enum FooterModel: Sendable, Equatable {
     case allAnswer
     case needLook(Int)
@@ -57,7 +59,7 @@ public enum FooterModel: Sendable, Equatable {
 
     public var text: String {
         switch self {
-        case .allAnswer: return "All links answer"
+        case .allAnswer: return "Ready"
         case .needLook(let count): return "\(count) need a look"
         }
     }
@@ -138,7 +140,7 @@ public struct PopoverPrefs {
 public struct PopoverViewModel: Sendable, Equatable {
     /// The regions in drawing order. `scope` is absent when every link is the viewer's.
     public enum Region: String, Sendable, Equatable, CaseIterable {
-        case header, search, scope, list, showAll, footer
+        case header, dropStrip, list, menu, footer
     }
 
     public let header: HeaderModel
@@ -148,20 +150,13 @@ public struct PopoverViewModel: Sendable, Equatable {
     public let rows: [RowModel]
     /// The sentence shown instead of rows, or nil.
     public let emptyText: String?
-    /// `Show all N links…`, nil with no links at all.
-    public let showAllTitle: String?
     public let footer: FooterModel
+    /// The one-line footer: what is ready and where, or the amber count.
+    public let proof: MicroProof
     public let currentProfile: String?
     public let scopeValue: LinkScope
 
-    public var regions: [Region] {
-        var list: [Region] = [.header, .search]
-        if scope != nil { list.append(.scope) }
-        list.append(.list)
-        if showAllTitle != nil { list.append(.showAll) }
-        list.append(.footer)
-        return list
-    }
+    public var regions: [Region] { Region.allCases }
 
     /// The status item's accessible label: carries the count (SPEC-009 `### Components & states`).
     public var statusItemLabel: String { PopoverViewModel.statusItemLabel(count: footer.count) }
@@ -180,7 +175,8 @@ public struct PopoverViewModel: Sendable, Equatable {
         query: String,
         recentCount: Int = PopoverPrefs.recentDefault,
         needCount: Int = 0,
-        now: Date = Date()
+        now: Date = Date(),
+        calm: Bool = true
     ) {
         let entries = (profiles?.profiles ?? []).filter { ProfileView(entry: $0).role != .unset }
         let currentEntry = entries.first { $0.name == current } ?? entries.first
@@ -193,7 +189,13 @@ public struct PopoverViewModel: Sendable, Equatable {
                 isCurrent: entry.name == currentEntry?.name
             )
         }
-        header = HeaderModel(title: tenants.first { $0.isCurrent }?.host ?? "Handout Bar", tenants: tenants)
+        let currentView = currentEntry.map { ProfileView(entry: $0) }
+        let storage = PopoverStorage.of(currentEntry?.state, role: currentView?.role ?? .unset)
+        header = HeaderModel(
+            title: tenants.first { $0.isCurrent }?.host ?? "Handout Bar",
+            tenants: tenants,
+            tag: currentView.map { "\(RoleLabel.of($0.role)) · \(storage.tagWord)" } ?? ""
+        )
         search = SearchModel(query: query)
         currentProfile = currentEntry?.name
         footer = FooterModel(count: needCount)
@@ -219,13 +221,19 @@ public struct PopoverViewModel: Sendable, Equatable {
                     || (PopoverViewModel.ownerName(of: pair.1, state: state, role: role)?.lowercased().contains(needle) ?? false)
             }
         }
-        rows = visible.prefix(recentCount).map(\.0)
+        // `calm: false` is for screenshot scenes that need every row, never the popover itself.
+        rows = calm ? CalmPopover.recent(visible.map(\.0), limit: recentCount) : visible.prefix(recentCount).map(\.0)
         if rows.isEmpty {
             emptyText = needle.isEmpty ? PopoverViewModel.emptyTenant : "No links match \"\(query.trimmingCharacters(in: .whitespaces))\"."
         } else {
             emptyText = nil
         }
-        showAllTitle = shares.isEmpty ? nil : "Show all \(shares.count) links…"
+        proof = MicroProof(
+            activeCount: live.filter { $0.0.state.answers }.count,
+            storage: storage,
+            attention: needCount,
+            ready: !(currentView?.health.isAttention ?? false)
+        )
     }
 
     // MARK: rows

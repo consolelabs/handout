@@ -1,7 +1,7 @@
 import HandoutBarCore
 import SwiftUI
 
-/// The popover's root (SPEC-009 `### Layout & structure`): 340 pt wide, one of three bodies
+/// The popover's root: 332 pt wide, one of three bodies
 /// (first run, needs a look, the link list), with the tenant menu and the row menu drawn
 /// inside it as overlays so there is one window to capture and one tree to drive.
 struct HandoutBarView: View {
@@ -12,7 +12,7 @@ struct HandoutBarView: View {
     @State private var menuActive: String?
 
     private var theme: Theme { Theme(scheme) }
-    static let width: CGFloat = 340
+    static let width: CGFloat = CalmPopover.width
     static let menuWidth: CGFloat = 208
 
     var body: some View {
@@ -49,7 +49,7 @@ struct HandoutBarView: View {
     private var menuMinHeight: CGFloat? {
         guard let id = store.menuRowID, let row = store.row(id) else { return nil }
         let anchor = moreFrames[id]?.maxY ?? 100
-        return max(230, anchor + 4 + Self.menuHeight(for: row) + 8)
+        return min(CalmPopover.maxHeight, max(230, anchor + 4 + Self.menuHeight(for: row) + 8))
     }
 
     private static func menuHeight(for row: RowModel) -> CGFloat {
@@ -143,12 +143,21 @@ struct MoreFramesKey: PreferenceKey {
 }
 
 extension View {
-    func menuSurface(_ theme: Theme) -> some View {
-        background(
-            RoundedRectangle(cornerRadius: 8).fill(.regularMaterial)
-                .shadow(color: .black.opacity(0.25), radius: 10, y: 4)
-        )
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(theme.separator, lineWidth: 0.5))
+    func menuSurface(_ theme: Theme) -> some View { modifier(MenuSurface(theme: theme)) }
+}
+
+/// A menu overlay's card: material, or a solid surface when Reduce Transparency is on.
+struct MenuSurface: ViewModifier {
+    let theme: Theme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    func body(content: Content) -> some View {
+        content
+            .background(
+                RoundedRectangle(cornerRadius: 8).fill(reduceTransparency ? AnyShapeStyle(theme.windowSurface) : AnyShapeStyle(.regularMaterial))
+                    .shadow(color: .black.opacity(0.25), radius: 10, y: 4)
+            )
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(theme.separator, lineWidth: 0.5))
     }
 }
 
