@@ -1,16 +1,28 @@
 import HandoutBarCore
 import SwiftUI
 
-/// The Members tab's own state: the last `member ls --json` read, its filter and search, the
-/// open row menu. `SettingsStore` loads it when the tab opens and after each member action
-/// (DEC-54), never on the 60 s poll.
+/// The Members tab's own state: the last `member ls --json` read, Reflex/Kiri status filter
+/// pills, display mode (`Cards` | `Table`), search query, and open row menu.
+/// `SettingsStore` loads it when the tab opens and after each member action (DEC-54), never on
+/// the 60 s poll.
 @MainActor
 final class MembersStore: ObservableObject {
     @Published private(set) var list: MemberList?
     /// The CLI's sentence when `member ls` failed; shown in place of the list.
     @Published private(set) var failure: String?
     @Published private(set) var loading = false
-    @Published var filter: MemberFilter = .all
+    /// Legacy filter kept for compatibility with screenshot hooks; syncs `statusFilter`.
+    @Published var filter: MemberFilter = .all {
+        didSet {
+            switch filter {
+            case .all: if statusFilter == .attention { statusFilter = .all }
+            case .needsLook: statusFilter = .attention
+            case .removed: break
+            }
+        }
+    }
+    @Published var statusFilter: MemberStatusFilter = .all
+    @Published var displayMode: MemberDisplayMode = .cards
     @Published var query = ""
     /// The member id whose row menu is open.
     @Published var menuMember: String?
@@ -58,7 +70,22 @@ final class MembersStore: ObservableObject {
     }
 
     func model(shares: [Share], now: Date = Date()) -> MembersModel {
-        MembersModel(members: list?.members ?? [], shares: shares, filter: filter, query: query, now: now)
+        if filter == .removed {
+            return MembersModel(members: list?.members ?? [], shares: shares, filter: .removed, query: query, now: now)
+        }
+        return MembersModel(
+            members: list?.members ?? [],
+            shares: shares,
+            statusFilter: statusFilter,
+            displayMode: displayMode,
+            query: query,
+            now: now
+        )
+    }
+
+    func setStatusFilter(_ next: MemberStatusFilter) {
+        filter = next == .attention ? .needsLook : .all
+        statusFilter = next
     }
 
     func record(_ id: String) -> MemberRecord? { list?.members.first { $0.memberID == id } }
@@ -68,7 +95,12 @@ final class MembersStore: ObservableObject {
         pointedName = name
         guard let found = list?.members.first(where: { $0.name == name }) else { highlighted = nil; return }
         highlighted = found.memberID
-        if found.status == "removed" { filter = .removed } else if filter == .removed { filter = .all }
+        if found.status == "removed" {
+            filter = .removed
+        } else {
+            filter = .all
+            statusFilter = .all
+        }
     }
 
     func toggleMenu(_ id: String) { menuMember = menuMember == id ? nil : id }

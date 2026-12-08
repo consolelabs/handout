@@ -18,15 +18,20 @@ struct SheetOverlay: View {
                 .accessibilityHidden(true)
             card
                 .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 14)
-                .frame(width: 440)
-                .background(EdgeRounded(edge: .bottom, radius: 10).fill(t.surface)
-                    .shadow(color: .black.opacity(0.35), radius: 14, y: 8))
-                .overlay(EdgeRounded(edge: .bottom, radius: 10).stroke(Color.black.opacity(0.2), lineWidth: 0.5))
+                .frame(width: sheetWidth)
+                .background(RoundedRectangle(cornerRadius: 12).fill(t.surface)
+                    .shadow(color: .black.opacity(0.35), radius: 16, y: 8))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(t.separator, lineWidth: 0.5))
                 .padding(.top, 44)
                 .accessibilityElement(children: .contain)
                 .accessibilityAddTraits(.isModal)
                 .accessibilityIdentifier("sheet")
         }
+    }
+
+    private var sheetWidth: CGFloat {
+        if case .diagnostic = content { return 540 }
+        return 440
     }
 
     @ViewBuilder
@@ -40,6 +45,7 @@ struct SheetOverlay: View {
         case .invite(let profile): InviteSheetView(store: store, profile: profile)
         case .askKey(let request): AskKeySheetView(store: store, request: request)
         case .picker(let kind): PickerSheetView(store: store, kind: kind)
+        case .diagnostic(let kind): DiagnosticSheetView(store: store, kind: kind)
         }
     }
 }
@@ -294,6 +300,8 @@ struct CodeSheetView: View {
 
     var body: some View {
         let t = SettingsTheme(scheme)
+        let host = store.membersProfile?.state?.host ?? store.identityHost
+        let joinCommand = "handout join \(host) \(sheet.code)"
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 6) {
                 SheetTitle(text: sheet.title)
@@ -305,8 +313,26 @@ struct CodeSheetView: View {
                 .background(RoundedRectangle(cornerRadius: 7).fill(t.field))
                 .overlay(RoundedRectangle(cornerRadius: 7).stroke(t.separator, lineWidth: 1))
                 .accessibilityIdentifier("code-value")
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Join command").font(t.metaFont).foregroundColor(t.secondary)
+                Text(joinCommand)
+                    .font(t.monoFont)
+                    .foregroundColor(t.secondary)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(9)
+                    .background(RoundedRectangle(cornerRadius: 7).fill(t.field))
+                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(t.separator, lineWidth: 0.5))
+                    .accessibilityIdentifier("code-join-command")
+            }
             SmallText(sheet.note)
             Buttons {
+                Button("Copy join command") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(joinCommand, forType: .string)
+                    store.announce("Join command copied.")
+                }
+                .sbButton().accessibilityIdentifier("sh-copy-join")
                 Button("Copy code") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(sheet.code, forType: .string)
@@ -472,6 +498,117 @@ struct PickerSheetView: View {
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(t.separator, lineWidth: 1))
             Buttons {
                 Button("Cancel") { store.dismissSheet() }.sbButton().keyboardShortcut(.cancelAction).accessibilityIdentifier("sh-cancel")
+            }
+        }
+    }
+}
+
+// MARK: - Diagnostics Modals (G6, shipped CLI verbs only)
+
+struct DiagnosticSheetView: View {
+    @ObservedObject var store: SettingsStore
+    let kind: DiagnosticSheetKind
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let t = SettingsTheme(scheme)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 3) {
+                    SheetTitle(text: kind.title)
+                    Text(kind.commandSummary)
+                        .font(t.monoFont)
+                        .foregroundColor(t.secondary)
+                }
+                Spacer(minLength: 8)
+                Button("Refresh") { store.openDiagnostic(kind) }
+                    .sbButton()
+                    .disabled(store.diagnosticLoading || store.diagnosticPruning)
+                    .accessibilityIdentifier("diag-refresh")
+            }
+
+            Group {
+                if store.diagnosticLoading {
+                    HStack(spacing: 8) {
+                        SBSpinner(size: 11)
+                        Text("Running \(kind.commandSummary)…")
+                            .font(t.bodyFont)
+                            .foregroundColor(t.secondary)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 160)
+                } else if let error = store.diagnosticError {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundColor(t.errorInk)
+                            Text("Command failed")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(t.errorInk)
+                        }
+                        Text(error)
+                            .font(t.bodyFont)
+                            .foregroundColor(t.label)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                } else {
+                    ScrollView([.vertical, .horizontal]) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            if !store.diagnosticOutput.isEmpty {
+                                Text(store.diagnosticOutput)
+                                    .font(t.monoFont)
+                                    .foregroundColor(t.label)
+                                    .textSelection(.enabled)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            if !store.diagnosticSecondaryOutput.isEmpty {
+                                Rectangle().fill(t.separator).frame(height: 0.5)
+                                Text("handout ls")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundColor(t.secondary)
+                                Text(store.diagnosticSecondaryOutput)
+                                    .font(t.monoFont)
+                                    .foregroundColor(t.label)
+                                    .textSelection(.enabled)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            if store.diagnosticOutput.isEmpty && store.diagnosticSecondaryOutput.isEmpty {
+                                Text("No output returned.")
+                                    .font(t.bodyFont)
+                                    .foregroundColor(t.secondary)
+                            }
+                        }
+                        .padding(12)
+                    }
+                    .frame(minHeight: 180, maxHeight: 300)
+                }
+            }
+            .background(RoundedRectangle(cornerRadius: 10).fill(t.field))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(t.separator, lineWidth: 0.5))
+            .accessibilityIdentifier("diag-output")
+
+            Buttons {
+                if kind == .profilesShares {
+                    Button(store.diagnosticPruning ? "Pruning…" : "Prune Expired") {
+                        store.runDiagnosticPrune()
+                    }
+                    .sbButton()
+                    .disabled(store.diagnosticLoading || store.diagnosticPruning)
+                    .accessibilityIdentifier("diag-prune")
+                }
+                if kind == .stateJSON || !store.diagnosticOutput.isEmpty {
+                    Button(kind == .stateJSON ? "Copy JSON" : "Copy Output") {
+                        store.copyDiagnosticOutput(label: kind == .stateJSON ? "State JSON" : kind.title)
+                    }
+                    .sbButton()
+                    .disabled(store.diagnosticLoading || store.diagnosticOutput.isEmpty)
+                    .accessibilityIdentifier("diag-copy")
+                }
+                Button("Done") { store.dismissSheet() }
+                    .sbButton(.primary)
+                    .keyboardShortcut(.defaultAction)
+                    .accessibilityIdentifier("sh-done")
             }
         }
     }

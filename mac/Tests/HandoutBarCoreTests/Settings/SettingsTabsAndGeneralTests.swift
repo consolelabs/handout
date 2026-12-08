@@ -20,16 +20,16 @@ final class SettingsTabsAndGeneralTests: XCTestCase {
         for (name, entries, shows) in cases {
             let tabs = SettingsTabs.visible(profiles: makeProfiles(entries))
             XCTAssertEqual(tabs.contains(.members), shows, name)
-            XCTAssertEqual(tabs.filter { $0 != .members }, [.general, .tenants, .advanced], name)
+            XCTAssertEqual(tabs.filter { $0 != .members }, [.general, .storageDomain, .defaultsExpiry, .diagnostics, .about], name)
         }
-        XCTAssertEqual(SettingsTabs.visible(profiles: nil), [.general, .tenants, .advanced], "before the first read")
+        XCTAssertEqual(SettingsTabs.visible(profiles: nil), [.general, .storageDomain, .defaultsExpiry, .diagnostics, .about], "before the first read")
     }
 
     func testArrowsMoveTabsAndWrap() {
-        let tabs: [SettingsPane] = [.general, .tenants, .advanced]
-        XCTAssertEqual(SettingsTabs.moved(from: .general, forward: true, in: tabs), .tenants)
-        XCTAssertEqual(SettingsTabs.moved(from: .advanced, forward: true, in: tabs), .general)
-        XCTAssertEqual(SettingsTabs.moved(from: .general, forward: false, in: tabs), .advanced)
+        let tabs: [SettingsPane] = [.general, .storageDomain, .defaultsExpiry, .diagnostics, .about]
+        XCTAssertEqual(SettingsTabs.moved(from: .general, forward: true, in: tabs), .storageDomain)
+        XCTAssertEqual(SettingsTabs.moved(from: .about, forward: true, in: tabs), .general)
+        XCTAssertEqual(SettingsTabs.moved(from: .general, forward: false, in: tabs), .about)
     }
 
     func testGeneralsExpiryWritesArgvShareConfigTtl7d() {

@@ -1,100 +1,153 @@
 import HandoutBarCore
 import SwiftUI
 
-/// Settings > General (interactions doc 7): Share Bar preferences, plus the two CLI defaults
-/// (`ttl` and `storage_default`) written through `share config`.
+/// Settings > General: grouped Sequoia inset cards (`12pt` radius, bold section headings,
+/// hairline dividers, 1 control per row, right-aligned switches and pickers).
 struct GeneralPane: View {
     @ObservedObject var store: SettingsStore
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let t = SettingsTheme(scheme)
-        VStack(alignment: .leading, spacing: 12) {
-            FormRow(label: "Startup") {
-                check("Open Handout Bar at login", isOn: store.openAtLogin, id: "g-login", action: store.setOpenAtLogin)
-            }
-            FormRow(label: "Menu shows") {
-                SBPopup(options: [(LinkScope.mine, "My links"), (LinkScope.team, "Team links")],
-                        selection: Binding(get: { store.menuShows }, set: store.setMenuShows), id: "g-scope", label: "Menu shows")
-                SmallText("You can switch in the menu at any time.")
-            }
-            FormRow(label: "Recent links") {
-                SBPopup(options: PopoverPrefs.recentChoices.map { ($0, "\($0)") },
-                        selection: Binding(get: { store.recentCount }, set: store.setRecent), id: "g-count", label: "Recent links")
-            }
-            FormRule()
-            FormRow(label: "New links expire") {
-                SBPopup(options: ExpiryChoice.allCases.map { ($0, $0.label) },
-                        selection: Binding(get: { store.ttl ?? .sevenDays }, set: store.setExpiry), id: "g-exp", label: "New links expire")
-                SmallText("Saved as ttl= in the handout config, so the command line uses it too.")
-            }
-            if store.offersStorage {
-                FormRow(label: "Store new links") {
-                    ForEach(StorageChoice.allCases, id: \.self) { choice in
-                        radio(choice.label, on: store.storage == choice, id: "g-st-\(choice.rawValue)") { store.setStorage(choice) }
+        ScrollView(.vertical) {
+            VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 8) {
+                    SettingsSectionHeader(title: "Startup & Menu Bar")
+                    SettingsInsetCard {
+                        SettingsInsetRow(
+                            title: "Open Handout Bar at login",
+                            subtitle: "Starts quietly in the menu bar with no Dock icon."
+                        ) {
+                            Toggle("", isOn: Binding(get: { store.openAtLogin }, set: store.setOpenAtLogin))
+                                .toggleStyle(.switch)
+                                .labelsHidden()
+                                .tint(t.info)
+                                .accessibilityLabel("Open Handout Bar at login")
+                                .accessibilityIdentifier("g-login")
+                        }
+                        SettingsInsetDivider()
+                        SettingsInsetRow(
+                            title: "Global popover shortcut",
+                            subtitle: store.hotkeyMessage() ?? "Opens the menu-bar popover from any space."
+                        ) {
+                            HStack(spacing: 6) {
+                                if store.hotkeyMessage() != nil {
+                                    Image(systemName: "exclamationmark.triangle.fill")
+                                        .font(.system(size: 11))
+                                        .foregroundColor(t.attentionInk)
+                                        .accessibilityIdentifier("g-shortcut-status")
+                                }
+                                Text("⌃⌥S")
+                                    .font(t.monoFont)
+                                    .foregroundColor(t.label)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 4)
+                                    .background(RoundedRectangle(cornerRadius: 6).fill(t.surface))
+                                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(t.border, lineWidth: 0.5))
+                                    .accessibilityIdentifier("g-shortcut")
+                            }
+                        }
+                        SettingsInsetDivider()
+                        SettingsInsetRow(
+                            title: "Menu shows",
+                            subtitle: "Default scope when opening the menu. Switch anytime in the popover."
+                        ) {
+                            SBSegmented(
+                                options: [(LinkScope.mine, "My links"), (LinkScope.team, "Team links")],
+                                selection: Binding(get: { store.menuShows }, set: store.setMenuShows),
+                                small: true,
+                                idPrefix: "g-scope"
+                            )
+                        }
+                        SettingsInsetDivider()
+                        SettingsInsetRow(
+                            title: "Recent links in popover",
+                            subtitle: "Keeps the menu-bar popover compact and easy to scan."
+                        ) {
+                            SBPopup(
+                                options: PopoverPrefs.recentChoices.map { ($0, "\($0)") },
+                                selection: Binding(get: { store.recentCount }, set: store.setRecent),
+                                id: "g-count",
+                                label: "Recent links"
+                            )
+                        }
                     }
-                    SmallText("Cloud links answer while this Mac sleeps. Only on tenants with cloud storage.")
                 }
-            }
-            FormRow(label: "After sharing") {
-                check("Copy the link", isOn: store.copyAfter, id: "g-copy", action: store.setCopyAfter)
-                check("Show a notification", isOn: store.notifyAfter, id: "g-notify", action: store.setNotifyAfter)
-            }
-            FormRule()
-            FormRow(label: "Notify me when") {
-                check("A machine serving my links goes offline", isOn: store.notifyOffline, id: "g-n1", action: store.setNotifyOffline)
-                check("A link is about to expire", isOn: store.notifyExpiry, id: "g-n2", action: store.setNotifyExpiry)
-                if SettingsTabs.showsMembers(store.profiles) {
-                    check("A member needs a look", isOn: store.notifyMember, id: "g-n3", action: store.setNotifyMember)
-                }
-            }
-            FormRow(label: "Shortcut") {
-                Text("⌃⌥S").font(t.monoFont).foregroundColor(t.label)
-                    .padding(.horizontal, 10).padding(.vertical, 3)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(t.field))
-                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(t.border, lineWidth: 1))
-                    .accessibilityIdentifier("g-shortcut")
-                if let problem = store.hotkeyMessage() {
-                    HStack(spacing: 5) {
-                        Image(systemName: "exclamationmark.triangle").font(.system(size: 11)).foregroundColor(t.attentionInk).accessibilityHidden(true)
-                        Text(problem).font(t.metaFont).foregroundColor(t.attentionInk).fixedSize(horizontal: false, vertical: true)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    SettingsSectionHeader(title: "After Publishing")
+                    SettingsInsetCard {
+                        SettingsInsetRow(
+                            title: "Copy link to clipboard",
+                            subtitle: "Copies the published URL immediately after sharing."
+                        ) {
+                            Toggle("", isOn: Binding(get: { store.copyAfter }, set: store.setCopyAfter))
+                                .toggleStyle(.switch)
+                                .labelsHidden()
+                                .tint(t.info)
+                                .accessibilityLabel("Copy link to clipboard")
+                                .accessibilityIdentifier("g-copy")
+                        }
+                        SettingsInsetDivider()
+                        SettingsInsetRow(
+                            title: "Show a notification",
+                            subtitle: "Displays a macOS banner when a new share is ready."
+                        ) {
+                            Toggle("", isOn: Binding(get: { store.notifyAfter }, set: store.setNotifyAfter))
+                                .toggleStyle(.switch)
+                                .labelsHidden()
+                                .tint(t.info)
+                                .accessibilityLabel("Show a notification")
+                                .accessibilityIdentifier("g-notify")
+                        }
                     }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("g-shortcut-status")
-                } else {
-                    SmallText("Opens the menu from anywhere.")
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    SettingsSectionHeader(title: "Notifications")
+                    SettingsInsetCard {
+                        SettingsInsetRow(
+                            title: "Machine serving links goes offline",
+                            subtitle: "Alerts when a local origin stops answering."
+                        ) {
+                            Toggle("", isOn: Binding(get: { store.notifyOffline }, set: store.setNotifyOffline))
+                                .toggleStyle(.switch)
+                                .labelsHidden()
+                                .tint(t.info)
+                                .accessibilityLabel("Notify when a machine goes offline")
+                                .accessibilityIdentifier("g-n1")
+                        }
+                        SettingsInsetDivider()
+                        SettingsInsetRow(
+                            title: "Link is about to expire",
+                            subtitle: "Alerts before an active link expires."
+                        ) {
+                            Toggle("", isOn: Binding(get: { store.notifyExpiry }, set: store.setNotifyExpiry))
+                                .toggleStyle(.switch)
+                                .labelsHidden()
+                                .tint(t.info)
+                                .accessibilityLabel("Notify when a link is about to expire")
+                                .accessibilityIdentifier("g-n2")
+                        }
+                        if SettingsTabs.showsMembers(store.profiles) {
+                            SettingsInsetDivider()
+                            SettingsInsetRow(
+                                title: "Member needs a look",
+                                subtitle: "Alerts when a member is paused, offline with live links, or expired."
+                            ) {
+                                Toggle("", isOn: Binding(get: { store.notifyMember }, set: store.setNotifyMember))
+                                    .toggleStyle(.switch)
+                                    .labelsHidden()
+                                    .tint(t.info)
+                                    .accessibilityLabel("Notify when a member needs a look")
+                                    .accessibilityIdentifier("g-n3")
+                            }
+                        }
+                    }
                 }
             }
+            .padding(.horizontal, 22)
+            .padding(.vertical, 18)
         }
-        .frame(width: 506, alignment: .topLeading)
-        .padding(.top, 22).padding(.bottom, 22)
-        .frame(maxWidth: .infinity, minHeight: 360, alignment: .top)
-    }
-
-    private func check(_ title: String, isOn: Bool, id: String, action: @escaping (Bool) -> Void) -> some View {
-        Toggle(isOn: Binding(get: { isOn }, set: action)) {
-            Text(title).font(SettingsTheme(scheme).bodyFont).foregroundColor(SettingsTheme(scheme).label)
-        }
-        .toggleStyle(.checkbox)
-        .tint(SettingsTheme(scheme).info)
-        .accessibilityIdentifier(id)
-    }
-
-    private func radio(_ title: String, on: Bool, id: String, action: @escaping () -> Void) -> some View {
-        let t = SettingsTheme(scheme)
-        return Button(action: action) {
-            HStack(spacing: 7) {
-                ZStack {
-                    Circle().fill(on ? t.info : t.field).frame(width: 14, height: 14)
-                    Circle().stroke(on ? t.info : t.border, lineWidth: 1).frame(width: 14, height: 14)
-                    if on { Circle().fill(.white).frame(width: 5, height: 5) }
-                }
-                Text(title).font(t.bodyFont).foregroundColor(t.label)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier(id)
-        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
