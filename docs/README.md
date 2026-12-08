@@ -69,6 +69,7 @@ A new doc goes in `team/` if it tells people how to work, and in `product/` if i
 | [design/multi-member-uml.html](design/multi-member-uml.html) | The Rev C drawing set of the multi-member tenant, kept as reviewed |
 | [design/handout-bar-benchmark.md](design/handout-bar-benchmark.md) | Handout Bar UI benchmark: the target look, an audit of the current UI and four screen contracts. Planned work |
 | [design/handout-bar-prototype.html](design/handout-bar-prototype.html) | The clickable prototype of that target (open in a browser), with six 2x PNGs beside it |
+| [promo/handout-bar/](promo/handout-bar/) | Padded Light and Dark promo screenshots of Handout Bar on macOS Sequoia |
 | [brand/share-mark.svg](brand/share-mark.svg) | The mark: an open ring with one dot leaving through the opening |
 
 ## Decisions and specs

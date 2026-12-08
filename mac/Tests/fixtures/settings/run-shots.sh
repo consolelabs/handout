@@ -86,11 +86,15 @@ capture() { # capture <step file> <light|dark>
   : > "$RUN_DIR/env.log"
   defaults delete "$BUNDLE_ID" >/dev/null 2>&1 || true
 
+  mkdir -p "$IMG_DIR"
+  local image="$IMG_DIR/${SHOTS_TASK:-4b}-$label-$appearance.png"
   local style=()
   [[ $appearance == dark ]] && style=(-HandoutBarShotsAppearance dark)
+  local output_args=()
+  [[ ${SHOTS_INPROCESS:-0} == 1 ]] && output_args=(-HandoutBarShotsOutput "$image")
   env -u XDG_CONFIG_HOME SHARE_BIN="$HERE/bin/share" SHARE_FAKE_DIR="$RUN_DIR" SHAREBAR_OP_BIN="$HERE/bin/op" \
     SHARE_FAKE_DELAY="${delay:-0.4}" ${hold:+SHARE_FAKE_HOLD_AT=$hold} \
-    "$APP/Contents/MacOS/HandoutBar" ${style[@]+"${style[@]}"} -HandoutBarShotsScreen "$script" >"$RUN_DIR/app.log" 2>&1 &
+    "$APP/Contents/MacOS/HandoutBar" ${style[@]+"${style[@]}"} ${output_args[@]+"${output_args[@]}"} -HandoutBarShotsScreen "$script" >"$RUN_DIR/app.log" 2>&1 &
   APP_PID=$!
 
   local waited=0
@@ -103,11 +107,13 @@ capture() { # capture <step file> <light|dark>
   local win
   win="$(head -1 "$RUN_DIR/shots-ready" | tr -d ' ')"
   [[ $win =~ ^[1-9][0-9]*$ ]] || die "$name: the app reported no window ($win)"
-  sleep 0.5
-  mkdir -p "$IMG_DIR"
-  local image="$IMG_DIR/${SHOTS_TASK:-4b}-$label-$appearance.png"
-  screencapture -x -o -l "$win" "$image" || die "$name: screencapture failed"
-  [[ -s $image ]] || die "$name: screencapture wrote nothing"
+  if [[ ${SHOTS_INPROCESS:-0} == 1 ]]; then
+    [[ -s $image ]] || die "$name: in-process capture wrote nothing ($image)"
+  else
+    sleep 0.5
+    screencapture -x -o -l "$win" "$image" || die "$name: screencapture failed"
+    [[ -s $image ]] || die "$name: screencapture wrote nothing"
+  fi
 
   # the checks read the logs once the shot is taken, so a slow verb is not cut short
   local line

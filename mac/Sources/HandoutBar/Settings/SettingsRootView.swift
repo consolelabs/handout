@@ -61,6 +61,7 @@ struct SettingsRootView: View {
             }
             .padding(.horizontal, 10)
             .focusable()
+            .suppressFocusRing()
             .onMoveCommand { direction in
                 guard direction == .up || direction == .down || direction == .left || direction == .right else { return }
                 let forward = direction == .down || direction == .right
@@ -261,5 +262,16 @@ struct SmallText: View {
     var body: some View {
         Text(text).font(SettingsTheme(scheme).metaFont).foregroundColor(SettingsTheme(scheme).secondary)
             .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func suppressFocusRing() -> some View {
+        if #available(macOS 14.0, *) {
+            focusEffectDisabled()
+        } else {
+            self
+        }
     }
 }

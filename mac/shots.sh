@@ -52,14 +52,6 @@ die() { echo "shots.sh: $*" >&2; exit 1; }
 
 [[ $# -ge 1 ]] || die "usage: mac/shots.sh <scenario> <step file|name> | all | targets"
 
-if [[ $1 == targets ]]; then
-  export SHOTS_OUT="${SHOTS_OUT:-$MAC_DIR/../docs/verification/share-bar/handout-bar}"
-  export SHOTS_TASK="${SHOTS_TASK:-handout-bar}"
-  bash "$FIXTURES/popover/run-shots.sh" calm-popover row-menu-own
-  bash "$FIXTURES/settings/run-shots.sh" all-links-cards all-links-table settings-general settings-members settings-diagnostics
-  exit 0
-fi
-
 # Globals, so the EXIT trap can read them after any function returns.
 APP_PID=""
 RUN_DIR=""
@@ -89,6 +81,59 @@ build_app() {
   /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier so.console.handout-bar.shots" "$APP/Contents/Info.plist"
   codesign --force --sign - "$APP" >/dev/null 2>&1
 }
+
+run_inprocess_popover() { # run_inprocess_popover <scenario> <script> <label>
+  local scenario="$1" script="$2" label="$3" appearance image waited
+  local scenario_dir="$FIXTURES/scenarios/$scenario"
+  [[ -d $scenario_dir ]] || die "no scenario: $scenario"
+  mkdir -p "$WORK_ROOT" "$OUT_DIR"
+  echo "== $scenario / $label (in-process)"
+  for appearance in light dark; do
+    RUN_DIR="$(mktemp -d "$WORK_ROOT/run.XXXXXX")"
+    mkdir -p "$RUN_DIR/scenario"
+    cp "$scenario_dir"/* "$RUN_DIR/scenario/"
+    : > "$RUN_DIR/argv.log"
+    image="$OUT_DIR/$TASK-$label-$appearance.png"
+    local style_args=()
+    [[ $appearance == dark ]] && style_args=(-HandoutBarShotsAppearance dark)
+    SHARE_BIN="$FIXTURES/bin/share" SHARE_FAKE_DIR="$RUN_DIR" SHARE_FAKE_DELAY=0.4 \
+      "$APP/Contents/MacOS/HandoutBar" ${style_args[@]+"${style_args[@]}"} \
+      -HandoutBarShotsScreen "$script" -HandoutBarShotsOutput "$image" >"$RUN_DIR/app.log" 2>&1 &
+    APP_PID=$!
+    waited=0
+    while [[ ! -s $RUN_DIR/shots-ready ]]; do
+      sleep 0.3
+      waited=$((waited + 1))
+      kill -0 "$APP_PID" 2>/dev/null || die "$label ($appearance): the app exited (see $RUN_DIR/app.log)"
+      [[ $waited -lt 200 ]] || die "$label ($appearance): the script never finished (see $RUN_DIR/app.log)"
+    done
+    [[ -s $image ]] || die "$label ($appearance): in-process capture wrote nothing"
+    pkill -P "$APP_PID" 2>/dev/null || true
+    kill "$APP_PID" 2>/dev/null || true
+    wait "$APP_PID" 2>/dev/null || true
+    APP_PID=""
+    mv "$RUN_DIR" "$RUN_DIR.done" 2>/dev/null || true
+    RUN_DIR=""
+    echo "wrote ${OUT_DIR#"$MAC_DIR/../"}/$(basename "$image")"
+  done
+}
+
+if [[ $1 == targets ]]; then
+  export SHOTS_OUT="${SHOTS_OUT:-$MAC_DIR/../docs/verification/share-bar/handout-bar}"
+  export SHOTS_TASK="${SHOTS_TASK:-handout-bar}"
+  OUT_DIR="$SHOTS_OUT"
+  TASK="$SHOTS_TASK"
+  if [[ ${SHOTS_INPROCESS:-0} == 1 ]]; then
+    mkdir -p "$WORK_ROOT" "$OUT_DIR"
+    build_app
+    run_inprocess_popover calm "popover" popover-calm
+    run_inprocess_popover admin "popover-menu:c4c2a0" popover-row-menu
+  else
+    bash "$FIXTURES/popover/run-shots.sh" calm-popover row-menu-own
+  fi
+  bash "$FIXTURES/settings/run-shots.sh" all-links-cards all-links-table settings-general settings-members settings-diagnostics
+  exit 0
+fi
 
 build_driver() {
   AX="$WORK_ROOT/axdrive"

@@ -68,4 +68,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     /// The window number for the screenshot harness.
     var windowNumber: Int { window?.windowNumber ?? 0 }
+
+    #if DEBUG
+    var debugWindow: NSWindow? { window }
+    #endif
 }
