@@ -13,6 +13,7 @@ enum SheetContent {
     case invite(profile: String)
     case askKey(AskKeyRequest)
     case picker(KeyKind)
+    case diagnostic(DiagnosticSheetKind)
 
     var kind: SheetKind {
         switch self {
@@ -24,6 +25,7 @@ enum SheetContent {
         case .invite: return .invite
         case .askKey: return .askKey
         case .picker: return .confirm
+        case .diagnostic: return .confirm
         }
     }
 }
@@ -120,6 +122,14 @@ final class SettingsStore: ObservableObject {
     @Published private(set) var pickerItems: [OnePasswordItem]?
     @Published private(set) var pickerError: String?
 
+    // Diagnostics modals (G6, shipped CLI verbs only)
+    @Published private(set) var diagnosticLoading = false
+    @Published private(set) var diagnosticOutput = ""
+    @Published private(set) var diagnosticSecondaryOutput = ""
+    @Published private(set) var diagnosticError: String?
+    @Published private(set) var diagnosticPruning = false
+    private var diagnosticRequestCounter = 0
+
     let general: GeneralPrefs
     let keyStore: KeySourceStore
     let members = MembersStore()
@@ -167,6 +177,43 @@ final class SettingsStore: ObservableObject {
     // MARK: derived
 
     var visibleTabs: [SettingsPane] { SettingsTabs.visible(profiles: profiles) }
+    var primaryTabs: [SettingsPane] { SettingsTabs.primaryTabs(profiles: profiles) }
+    var bottomTabs: [SettingsPane] { SettingsTabs.bottomTabs(profiles: profiles) }
+
+    var activeIdentityEntry: ProfileEntry? {
+        configTarget ?? selectedEntry ?? tenants.first
+    }
+
+    var identityHost: String {
+        activeIdentityEntry?.state?.host ?? activeIdentityEntry?.name ?? "No tenant"
+    }
+
+    var identitySubtitle: String {
+        guard let entry = activeIdentityEntry, let state = entry.state else {
+            return "Set up or join a tenant"
+        }
+        let role = TenantRoleWord.word(role: Role(raw: state.role), tier: state.tier)
+        if let tier = state.tier, !tier.isEmpty {
+            return "\(role) · Tier \(tier.uppercased())"
+        }
+        return role
+    }
+
+    var headerStatusPill: (text: String, tone: SettingsStatusPill.Tone)? {
+        guard let entry = activeIdentityEntry, let detail = detail(of: entry) else { return nil }
+        let tone: SettingsStatusPill.Tone
+        switch detail.status.tone {
+        case .ok: tone = .ok
+        case .attention: tone = .attention
+        case .spinner: tone = .info
+        case .quiet: tone = .quiet
+        }
+        return (detail.status.word, tone)
+    }
+
+    var appVersion: String {
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.12.0"
+    }
 
     var tenants: [ProfileEntry] { TenantList.entries(profiles) }
 
@@ -201,7 +248,7 @@ final class SettingsStore: ObservableObject {
 
     func show(pane: SettingsPane) {
         self.pane = pane
-        if pane == .tenants, let current = popoverPrefs.currentProfile, tenants.contains(where: { $0.name == current }) {
+        if pane == .storageDomain, let current = popoverPrefs.currentProfile, tenants.contains(where: { $0.name == current }) {
             selectedProfile = current
         }
         Task {
@@ -472,6 +519,75 @@ final class SettingsStore: ObservableObject {
         } else {
             NSWorkspace.shared.open(URL(fileURLWithPath: root))
         }
+    }
+
+    // MARK: Diagnostics modals (shipped verbs only)
+
+    func openDiagnostic(_ kind: DiagnosticSheetKind) {
+        diagnosticRequestCounter += 1
+        let requestID = diagnosticRequestCounter
+        diagnosticLoading = true
+        diagnosticOutput = ""
+        diagnosticSecondaryOutput = ""
+        diagnosticError = nil
+        diagnosticPruning = false
+        sheet = .diagnostic(kind)
+        let profile = activeIdentityEntry?.name
+        Task {
+            let primary = await readCLI(kind.primaryArgv(profile: profile))
+            guard requestID == diagnosticRequestCounter else { return }
+            if primary.status != 0 {
+                let errLine = ErrorLine.last(inStderr: primary.stderr)?.message ?? CLIPrefix.strip(primary.lastErrorLine)
+                diagnosticError = Redact.tokenShaped(errLine.isEmpty ? "Command exited \(primary.status)." : errLine)
+                diagnosticLoading = false
+                return
+            }
+            diagnosticOutput = Redact.tokenShaped(primary.stdout.trimmingCharacters(in: .whitespacesAndNewlines))
+            if let secondaryArgv = kind.secondaryArgv(profile: profile) {
+                let secondary = await readCLI(secondaryArgv)
+                guard requestID == diagnosticRequestCounter else { return }
+                if secondary.status == 0 {
+                    diagnosticSecondaryOutput = Redact.tokenShaped(secondary.stdout.trimmingCharacters(in: .whitespacesAndNewlines))
+                }
+            }
+            diagnosticLoading = false
+        }
+    }
+
+    func runDiagnosticPrune() {
+        guard !diagnosticPruning else { return }
+        let profile = activeIdentityEntry?.name
+        guard let argv = DiagnosticSheetKind.profilesShares.pruneArgv(profile: profile) else { return }
+        diagnosticPruning = true
+        Task {
+            let result = await writeCLI(argv)
+            diagnosticPruning = false
+            if result.status == 0 {
+                announce("Pruned expired shares.")
+                await refresh()
+                openDiagnostic(.profilesShares)
+            } else {
+                let errLine = ErrorLine.last(inStderr: result.stderr)?.message ?? CLIPrefix.strip(result.lastErrorLine)
+                diagnosticError = Redact.tokenShaped(errLine.isEmpty ? "handout prune exited \(result.status)." : errLine)
+            }
+        }
+    }
+
+    func copyDiagnosticOutput(label: String = "Diagnostics output") {
+        let text = diagnosticSecondaryOutput.isEmpty
+            ? diagnosticOutput
+            : "\(diagnosticOutput)\n\n\(diagnosticSecondaryOutput)"
+        guard !text.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        announce("Copied \(label).")
+    }
+
+    func copyAboutVersion() {
+        let summary = "Handout Bar \(appVersion) (CLI \(cliVersion ?? "unknown"), schema v1)"
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(summary, forType: .string)
+        announce("Copied version details.")
     }
 
     // MARK: Tenants

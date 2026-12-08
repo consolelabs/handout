@@ -2,8 +2,8 @@ import AppKit
 import HandoutBarCore
 import SwiftUI
 
-/// Owns the one Settings window (SPEC-009 `### Layout & structure`): 620 pt wide, icon tabs,
-/// the surface painted on its root. `AppRouter` opens it.
+/// Owns the one Settings window: macOS Sequoia `840pt` default width (`>= 820pt` min),
+/// `210pt` translucent sidebar, grouped inset cards, and modal sheets. `AppRouter` opens it.
 @MainActor
 final class SettingsWindowController: NSObject, NSWindowDelegate {
     static let shared = SettingsWindowController()
@@ -24,21 +24,22 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     }
 
     func showAdd(_ kind: AddSheetKind) {
-        show(pane: .tenants)
+        show(pane: .storageDomain)
         store.presentAdd(kind)
     }
 
     private func ensureWindow() -> NSWindow {
         if let window { return window }
         let hosting = NSHostingController(rootView: SettingsRootView(store: store))
-        hosting.sizingOptions = [.preferredContentSize]
         let window = NSWindow(contentViewController: hosting)
-        window.styleMask = [.titled, .closable, .fullSizeContentView]
+        window.styleMask = [.titled, .closable, .resizable, .fullSizeContentView]
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.title = "Handout Bar Settings"
         window.isReleasedWhenClosed = false
         window.isMovableByWindowBackground = true
+        window.minSize = NSSize(width: SettingsRootView.minWidth, height: SettingsRootView.minHeight)
+        window.setContentSize(NSSize(width: SettingsRootView.width, height: SettingsRootView.defaultHeight))
         window.backgroundColor = NSColor(name: nil) { appearance in
             let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             let rgb = dark ? SettingsTheme.surfaceDark : SettingsTheme.surfaceLight

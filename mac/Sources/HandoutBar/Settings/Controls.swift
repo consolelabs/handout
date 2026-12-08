@@ -233,3 +233,123 @@ struct EdgeRounded: Shape {
         return path
     }
 }
+
+// MARK: - macOS Sequoia Grouped Inset Cards (G5)
+
+/// Bold section heading placed directly above a `SettingsInsetCard`.
+struct SettingsSectionHeader: View {
+    let title: String
+    var detail: String? = nil
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let t = SettingsTheme(scheme)
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(t.label)
+                .accessibilityAddTraits(.isHeader)
+            if let detail {
+                Text(detail)
+                    .font(t.metaFont)
+                    .foregroundColor(t.secondary)
+            }
+        }
+        .padding(.horizontal, 4)
+    }
+}
+
+/// Soft rounded inset card (`12pt` radius, hairline `0.5pt` border) grouping 1-control-per-row settings.
+struct SettingsInsetCard<Content: View>: View {
+    @ViewBuilder let content: Content
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let t = SettingsTheme(scheme)
+        VStack(alignment: .leading, spacing: 0) {
+            content
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12).fill(t.field))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(t.separator, lineWidth: 0.5))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+/// Hairline `0.5pt` divider inside a `SettingsInsetCard`.
+struct SettingsInsetDivider: View {
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Rectangle()
+            .fill(SettingsTheme(scheme).separator)
+            .frame(height: 0.5)
+            .padding(.leading, 14)
+    }
+}
+
+/// One row inside a `SettingsInsetCard`: left-aligned title + muted subtitle, right-aligned single control.
+struct SettingsInsetRow<Control: View>: View {
+    let title: String
+    var subtitle: String? = nil
+    @ViewBuilder let control: Control
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let t = SettingsTheme(scheme)
+        HStack(alignment: .center, spacing: 14) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundColor(t.label)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let subtitle, !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.system(size: 11.5))
+                        .foregroundColor(t.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            control
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+    }
+}
+
+/// Compact semantic pill for status indicators in Settings headers and About.
+struct SettingsStatusPill: View {
+    enum Tone { case ok, attention, quiet, info }
+    let text: String
+    let tone: Tone
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let t = SettingsTheme(scheme)
+        let fg: Color
+        let bg: Color
+        switch tone {
+        case .ok:
+            fg = t.ok
+            bg = t.ok.opacity(scheme == .dark ? 0.18 : 0.12)
+        case .attention:
+            fg = t.attentionInk
+            bg = t.attention.opacity(scheme == .dark ? 0.20 : 0.14)
+        case .info:
+            fg = t.infoInk
+            bg = t.info.opacity(scheme == .dark ? 0.20 : 0.14)
+        case .quiet:
+            fg = t.secondary
+            bg = t.hover
+        }
+        return Text(text)
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundColor(fg)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 3)
+            .background(Capsule().fill(bg))
+            .lineLimit(1)
+            .fixedSize()
+    }
+}
