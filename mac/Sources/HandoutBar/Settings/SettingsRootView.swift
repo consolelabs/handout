@@ -38,7 +38,7 @@ struct SettingsRootView: View {
         .windowSurface()
         .onExitCommand { store.escape() }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Handout Bar Settings")
+        .accessibilityLabel("Handout Settings")
     }
 
     // MARK: - Translucent Sidebar (210pt)

@@ -12,8 +12,8 @@ public enum KeyKind: String, Sendable, Equatable, CaseIterable {
 
     public var askNote: String {
         self == .admin
-            ? "Handout Bar asks for the Cloudflare admin token before each admin action and forgets it right after."
-            : "Handout Bar asks for the minter token before each member action and forgets it right after."
+            ? "Handout asks for the Cloudflare admin token before each admin action and forgets it right after."
+            : "Handout asks for the minter token before each member action and forgets it right after."
     }
 
     public var usedFor: String {

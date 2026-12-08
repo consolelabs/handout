@@ -457,7 +457,7 @@ final class SettingsStore: ObservableObject {
         guard let target = configTarget else { return }
         let argv = KeyArgv.test(kind, profile: target.name)
         if case .askEachTime = panel(kind).source {
-            sheet = .askKey(AskKeyRequest(kind: kind, purpose: "Handout Bar uses it for this test only and forgets it right away.") { [weak self] key in
+            sheet = .askKey(AskKeyRequest(kind: kind, purpose: "Handout uses it for this test only and forgets it right away.") { [weak self] key in
                 self?.sheet = nil
                 self?.finishTest(kind, argv: argv, key: key)
             })
@@ -577,7 +577,7 @@ final class SettingsStore: ObservableObject {
     }
 
     func copyAboutVersion() {
-        let summary = "Handout Bar \(appVersion) (CLI \(cliVersion ?? "unknown"), schema v1)"
+        let summary = "Handout \(appVersion) (CLI \(cliVersion ?? "unknown"), schema v1)"
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(summary, forType: .string)
         announce("Copied version details.")
@@ -623,7 +623,7 @@ final class SettingsStore: ObservableObject {
         guard let argv = inviteForm.argv(profile: profile) else { return }
         let form = inviteForm
         collectKeys(keysNeedingAsk([.admin, .minter], profile: profile), asked: [:],
-                    purpose: "Handout Bar uses it to add this member and forgets it right away.") { [weak self] keys in
+                    purpose: "Handout uses it to add this member and forgets it right away.") { [weak self] keys in
             guard let self else { return }
             Task {
                 let result = await self.runWith(argv, keys: keys)
@@ -668,7 +668,7 @@ final class SettingsStore: ObservableObject {
 
     func runKeyed(_ argv: [String], kinds: [KeyKind], profile: String, host: String, done: String) {
         collectKeys(keysNeedingAsk(kinds, profile: profile), asked: [:],
-                    purpose: "Handout Bar uses it for this one action and forgets it right away.") { [weak self] keys in
+                    purpose: "Handout uses it for this one action and forgets it right away.") { [weak self] keys in
             guard let self else { return }
             Task {
                 let result = await self.runWith(argv, keys: keys)
@@ -824,7 +824,7 @@ final class SettingsStore: ObservableObject {
     func startPlan(_ steps: [FlowStepPlan], needsKey: Bool, profile: String, done: String) {
         guard !steps.isEmpty, runner == nil || !(flow?.isActive ?? false) else { return }
         let asking = needsKey ? keysNeedingAsk([.admin], profile: profile) : []
-        collectKeys(asking, asked: [:], purpose: "Handout Bar uses it for this action and forgets it when the action ends.") { [weak self] keys in
+        collectKeys(asking, asked: [:], purpose: "Handout uses it for this action and forgets it when the action ends.") { [weak self] keys in
             guard let self else { return }
             self.plan = steps
             self.planKeys = keys

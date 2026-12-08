@@ -12,8 +12,8 @@ final class MenuModelHeaderTests: XCTestCase {
     func testHealthTableMatchesTheSpecRows() {
         XCTAssertEqual(Health.of(makeEntry(name: "e", error: "share: bad profile name 'Bad'")), .error)
         XCTAssertEqual(Health.statusText(of: makeEntry(name: "e", error: "share: bad profile name 'Bad'")), "Error: share: bad profile name 'Bad'")
-        XCTAssertEqual(Health.of(makeEntry(name: "u", error: "Update Handout Bar")), .error)
-        XCTAssertEqual(Health.statusText(of: makeEntry(name: "u", error: "Update Handout Bar")), "Update Handout Bar")
+        XCTAssertEqual(Health.of(makeEntry(name: "u", error: "Update Handout")), .error)
+        XCTAssertEqual(Health.statusText(of: makeEntry(name: "u", error: "Update Handout")), "Update Handout")
         XCTAssertEqual(Health.of(makeEntry(name: "n", state: makeSnapshot(state: "not_setup", host: nil, servesHere: false))), .notSetUp)
         XCTAssertEqual(Health.of(makeEntry(name: "x", state: makeSnapshot(state: "stopped", servesHere: false))), .elsewhere)
         XCTAssertEqual(Health.of(makeEntry(name: "s", state: makeSnapshot(state: "stopped", servesHere: true))), .stopped)
@@ -66,7 +66,7 @@ final class MenuModelHeaderTests: XCTestCase {
         ], schema: 2)
         let model = MenuModel(profiles: profiles, failure: nil, now: Date())
 
-        XCTAssertEqual(model.header, "Update Handout Bar")
+        XCTAssertEqual(model.header, "Update Handout")
         XCTAssertTrue(model.sections.isEmpty, "a listing this app cannot read renders like .oldCLI: no sections")
         XCTAssertEqual(model.icon, .disconnected)
         XCTAssertFalse(model.canPublish)

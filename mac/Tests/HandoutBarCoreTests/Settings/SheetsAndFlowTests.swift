@@ -110,7 +110,7 @@ final class SheetsAndFlowTests: XCTestCase {
         let invite = CodeSheet(member: "linh", code: "SHR-7Q4K-M2XD-9PLA-3VTB", rotate: false, ttlDays: 7)
         XCTAssertEqual(invite.title, "Invite code for linh")
         XCTAssertEqual(invite.body, "Send this to linh. It works once, for 7 days.")
-        XCTAssertEqual(invite.note, "Handout Bar shows the code only now. If it is lost, send a new one.")
+        XCTAssertEqual(invite.note, "Handout shows the code only now. If it is lost, send a new one.")
         XCTAssertEqual(CodeSheet(member: "linh", code: "c", rotate: false, ttlDays: 1).body, "Send this to linh. It works once, for 1 day.")
         XCTAssertEqual(CodeSheet(member: "linh", code: "c", rotate: true, ttlDays: 7).title, "New keys for linh")
     }

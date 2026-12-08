@@ -15,14 +15,14 @@ struct GeneralPane: View {
                     SettingsSectionHeader(title: "Startup & Menu Bar")
                     SettingsInsetCard {
                         SettingsInsetRow(
-                            title: "Open Handout Bar at login",
+                            title: "Open Handout at login",
                             subtitle: "Starts quietly in the menu bar with no Dock icon."
                         ) {
                             Toggle("", isOn: Binding(get: { store.openAtLogin }, set: store.setOpenAtLogin))
                                 .toggleStyle(.switch)
                                 .labelsHidden()
                                 .tint(t.info)
-                                .accessibilityLabel("Open Handout Bar at login")
+                                .accessibilityLabel("Open Handout at login")
                                 .accessibilityIdentifier("g-login")
                         }
                         SettingsInsetDivider()

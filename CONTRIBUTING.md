@@ -72,7 +72,7 @@ Tiers and commands: `docs/team/testing.md`. Proof files: `docs/verification/READ
 - A check that guards a claim comes with a negative control: break a copy on purpose and require the check to go red.
 - The suite never touches a real `launchctl`, `systemctl`, Keychain item or `op`. Keep the stubs first on `PATH`.
 
-### Swift (Handout Bar)
+### Swift (Handout app)
 
 - The app reads only through the CLI: `handout profiles --json` and the CLI's own verbs. It never touches the data folder directly and never sees a Cloudflare token.
 - A change to what the CLI prints must not break an app already shipped. `mac/compat-check.sh <tag>` decodes today's output with the sources of that tag.

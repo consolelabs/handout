@@ -4,7 +4,7 @@ The one entry page for a new teammate. It orders the docs, gives a status snapsh
 
 ## What this is
 
-- One product made of the CLI, the Worker and Handout Bar. The CLI (`bin/handout`) hands out a file, a folder or a dev server at a link on your own domain. The Worker, which the CLI deploys, serves links from a private R2 bucket when your machine is off. Handout Bar is a macOS menu bar app that sits on top of the CLI.
+- One product made of the CLI, the Worker and the Handout app. The CLI (`bin/handout`) hands out a file, a folder or a dev server at a link on your own domain. The Worker, which the CLI deploys, serves links from a private R2 bucket when your machine is off. The Handout app is a macOS menu bar app that sits on top of the CLI.
 - It was called `share` until recently. The command, the package and the docs are Handout now; `share` stays a working alias. A list of names did not change on purpose, because live installs depend on them: [development.md](development.md#names-kept-from-the-share-era).
 - The CLI is open source (MIT) and runs on the user's own Cloudflare account. Paid layers are being considered, none is built: [../product/DIRECTION.md](../product/DIRECTION.md).
 
@@ -19,9 +19,9 @@ The one entry page for a new teammate. It orders the docs, gives a status snapsh
 | Members: add, ls, sync, rm, purge, pause, resume, invite, rotate, renew, adopt, join, leave | `bin/handout` | built, released in v0.10.0 | SPEC-009; ADR-0009; PRs 57, 62, 75, 77 |
 | State groundwork: codes, step journal, roles, serve phase, `.health` | `bin/handout` | built, released in v0.10.0 | SPEC-010; PRs 54, 55, 56 |
 | Media-aware folder page | `bin/handout` | built, released in v0.10.0 | SPEC-011; PR 79 |
-| Handout Bar | `mac/` | built; the members tab, popover, settings window and all-links window are released in v0.10.0 | SPEC-003, SPEC-006; ADR-0003, ADR-0010; PRs 61, 65, 68, 76 |
+| Handout app | `mac/` | built; the members tab, popover, settings window and all-links window are released in v0.10.0 | SPEC-003, SPEC-006; ADR-0003, ADR-0010; PRs 61, 65, 68, 76 |
 | Landing page | `site/` | built on `main`, not in a release | PR 90; [../verification/landing-page.md](../verification/landing-page.md) |
-| Release and distribution | `bin/release`, `mac/release.sh` | built; newest tag v0.10.0; formula `handout` and cask `handout-bar` in `consolelabs/homebrew-tap`; new installs run `brew trust consolelabs/tap` first | [release.md](release.md) |
+| Release and distribution | `bin/release`, `mac/release.sh` | built; newest tag v0.10.0; formula `handout` and cask `handout` (named `handout-bar` through v0.10.0) in `consolelabs/homebrew-tap`; new installs run `brew trust consolelabs/tap` first | [release.md](release.md) |
 | The Handout rebrand | docs, CLI, formula, cask | released in v0.10.0; the tap is merged and lives in `consolelabs/homebrew-tap` | [release.md](release.md), section Homebrew names and migration |
 | Feature registry, roadmap, user journey | `docs/FEATURES.md`, `docs/product/` | built on `main`, not in a release | [../FEATURES.md](../FEATURES.md), [../product/ROADMAP.md](../product/ROADMAP.md), [../product/USER-JOURNEY.md](../product/USER-JOURNEY.md) |
 | Paid layers, hosted option, accounts | none | not started | [../product/DIRECTION.md](../product/DIRECTION.md) |
@@ -59,7 +59,7 @@ These are plans, not commitments. Detail and the open decisions: [../product/DIR
                                   |
                                   +--> a member's machine, through a Workers VPC binding
 
- Handout Bar --reads--> handout profiles --json  (it only calls the CLI)
+ Handout app --reads--> handout profiles --json  (it only calls the CLI)
 ```
 
 The CLI is one bash file that carries the Worker's JavaScript and deploys it. There is no server of ours in the path. The model, the config keys and the security rules are in [../how-it-works.md](../how-it-works.md).

@@ -13,7 +13,7 @@
 #   handout api-token [--cmd '<command>' | --check]   the Cloudflare API token --access needs: prefilled form + paste, or point at one you have
 #   handout admin-token --cmd '<command>' | --clear | --test [--json]   the command that prints the admin token (setup --r2, --no-r2, --purge)
 #   handout minter-token --cmd '<command>' | --clear | --test [--json]  the command that prints the minter token (member tokens)
-#   handout config ttl|storage_default [<value> | --unset]   the CLI defaults the Handout Bar's General tab writes; with no value, print it
+#   handout config ttl|storage_default [<value> | --unset]   the CLI defaults the Handout app's General tab writes; with no value, print it
 #   handout ls                  list shares: link, size, source, expiry
 #   handout refresh <id|link>   re-copy from the source path (same link)
 #   handout rm <id|link>        unpublish (moves the copy to the Trash)

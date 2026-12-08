@@ -1,6 +1,6 @@
 # Design guideline
 
-The look of Handout Bar, the SwiftUI and AppKit menu bar app in `mac/`, so a new screen needs no new decision (DSN-02). The values below are the ones the code holds. The code is the source: when this page and the code disagree, the code wins and this page is fixed in the same PR. The design pages the values came from, and the interaction table for every control, are in `docs/design/` (`share-bar-redesign.html`, `share-bar-interactions.md`).
+The look of Handout app, the SwiftUI and AppKit menu bar app in `mac/`, so a new screen needs no new decision (DSN-02). The values below are the ones the code holds. The code is the source: when this page and the code disagree, the code wins and this page is fixed in the same PR. The design pages the values came from, and the interaction table for every control, are in `docs/design/` (`share-bar-redesign.html`, `share-bar-interactions.md`).
 
 The app follows the macOS Human Interface Guidelines: system font, SF Symbols, the system light and dark appearances, standard menus and windows. It adds three things of its own: a token palette tuned for contrast, a state word beside every state color, and one rule that the app never classifies state itself (it shows what `handout state` and `handout profiles --json` say).
 

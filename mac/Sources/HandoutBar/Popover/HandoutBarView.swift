@@ -41,7 +41,7 @@ struct HandoutBarView: View {
         .onDrop(of: [.fileURL], delegate: PopoverDropDelegate(store: store))
         .onPreferenceChange(MoreFramesKey.self) { moreFrames = $0 }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Handout Bar")
+        .accessibilityLabel("Handout")
     }
 
     /// The popover grows to hold the row menu under its More button, as the design does, so

@@ -12,7 +12,7 @@ The suite runs on one machine with no credentials. It never reaches a live Cloud
 | Full suite | `bash tests/handout.sh` | once before the PR | about 26 minutes in one run; CI shards it |
 | Swift unit tests | `swift test --package-path mac` | a change in `mac/`, or in the JSON the CLI prints | minutes |
 | Compat check | `bash mac/compat-check.sh <tag>` | a change to `state` or `profiles --json` | minutes |
-| App screenshots | `bash mac/shots.sh <scenario> <step file>` | a change to what Handout Bar shows | needs Accessibility for your terminal |
+| App screenshots | `bash mac/shots.sh <scenario> <step file>` | a change to what the Handout app shows | needs Accessibility for your terminal |
 | Live legs | `tests/e2e.sh`, `e2e-r2.sh`, `e2e-tenant.sh`, `e2e-migrate.sh` | by hand, before a release that touches the area | needs a Cloudflare zone and token |
 
 Run the filtered suite while iterating and the full suite once before the PR, never per edit.
@@ -38,7 +38,7 @@ CI splits the suite into shards, one per line of `tests/ci/shards.txt` (a name a
 
 `node tests/worker.mjs` drives the real Worker, emitted from `bin/handout`, against in-memory bindings: path and record refusals, hits, expiry, the Access JWT check, member pointers. The suite runs it in its `worker` section when Node is on `PATH` (in CI a missing Node fails the run). It also builds an older Worker from a pinned commit to prove a new CLI and an old Worker still talk; that row skips when the commit is not fetched.
 
-## Handout Bar
+## Handout app
 
 `swift test --package-path mac` runs the unit tests of the core: decoding what the CLI prints, the menu model, the popover state. `mac/compat-check.sh <tag>` builds the core sources of a shipped release and decodes today's CLI output with them, so an app already installed keeps working against a newer CLI. `mac/shots.sh` starts the app against a fake CLI under `mac/Tests/fixtures/bin/`, replays real clicks through the Accessibility API, and saves a light and a dark screenshot. A step file marked `negative` is a negative control the runner expects to fail. Put screenshots a change owes under `docs/verification/`.
 

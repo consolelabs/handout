@@ -4,7 +4,7 @@ Everything technical that the root `README.md` leaves out: how the parts fit, ho
 
 ## How it works
 
-Four things make it work. `bin/handout` is one bash script (it must parse under macOS `/bin/bash` 3.2). It copies files into `~/share/pub`, writes a Caddyfile, talks to the Cloudflare API, and prints the link. `caddy` serves the tree on localhost. `cloudflared` carries it out through a named tunnel. On an R2 profile a Worker, whose JavaScript `bin/handout` carries inside itself and deploys, serves a private bucket instead. Handout Bar is a Swift menu bar app that only calls the CLI.
+Four things make it work. `bin/handout` is one bash script (it must parse under macOS `/bin/bash` 3.2). It copies files into `~/share/pub`, writes a Caddyfile, talks to the Cloudflare API, and prints the link. `caddy` serves the tree on localhost. `cloudflared` carries it out through a named tunnel. On an R2 profile a Worker, whose JavaScript `bin/handout` carries inside itself and deploys, serves a private bucket instead. The Handout app is a Swift menu bar app that only calls the CLI.
 
 ```
  your machine                                                       Cloudflare
@@ -17,7 +17,7 @@ Four things make it work. `bin/handout` is one bash script (it must parse under 
  |   caddy on 127.0.0.1:<port> <- cloudflared ----|--------------> | s.example.com            |
  |        ^                                       |                +--------------------------+
  |        | JSON: state, profiles --json          |
- | Handout Bar (Swift, mac/)                      |
+ | Handout app (Swift, mac/)                      |
  +------------------------------------------------+
 ```
 
@@ -31,7 +31,7 @@ How each part works, with the config keys and the security model: [../how-it-wor
 | `caddy`, `cloudflared`, `jq`, `curl` | running the CLI; the install script pulls them with Homebrew |
 | `shellcheck` | lint, the same as CI |
 | Node 22 | `tests/worker.mjs`, which drives the real Worker against in-memory bindings |
-| Swift 5.9 or newer on macOS 13 or newer | Handout Bar (`mac/Package.swift`) |
+| Swift 5.9 or newer on macOS 13 or newer | Handout app (`mac/Package.swift`) |
 | `pandoc`, `gh` | optional: markdown rendering, the private-repo warning; the suite runs its markdown checks only when pandoc is there |
 | A Cloudflare account, a zone, an API token | only for the live legs (`tests/e2e*.sh`) and for trying `setup` for real |
 
@@ -120,7 +120,7 @@ A new suite section must join exactly one shard, or `bash tests/ci/shard-check.s
 ```
 bin/handout               The CLI (one bash file), plus bin/release and bin/changelog
 install.sh                Dependencies and the symlink or download
-mac/                      Handout Bar: Swift package (Sources/HandoutBar, Sources/HandoutBarCore, Tests), build and release scripts
+mac/                      Handout app: Swift package (Sources/HandoutBar, Sources/HandoutBarCore, Tests), build and release scripts
 tests/                    handout.sh (the suite), members.sh (sourced by it), worker.mjs, e2e*.sh (live), ci/ (shards)
 demo/                     README GIF tapes and the team-guide sample
 site/                     The landing page: static, no build; `bash site/check.sh` checks it

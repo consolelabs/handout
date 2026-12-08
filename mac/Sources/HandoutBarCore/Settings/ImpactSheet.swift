@@ -251,7 +251,7 @@ public struct CodeSheet: Sendable, Equatable {
     public let title: String
     public let body: String
     public let code: String
-    public let note = "Handout Bar shows the code only now. If it is lost, send a new one."
+    public let note = "Handout shows the code only now. If it is lost, send a new one."
 
     public init(member: String, code: String, rotate: Bool, ttlDays: Int) {
         title = rotate ? "New keys for \(member)" : "Invite code for \(member)"
