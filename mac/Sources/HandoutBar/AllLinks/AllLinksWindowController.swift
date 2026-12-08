@@ -2,11 +2,15 @@ import AppKit
 import HandoutBarCore
 import SwiftUI
 
-/// Owns the one All links window: 620 pt wide, the surface painted on its root like Settings.
-/// `AppRouter.openAllLinks()` opens it; the status item controller hands it the popover's store.
+/// Owns the one All links window: resizable (>= 780 pt wide, default 860 x 600), the surface
+/// painted on its root like Settings. `AppRouter.openAllLinks()` opens it; the status item
+/// controller hands it the popover's store.
 @MainActor
 final class AllLinksWindowController: NSObject, NSWindowDelegate {
     static let shared = AllLinksWindowController()
+
+    static let defaultSize = NSSize(width: 860, height: 600)
+    static let minSize = NSSize(width: 780, height: 460)
 
     private(set) var store: AllLinksStore?
     private var window: NSWindow?
@@ -22,8 +26,12 @@ final class AllLinksWindowController: NSObject, NSWindowDelegate {
     }
 
     func show() {
+        show(initialFilter: .all)
+    }
+
+    func show(initialFilter: AllLinksStatusFilter) {
         guard let store else { return }
-        store.opened()
+        store.opened(initialFilter: initialFilter)
         let window = ensureWindow(store)
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
@@ -36,12 +44,13 @@ final class AllLinksWindowController: NSObject, NSWindowDelegate {
     private func ensureWindow(_ store: AllLinksStore) -> NSWindow {
         if let window { return window }
         let hosting = NSHostingController(rootView: AllLinksView(store: store))
-        hosting.sizingOptions = [.preferredContentSize]
         let window = NSWindow(contentViewController: hosting)
-        window.styleMask = [.titled, .closable, .fullSizeContentView]
+        window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.title = "All links"
+        window.minSize = Self.minSize
+        window.setContentSize(Self.defaultSize)
         window.isReleasedWhenClosed = false
         window.isMovableByWindowBackground = true
         window.backgroundColor = NSColor(name: nil) { appearance in
