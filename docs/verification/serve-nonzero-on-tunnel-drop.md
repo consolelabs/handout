@@ -76,6 +76,50 @@ Output:
 Verdict: PASS
 ```
 
+```
+Command: bash scripts/check-owners.sh && bash scripts/secret-scan.sh && bash scripts/check-no-tenant-leak.sh && bash scripts/check-features-sync.sh && BASE_SHA="$(git merge-base origin/HEAD HEAD)" HEAD_SHA="$(git rev-parse HEAD)" PR_TITLE='fix(serve): keep login service alive on exit and test tunnel drop' PR_BODY='no-board-row: Watchkeeper Alert 3705 / item 854 production incident fix' bash scripts/pr-shape.sh && shellcheck --severity=warning scripts/*.sh .githooks/pre-commit .githooks/pre-push
+Exit: 0
+Output:
+owners: 18 paths, all have a row
+secret-scan: 1086 tracked files, no secret found
+check-no-tenant-leak: PASS (1076 tracked files, 0 leaks)
+features-sync: PASS (37 rows, 36 shipped, 0 package reminder(s))
+pr-shape: 0 failed
+Verdict: PASS
+```
+
+```
+Command: swift test --package-path mac
+Exit: 0
+Output:
+Executed 521 tests, with 0 failures (0 unexpected) in 10.422 (10.452) seconds
+Verdict: PASS
+```
+
+```
+Command: HANDOUT_TEST_PORT_BASE=46100 bash tests/ci/run-shard.sh chain
+Exit: 0
+Output:
+1950 checks, PASS (filtered by HANDOUT_TEST_ONLY: 79 sections ran, the rest skipped)
+Verdict: PASS
+```
+
+```
+Command: HANDOUT_TEST_PORT_BASE=46200 bash tests/ci/run-shard.sh members-a </dev/null
+Exit: 0
+Output:
+193 checks, PASS (filtered by HANDOUT_TEST_ONLY: 7 sections ran, the rest skipped)
+Verdict: PASS
+```
+
+```
+Command: HANDOUT_TEST_PORT_BASE=46300 bash tests/ci/run-shard.sh members-b
+Exit: 0
+Output:
+215 checks, PASS (filtered by HANDOUT_TEST_ONLY: 17 sections ran, the rest skipped)
+Verdict: PASS
+```
+
 ## Negative control
 
 1. Revert `bin/handout` to `origin/main` (restoring `KeepAlive.SuccessfulExit=false` and `Restart=on-failure`):
