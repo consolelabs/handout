@@ -378,6 +378,187 @@ cy_up; t0=$SECONDS; cy stop >/dev/null 2>&1; rc="$(cy_end)"
 check "stop still ends serve at once, with exit 0 and no Caddy left" "0 stopped 1 0" "$rc $(jq -r .code "$CY/root/.serve-exit" 2>/dev/null) $((SECONDS - t0 < 5 ? 1 : 0)) $(curl -s -o /dev/null "http://127.0.0.1:$CY_PORT/" && echo 1 || echo 0)"
 fi
 
+if section "serve: tunnel drop and service KeepAlive"; then
+TD="$WORK/td"; TD_PORT=$((base + 94)); mkdir -p "$TD/bin" "$TD/home" "$TD/home-linux" "$TD/darwin-bin" "$TD/linux-bin"
+td_real_uname="$(command -v uname)"
+cat >"$TD/bin/cloudflared" <<'EOF'
+#!/bin/bash
+m=""; prev=""; for a in "$@"; do [[ $prev == --metrics ]] && m=$a; prev=$a; done
+case "${TD_CFD_MODE:-stay}" in
+  stay) exec caddy respond --listen "$m" ;;
+  unready) exec sleep 120 ;;
+  exit0|exit1)
+    caddy respond --listen "$m" >/dev/null 2>&1 &
+    cp=$!
+    trap 'kill "$cp" 2>/dev/null || true; wait "$cp" 2>/dev/null || true; exit 0' TERM INT
+    while [[ ! -f ${TD_DROP:?} ]]; do sleep 0.1; done
+    kill "$cp" 2>/dev/null || true
+    wait "$cp" 2>/dev/null || true
+    echo "ERR no more connections active and exiting" >&2
+    [[ $TD_CFD_MODE == exit0 ]] && exit 0
+    exit 1 ;;
+esac
+EOF
+# shellcheck disable=SC2016 # literal $@ inside generated stub script
+printf '#!/bin/bash\n[[ ${1:-} == -s ]] && { echo Darwin; exit 0; }\nexec %s "$@"\n' "$td_real_uname" >"$TD/darwin-bin/uname"
+cat >"$TD/darwin-bin/launchctl" <<'EOF'
+#!/bin/bash
+echo "$*" >>"${TD_SVC_LOG:?}"
+[[ $1 == print ]] && exit 1
+exit 0
+EOF
+# shellcheck disable=SC2016 # literal $@ inside generated stub script
+printf '#!/bin/bash\n[[ ${1:-} == -s ]] && { echo Linux; exit 0; }\nexec %s "$@"\n' "$td_real_uname" >"$TD/linux-bin/uname"
+cat >"$TD/linux-bin/systemctl" <<'EOF'
+#!/bin/bash
+echo "$*" >>"${TD_SYSD_LOG:?}"
+exit 0
+EOF
+chmod +x "$TD/bin/cloudflared" "$TD/darwin-bin/uname" "$TD/darwin-bin/launchctl" "$TD/linux-bin/uname" "$TD/linux-bin/systemctl"
+td() {
+  local prefix=()
+  # Background subshells in non-interactive scripts inherit SIGINT=SIG_IGN; restore SIG_DFL for serve so SIGINT tests exercise Ctrl-C delivery.
+  # shellcheck disable=SC2016 # literal perl code, not shell expansion
+  [[ ${1:-} == serve ]] && prefix=(perl -e '$SIG{INT} = "DEFAULT"; exec @ARGV')
+  "${prefix[@]+"${prefix[@]}"}" env -u SHARE_HOSTNAME -u HANDOUT_HOSTNAME -u XDG_CONFIG_HOME \
+    HOME="${TD_HOME:-$TD/home}" HANDOUT_ROOT="$TD/root" HANDOUT_CONFIG_DIR="$TD/config" \
+    HANDOUT_HOSTS="${h%%.*}" HANDOUT_PORT="$TD_PORT" HANDOUT_TUNNEL=1 \
+    HANDOUT_LIVE_CHECK=0 HANDOUT_SERVICE_LABEL="td-selftest-$$" \
+    PATH="${TD_PATH:-$TD/bin:$PATH}" bash "${TD_SH:-$SH}" "$@"
+}
+td_state() { td state 2>/dev/null | jq -r '"\(.serve.phase) \(.ready)"'; }
+td_up() { # td_up <mode>: start serve in background and wait until ready
+  local _ p
+  rm -rf "$TD/root" "$TD/config" "$TD/rc" "$TD/drop" "$TD/serve.out"
+  mkdir -p "$TD/root" "$TD/config"
+  printf '%s\n' hostname=td.example.test tunnel_id=tid-td "token_cmd=echo tdtok" >"$TD/config/config"
+  ( TD_CFD_MODE="$1" TD_DROP="$TD/drop" td serve >"$TD/serve.out" 2>&1; echo $? >"$TD/rc" ) &
+  td_bg=$!
+  for _ in $(seq 1 100); do
+    grep -q '^serving ' "$TD/serve.out" 2>/dev/null && [[ "$(td_state)" == "serving true" ]] && break
+    sleep 0.1
+  done
+  sleep 0.3
+  td_pid="$(cat "$TD/root/serve.pid" 2>/dev/null || true)"
+  td_cf=""
+  if [[ -n $td_pid ]]; then
+    for p in $(pgrep -P "$td_pid" 2>/dev/null || true); do
+      case "$(ps -o command= -p "$p" 2>/dev/null || true)" in
+        *"caddy respond"*|*cloudflared*) td_cf=$p ;;
+      esac
+    done
+  fi
+}
+td_end() {
+  local _
+  for _ in $(seq 1 80); do [[ -s $TD/rc ]] && break; sleep 0.1; done
+  if [[ -s $TD/rc ]]; then
+    wait "${td_bg:-}" 2>/dev/null || true
+    cat "$TD/rc"
+  else
+    [[ -n ${td_pid:-} ]] && kill "${td_pid:-}" 2>/dev/null || true
+    wait "${td_bg:-}" 2>/dev/null || true
+    echo running
+  fi
+}
+
+td_up exit0
+check "tunnel drop (exit 0): serve starts ready with cloudflared child" "serving true 1" "$(td_state) $([[ -n $td_cf ]] && echo 1 || echo 0)"
+: >"$TD/drop"
+rc="$(td_end)"
+check "tunnel drop (exit 0): serve exits non-zero, records cloudflared_died, stops Caddy and pidfile" "1 cloudflared_died 0 0" \
+  "$([[ $rc =~ ^[1-9][0-9]*$ ]] && echo 1 || echo "$rc") $(jq -r .code "$TD/root/.serve-exit" 2>/dev/null || echo none) $(curl -s -o /dev/null "http://127.0.0.1:$TD_PORT/" && echo 1 || echo 0) $([[ -e $TD/root/serve.pid ]] && echo 1 || echo 0)"
+
+# shellcheck disable=SC2016 # literal $wrc in sed pattern
+sed 's/\[\[ \$wrc != 0 \]\] || wrc=1/:/' "$SH" >"$TD/bin/handout-no-guard"
+check "negative control: mutation drops the exit-0 guard" "1" "$(cmp -s "$SH" "$TD/bin/handout-no-guard" && echo 0 || echo 1)"
+TD_SH="$TD/bin/handout-no-guard" td_up exit0
+: >"$TD/drop"
+rc="$(td_end)"
+unset TD_SH
+check "negative control: without the guard, cloudflared exit 0 returns 0 from serve" "0" "$rc"
+
+td_up exit1
+: >"$TD/drop"
+rc="$(td_end)"
+check "tunnel drop (exit 1): serve exits non-zero, records cloudflared_died, stops Caddy" "1 cloudflared_died 0" \
+  "$([[ $rc =~ ^[1-9][0-9]*$ ]] && echo 1 || echo "$rc") $(jq -r .code "$TD/root/.serve-exit" 2>/dev/null || echo none) $(curl -s -o /dev/null "http://127.0.0.1:$TD_PORT/" && echo 1 || echo 0)"
+
+td_up stay
+kill -9 "$td_cf" 2>/dev/null || true
+rc="$(td_end)"
+check "tunnel drop (SIGKILL): serve exits non-zero, records cloudflared_died, stops Caddy" "1 cloudflared_died 0" \
+  "$([[ $rc =~ ^[1-9][0-9]*$ ]] && echo 1 || echo "$rc") $(jq -r .code "$TD/root/.serve-exit" 2>/dev/null || echo none) $(curl -s -o /dev/null "http://127.0.0.1:$TD_PORT/" && echo 1 || echo 0)"
+
+td_up stay
+t0=$SECONDS
+kill -INT "$td_pid"
+rc="$(td_end)"
+check "deliberate SIGINT: serve exits 0 quickly and reaps Caddy, metrics, pidfile" "0 1 0 0 0" \
+  "$rc $((SECONDS - t0 < 5 ? 1 : 0)) $(curl -s -o /dev/null "http://127.0.0.1:$TD_PORT/" && echo 1 || echo 0) $(curl -s -o /dev/null "http://127.0.0.1:$((TD_PORT + 1))/ready" && echo 1 || echo 0) $([[ -e $TD/root/serve.pid ]] && echo 1 || echo 0)"
+
+td_up stay
+t0=$SECONDS
+kill -TERM "$td_pid"
+rc="$(td_end)"
+check "deliberate SIGTERM: serve exits 0 quickly and reaps Caddy, metrics, pidfile" "0 1 0 0 0" \
+  "$rc $((SECONDS - t0 < 5 ? 1 : 0)) $(curl -s -o /dev/null "http://127.0.0.1:$TD_PORT/" && echo 1 || echo 0) $(curl -s -o /dev/null "http://127.0.0.1:$((TD_PORT + 1))/ready" && echo 1 || echo 0) $([[ -e $TD/root/serve.pid ]] && echo 1 || echo 0)"
+
+rm -rf "$TD/root" "$TD/config" "$TD/rc" "$TD/serve.out"
+mkdir -p "$TD/root" "$TD/config"
+printf '%s\n' hostname=td.example.test tunnel_id=tid-td "token_cmd=echo tdtok" >"$TD/config/config"
+printf '{"code":"cloudflared_died","at":1}\n' >"$TD/root/.serve-exit"
+( TD_CFD_MODE=unready td serve >"$TD/serve.out" 2>&1; echo $? >"$TD/rc" ) &
+td_bg=$!
+for _ in $(seq 1 100); do grep -q '^serving ' "$TD/serve.out" 2>/dev/null && [[ -f $TD/root/serve.pid ]] && break; sleep 0.1; done
+sleep 0.3
+td_pid="$(cat "$TD/root/serve.pid")"
+t0=$SECONDS
+kill -TERM "$td_pid"
+rc="$(td_end)"
+check "SIGTERM during stale .serve-exit poll: exits 0 promptly and reaps Caddy" "0 1 0" \
+  "$rc $((SECONDS - t0 < 4 ? 1 : 0)) $(curl -s -o /dev/null "http://127.0.0.1:$TD_PORT/" && echo 1 || echo 0)"
+
+rm -rf "$TD/root" "$TD/config"
+mkdir -p "$TD/root" "$TD/config"
+printf '%s\n' hostname=td.example.test tunnel_id=tid-td "token_cmd=echo tdtok" >"$TD/config/config"
+: >"$TD/svc.log"
+TD_SVC_LOG="$TD/svc.log" TD_PATH="$TD/darwin-bin:$TD/bin:$PATH" td service install >/dev/null 2>&1 || true
+unset TD_SVC_LOG TD_PATH
+plist="$TD/home/Library/LaunchAgents/td-selftest-$$.plist"
+plint="skip"; ! command -v plutil >/dev/null 2>&1 || { plutil -lint "$plist" >/dev/null 2>&1 && plint=0 || plint=1; }
+check "LaunchAgent plist sets KeepAlive=true, drops SuccessfulExit/Crashed, keeps ThrottleInterval=30" "1 1 0 0 1" \
+  "$([[ -f $plist ]] && echo 1 || echo 0) $(grep -c '<key>KeepAlive</key><true/>' "$plist" || true) $(grep -c 'SuccessfulExit' "$plist" || true) $(grep -c 'Crashed' "$plist" || true) $(grep -c '<key>ThrottleInterval</key><integer>30</integer>' "$plist" || true)"
+[[ $plint == skip ]] || check "LaunchAgent plist passes plutil -lint" "0" "$plint"
+: >"$TD/svc.log"
+td_up stay
+TD_SVC_LOG="$TD/svc.log" TD_PATH="$TD/darwin-bin:$TD/bin:$PATH" td stop >/dev/null 2>&1
+stop_rc=$?
+unset TD_SVC_LOG TD_PATH
+rc="$(td_end)"
+check "stop with installed plist calls launchctl bootout, exits 0, records stopped, stops Caddy" "0 1 0 stopped 0" \
+  "$stop_rc $(grep -c "^bootout gui/[0-9]*/td-selftest-$$\$" "$TD/svc.log" || true) $rc $(jq -r .code "$TD/root/.serve-exit" 2>/dev/null || echo none) $(curl -s -o /dev/null "http://127.0.0.1:$TD_PORT/" && echo 1 || echo 0)"
+
+rm -rf "$TD/root" "$TD/config" "$TD/home-linux"
+mkdir -p "$TD/root" "$TD/config" "$TD/home-linux"
+printf '%s\n' hostname=td.example.test tunnel_id=tid-td "token_cmd=echo tdtok" >"$TD/config/config"
+: >"$TD/sysd.log"
+TD_HOME="$TD/home-linux" TD_SYSD_LOG="$TD/sysd.log" TD_PATH="$TD/linux-bin:$TD/bin:$PATH" td service install >/dev/null 2>&1 || true
+unset TD_HOME TD_SYSD_LOG TD_PATH
+unit="$TD/home-linux/.config/systemd/user/td-selftest-$$.service"
+check "systemd unit sets Restart=always, drops Restart=on-failure, keeps RestartSec=30" "1 1 0 1" \
+  "$([[ -f $unit ]] && echo 1 || echo 0) $(grep -cx 'Restart=always' "$unit" || true) $(grep -cx 'Restart=on-failure' "$unit" || true) $(grep -cx 'RestartSec=30' "$unit" || true)"
+: >"$TD/sysd.log"
+TD_HOME="$TD/home-linux" td_up stay
+unset TD_HOME
+TD_HOME="$TD/home-linux" TD_SYSD_LOG="$TD/sysd.log" TD_PATH="$TD/linux-bin:$TD/bin:$PATH" td stop >/dev/null 2>&1
+stop_rc=$?
+unset TD_HOME TD_SYSD_LOG TD_PATH
+rc="$(td_end)"
+check "stop with installed unit calls systemctl stop, exits 0, records stopped, stops Caddy" "0 1 0 stopped 0" \
+  "$stop_rc $(grep -cx -- "--user stop td-selftest-$$.service" "$TD/sysd.log" || true) $rc $(jq -r .code "$TD/root/.serve-exit" 2>/dev/null || echo none) $(curl -s -o /dev/null "http://127.0.0.1:$TD_PORT/" && echo 1 || echo 0)"
+fi
+
 if section "host links: expiry never waits for Cloudflare"; then
 # An expired --host link once stayed public while Cloudflare refused the DNS delete, which it always does for a login cert.
 hl_fresh
@@ -3019,6 +3200,9 @@ if [[ -s $main_bin ]]; then
   # SPEC-009 TASK-0b: the Caddyfile serves listed rows only; that change is checked here, then normalized out of the byte diff below
   check "row 1: the Caddyfile changes only by listed rows, the 404 catch-all and X-Share-Served" "c0a011 c0a012|1|1" \
     "$(sed -n 's/^	@s\([0-9a-f]*\) path .*/\1/p' "$WORK/compat-new/Caddyfile" | sort | tr '\n' ' ' | sed 's/ $//')|$(grep -c '^		respond "no such link (it may have expired or been removed)" 404$' "$WORK/compat-new/Caddyfile")|$(grep -c '^	header X-Share-Served "caddy"$' "$WORK/compat-new/Caddyfile")"
+  if compgen -G "$WORK/compat-new/*.plist" >/dev/null; then
+    check "row 1: KeepAlive is unconditionally true in the new plist" "0" "$(grep -q '<key>KeepAlive</key><true/>' "$WORK/compat-new"/*.plist; echo $?)"
+  fi
   caddy_norm() { # caddy_norm <file>: the Caddyfile without the listed-row handles, the X-Share-Served header, or the catch-all's body (old: the whole pub tree; new: 404)
     awk '/^	header X-Share-Served "caddy"$/ {next}
       /^	@(s[0-9a-f]+|probe) path / {next}
@@ -3049,6 +3233,10 @@ if [[ -s $main_bin ]]; then
     # their own order instead of resolving each tool from a fixed list, so a plist's baked PATH value
     # reorders even though the directory set is the same; normalize it like the binary's own path above
     find "$WORK/compat-$c" -name '*.plist' -exec sed -i.bak -E 's#(<key>PATH</key><string>)[^<]*(</string>)#\1PATH\2#' {} + 2>/dev/null
+    # another allowed difference: KeepAlive is now unconditionally true (Restart=always on Linux) so
+    # an external SIGTERM trapped into exit 0 still restarts while the service is loaded
+    find "$WORK/compat-$c" -name '*.plist' -exec sed -i.bak -E 's#<key>KeepAlive</key>(<true/>|<dict><key>SuccessfulExit</key><false/></dict>)#<key>KeepAlive</key>KEEPALIVE#' {} + 2>/dev/null
+    find "$WORK/compat-$c" -name '*.service' -exec sed -i.bak -E 's#^Restart=(always|on-failure)$#Restart=RESTART#' {} + 2>/dev/null
     find "$WORK/compat-$c" -name '*.bak' -delete 2>/dev/null
     rm -f "$WORK/compat-$c/ls.out.bak"
   done
