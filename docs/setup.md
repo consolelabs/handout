@@ -77,7 +77,7 @@ Setup installs a per-user service that runs `handout serve`, so links come back 
 | | macOS | Linux |
 |---|---|---|
 | Kind | launchd agent `foundation.d.share` | systemd user unit `foundation.d.share.service` |
-| Restarts | after a crash (30 s throttle) | after a failure (30 s) |
+| Restarts | always while loaded (30 s throttle) | always while active (30 s) |
 | Log | `~/share/serve.log` | the user journal: `journalctl --user -u foundation.d.share` |
 
 `handout stop` stops it until the next login; `handout start` brings it back now. `handout service uninstall` removes it, and `handout service install` adds it again. On Linux, the service runs only while you are logged in unless you enable lingering (`loginctl enable-linger`).

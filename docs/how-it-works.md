@@ -47,7 +47,7 @@
 
 `handout setup --quick` writes `mode=quick` instead of a hostname and tunnel id. In that mode `handout serve` runs `cloudflared tunnel --url http://127.0.0.1:<port>` (no token, no DNS, no account) and scrapes the random `https://<x>.trycloudflare.com` URL out of `cloudflared.log` into `quick.url`; links and `status` read the hostname from there. The URL is new on every serve start, so `--host` is refused and old links die. Caddy, `index.tsv`, live shares, and the folder index behave identically.
 
-With the service installed, launchd (macOS) or systemd (Linux) starts `handout serve` at login and restarts it after a crash. `handout start` and `handout stop` load and unload the service. Without it, `handout start` runs `handout serve` under `nohup`, and `handout stop` sends it SIGTERM. Either way, the exit trap stops caddy, cloudflared, and the prune loop together.
+With the service installed, launchd (macOS) or systemd (Linux) starts `handout serve` at login and restarts it after any unexpected exit. `handout start` and `handout stop` load and unload the service. Without it, `handout start` runs `handout serve` under `nohup`, and `handout stop` sends it SIGTERM. Either way, the exit trap stops caddy, cloudflared, and the prune loop together.
 
 The launchd agent's first program argument is the CLI script itself, so the macOS Login Items list shows the tool's own name rather than a generic shell. Its `PATH` holds the directories of caddy, cloudflared, and the other tools, because launchd starts agents with a minimal `PATH`.
 

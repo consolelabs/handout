@@ -2433,7 +2433,7 @@ caddy_reload() { # apply Caddyfile changes over the admin socket; a failure warn
   fi
 }
 
-serve_child_alive() { kill -0 "$1" 2>/dev/null && [[ $(ps -o stat= -p "$1" 2>/dev/null) != Z* ]]; }   # kill -0 alone answers yes for an unreaped child
+serve_child_alive() { kill -0 "$1" 2>/dev/null && [[ $(ps -o stat= -p "$1" 2>/dev/null) != *Z* ]]; }   # kill -0 alone answers yes for an unreaped child
 serve_up() { serve_child_alive "$caddy_pid" && { [[ -z $tunnel_pid ]] || serve_child_alive "$tunnel_pid"; }; }   # every child serve needs
 serve_ready() { # serve_ready: the links answer: Caddy's port with /ready of the tunnel, or with the quick URL in quick mode; nothing is asked without a tunnel
   [[ $tunnel == 1 ]] || return 0
@@ -2548,7 +2548,7 @@ cmd_serve() {
       qu="$(tail -n "+$((loglines + 1))" "$root/cloudflared.log" 2>/dev/null | grep -oE 'https://[a-z0-9.-]+\.trycloudflare\.com' | head -1 || true)"
       [[ -n $qu ]] && break
       # kill -0 alone lies for an unreaped child (zombie): check the state too
-      if ! kill -0 "$tunnel_pid" 2>/dev/null || [[ $(ps -o stat= -p "$tunnel_pid" 2>/dev/null) == Z* ]]; then
+      if ! kill -0 "$tunnel_pid" 2>/dev/null || [[ $(ps -o stat= -p "$tunnel_pid" 2>/dev/null) == *Z* ]]; then
         die_code cloudflared_died "cloudflared died before printing a URL; see $root/cloudflared.log" "$me status"
       fi
       sleep 0.2
@@ -2561,23 +2561,25 @@ cmd_serve() {
   fi
   # Wait for the children, so the next serve never meets a dying cloudflared still answering /ready.
   sleep 1
-  kill -0 "$caddy_pid" 2>/dev/null || die_code caddy_failed "caddy failed to start, see $root/caddy.log" "$me status"
+  serve_child_alive "$caddy_pid" || die_code caddy_failed "caddy failed to start, see $root/caddy.log" "$me status"
   local display="${host_name:-127.0.0.1:$port}" wrc=0
   [[ $mode == quick ]] && display="$(serving_host)"
   echo "serving $pub on $display (pid $$)"
   if [[ -f $root/.serve-exit ]]; then   # a stale record goes only once this serve really answers, never at start (DEC-26)
-    local polls=0
+    local polls=0 nap=0.5
     while serve_up; do
       if serve_ready; then rm -f "$root/.serve-exit"; break; fi
-      polls=$((polls + 1)); if [[ $polls -lt 20 ]]; then sleep 0.5; else sleep 5; fi   # a tunnel still down after 10 s is polled less often
+      polls=$((polls + 1)); nap=0.5; [[ $polls -lt 20 ]] || nap=5   # a tunnel still down after 10 s is polled less often
+      sleep "$nap" >/dev/null 2>&1 & nap_pid=$!; wait "$nap_pid" || true
     done
+    nap_pid=""
   fi
   while serve_up; do sleep 2 >/dev/null 2>&1 & nap_pid=$!; wait "$nap_pid" || true; done   # bash 3.2 has no wait -n; a sleep waited on as a job lets stop's TERM in at once
   nap_pid=""
   # a child's death is not a die: record which one went (stop's TERM exits through the trap and never reaches here)
-  if serve_child_alive "$caddy_pid"; then wait "$tunnel_pid" || wrc=$?; serve_exit_write cloudflared_died
+  if [[ -n $tunnel_pid ]] && serve_child_alive "$caddy_pid"; then wait "$tunnel_pid" || wrc=$?; serve_exit_write cloudflared_died
   else wait "$caddy_pid" || wrc=$?; serve_exit_write caddy_failed; fi
-  [[ $wrc != 0 ]] || wrc=1   # a child that ends by itself with 0 still took the links down, and the service restarts only a failed serve
+  [[ $wrc != 0 ]] || wrc=1   # a child that ends by itself with 0 still took the links down; exit non-zero for callers and legacy plists
   return "$wrc"
 }
 
@@ -2656,7 +2658,7 @@ svc_install() {
 	<key>Label</key><string>$svc_label</string>
 	<key>ProgramArguments</key><array><string>$(xml "$self")</string><string>serve</string></array>
 	<key>RunAtLoad</key><true/>
-	<key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+	<key>KeepAlive</key><true/>
 	<key>ThrottleInterval</key><integer>30</integer>
 	<key>EnvironmentVariables</key><dict>
 		<key>PATH</key><string>$(xml "$(svc_path)")</string>
@@ -2682,7 +2684,7 @@ After=network-online.target
 [Service]
 ExecStart="$self" serve
 Environment="PATH=$(svc_path)" "HANDOUT_CONFIG_DIR=$config_dir" "SHARE_CONFIG_DIR=$config_dir" "HANDOUT_ROOT=$root" "SHARE_ROOT=$root"$unit_env
-Restart=on-failure
+Restart=always
 RestartSec=30
 
 [Install]
