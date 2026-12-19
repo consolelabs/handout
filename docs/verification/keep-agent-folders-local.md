@@ -1,6 +1,6 @@
 # Proof of done: keep agent folders local
 
-Branch `chore/sync-repokit`. Harness, scripts and docs only. No CLI or app code changed. Repokit sync from v0.2.0 to v0.12.1: the agent folders stay on disk and leave git, team files move under `docs/`, and `check.sh` accepts `--static` for the new pre-push hook.
+Branch `chore/sync-repokit`. Harness, scripts and docs only. No CLI or app code changed. Repokit sync from v0.2.0 to v0.12.2: the agent folders stay on disk and leave git, team files move under `docs/`, and `check.sh` accepts `--static` for the new pre-push hook.
 
 ## Root tree
 
@@ -30,7 +30,7 @@ Verdict: PASS
 ```
 
 ```
-Command: repokit check   (repokit v0.12.1, fresh clone after repokit sync)
+Command: repokit check   (repokit v0.12.2, fresh clone after repokit sync)
 Exit: 0
 Output:
 Level: M2 enforced
@@ -49,26 +49,47 @@ A fresh clone of this branch, moved to a side branch so sync could run.
 Command: repokit sync
 Exit: 0
 Output:
-repokit sync (v0.12.1 -> v0.12.1): 0 files to change
-(18 local agent files written, lists cut)
-Updated 18 local agent file(s) on disk. Nothing in git changed.
+repokit sync (v0.12.2 -> v0.12.2): 0 files to change
+Updated 19 local agent file(s) on disk. Nothing in git changed.
 --- head same: yes  lock same: yes
+(second run) repokit sync (v0.12.2 -> v0.12.2): 0 files to change
+Nothing to sync.
 Verdict: PASS
 ```
 
 ## CI pin
 
-The synced workflow installs repokit 0.11.0. That binary rejects the `agent_files` and `changelog_dir` keys, so `kit.toml` leaves both unset and takes the defaults.
+The synced workflows install repokit 0.12.1, which accepts `agent_files` and `changelog_dir`. The gate runs over the real diff of this branch, from the merge base to HEAD.
 
 ```
-Command: bash scripts/doc-gate.sh   (repokit 0.11.0 on PATH, both keys set in kit.toml)
+Command: repokit doc-check --changed <merge base>..HEAD   (repokit 0.12.1, the CI pin)
+Exit: 0
+Output:
+doc-check: 0 blocking, 0 warnings (353 refs, 10 anchors, 0 targets)
+Verdict: PASS
+```
+
+`pr-shape.sh`, `secret-scan.sh`, `check-no-private-data.sh`, `check-owners.sh` and `doc-gate.sh` exit 0 with 0.12.1 on PATH.
+
+The older pin rejects the new keys, so the pin bump is required:
+
+```
+Command: bash scripts/doc-gate.sh   (repokit 0.11.0 on PATH)
 Exit: 2
 Output:
 repokit: doc-check: kit.toml: unknown key repo.agent_files, repo.changelog_dir
 Verdict: RED, as expected
 ```
 
-With the keys removed, `pr-shape.sh`, `secret-scan.sh`, `check-no-private-data.sh`, `check-no-tenant-leak.sh` and `doc-gate.sh` exit 0 under both 0.11.0 and 0.12.1.
+The gate also caught dead path refs in the member goal records while they sat under `docs/briefs/`. They now sit under `docs/implementation-notes/`, a dated-record folder the gate skips, with their text unchanged.
+
+```
+Command: repokit doc-check --changed <merge base>..<commit before the move>   (repokit 0.12.1)
+Exit: 1
+Output:
+doc-check: 7 blocking, 0 warnings (390 refs, 10 anchors, 0 targets)
+Verdict: RED, as expected
+```
 
 ## Negative control
 
@@ -102,4 +123,5 @@ Verdict: PASS
 
 - `bash scripts/check.sh` as one command: a local agent guard refuses it because the script prints a push hint. Its steps ran one by one.
 - `swift test` and the bash suite: not run locally. No app or CLI code changed. CI runs what the diff can affect.
+- `shellcheck`, `/bin/bash -n` and the shard check were not rerun after the pin bump: no script or test changed since.
 - The new `repokit.yml` and `repokit-docs.yml`: they run from the default branch, so they take effect after the merge.
