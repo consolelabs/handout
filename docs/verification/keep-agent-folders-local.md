@@ -119,6 +119,29 @@ Output:
 Verdict: PASS
 ```
 
+## Weekly docs workflow
+
+The new `repokit-docs.yml` runs `repokit doc precheck` every week. It needs a `[docs.engine]` table and `.repokit/doc-state.json`, both written by `repokit doc stamp --init`. Exit codes of the command: 0 work needed, 1 nothing to do, 2 error.
+
+```
+Command: the run block of the "Run doc precheck" step   (repokit 0.12.1, this branch, and again after a simulated squash merge)
+Exit: 0
+Output:
+doc precheck: quiet (nothing to sync)
+(GITHUB_OUTPUT holds wake=false)
+Verdict: PASS
+```
+
+```
+Command: the same step at 7f03510, before the stamp
+Exit: 2
+Output:
+repokit: doc precheck: no [docs.engine] table in kit.toml; run repokit doc stamp --init
+Verdict: RED, as expected
+```
+
+With the stamp in place, a second `repokit sync` in a fresh clone makes no commit and leaves `lock.toml` and `doc-state.json` unchanged, `doc-check` over the branch diff reports 0 blocking, and `repokit check` passes 33 of 33.
+
 ## Not proven
 
 - `bash scripts/check.sh` as one command: a local agent guard refuses it because the script prints a push hint. Its steps ran one by one.
