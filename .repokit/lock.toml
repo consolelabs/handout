@@ -1,4 +1,4 @@
-version = "v0.12.1"
+version = "v0.12.2"
 changelog_dir = ".changes/"
 
 [[file]]
@@ -61,7 +61,8 @@ changelog_dir = ".changes/"
 
 [[file]]
   path = ".claude/settings.json"
-  status = "kept"
+  status = "local"
+  digest = "sha256:e7c4906fc767616486c903ba655054f06b87c227c0c4014c017e695a0632d845"
 
 [[file]]
   path = ".claude/skills/repokit-adopt/SKILL.md"
