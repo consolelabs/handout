@@ -218,7 +218,7 @@ Rerun the same command after a release that changes the Worker. Publishers see a
 
 To publish yourself, store a publisher token as a teammate does (section 4g, steps 1 and 3). `handout api-token` refuses the admin token.
 
-For an external monitor (vps-mon or any uptime checker), watch `https://<hostname>/healthz`: it answers `200 ok` with an `X-Share-Worker: <version> <sha>` header while the Worker serves. `handout status` prints the same probe (`worker: up (...)` or `worker: DOWN: <code>`) and `gated: on` or `gated: off`.
+For an external monitor (Watchkeeper or any uptime checker), watch `https://<hostname>/healthz`: it answers `200 ok` with an `X-Share-Worker: <version> <sha>` header while the Worker serves. `handout status` prints the same probe (`worker: up (...)` or `worker: DOWN: <code>`) and `gated: on` or `gated: off`.
 
 ## 4g. R2 backend: a teammate joins
 
