@@ -1,4 +1,4 @@
-# Fake fixtures only: a@x.io style addresses and /Users/demo style paths in
+# Fake fixtures only: made-up short addresses and demo home paths in
 # tests, specs, one mock in the app and quoted logs in dated proofs. No real
 # host, email or person. One literal path per line, or a regex with ^ or $.
 tests/handout.sh

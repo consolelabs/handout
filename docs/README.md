@@ -33,7 +33,7 @@ A new doc goes in `team/` if it tells people how to work, and in `product/` if i
 | [team/TEAM-WORKFLOW.md](team/TEAM-WORKFLOW.md) | Why each rule in `AGENTS.md` exists, by rule ID |
 | [team/OWNERS.md](team/OWNERS.md) | Who owns each script, workflow and job: the rule, and one table row per file |
 | [team/digest.md](team/digest.md) | The daily digest: what `scripts/team-digest.sh` prints and when it runs |
-| [../.claude/memory/MEMORY.md](../.claude/memory/MEMORY.md) | Lessons past work paid for: the bash 3.2 and process-lifecycle traps |
+| [team/lessons/README.md](team/lessons/README.md) | Lessons past work paid for: the bash 3.2 and process-lifecycle traps |
 
 ## Team: build, test and ship
 

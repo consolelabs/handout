@@ -4,6 +4,7 @@
 #
 #   bash scripts/check.sh            the harness checks, parse, lint, shards, leak gates, Swift tests
 #   bash scripts/check.sh --fast     the same without the Swift tests
+#   bash scripts/check.sh --static   the same as --fast; .githooks/pre-push passes it
 #   bash scripts/check.sh --suite    the same plus the bash suite (bash tests/handout.sh, minutes)
 #   bash scripts/check.sh --shards   the same plus the suite as the 3 CI shards in parallel
 #                                    (chain, members-a, members-b on port bases 46100 to 46300)
@@ -27,11 +28,11 @@ suite=0
 shards=0
 for arg in "$@"; do
     case "$arg" in
-    --fast) fast=1 ;;
+    --fast | --static) fast=1 ;;
     --suite) suite=1 ;;
     --shards) shards=1 ;;
     *)
-        echo "check: unknown flag $arg (use --fast, --suite or --shards)" >&2
+        echo "check: unknown flag $arg (use --fast, --static, --suite or --shards)" >&2
         exit 2
         ;;
     esac

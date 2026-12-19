@@ -98,10 +98,14 @@ The Repokit harness: the local check, the PR guards and the agent hooks. A chang
 | `scripts/pr-shape.sh` | Check a PR's title, body, proof and changelog shape (PLAN-04, VER-02 to VER-05, MRG-02, REL-01, BLD-02) | @tieubao |
 | `scripts/pr-merge.sh` | The merge guard: refuse a draft, a red check, a conflict, an unapproved door or an unread harness change (MRG-03, MRG-04, MRG-06) | @tieubao |
 | `scripts/negctl.sh` | Run a negative control (green, break, red, restore, green) and print the proof block (VER-03) | @tieubao |
+| `scripts/negative-control.sh` | Run a negative control and print the proof block; `negctl.sh` calls it (VER-03) | @tieubao |
+| `scripts/proof-index.sh` | Build an index of the proof files | @tieubao |
+| `scripts/doc-gate.sh` | Run the doc freshness check when a trusted repokit is on PATH | @tieubao |
 | `scripts/secret-scan.sh` | Grep tracked files for secret values (BLD-06) | @tieubao |
 | `scripts/check-owners.sh` | Fail when a script or workflow has no row on this page (CI-05) | @tieubao |
 | `scripts/check-features-sync.sh` | Fail when `docs/FEATURES.md` is missing, malformed, or cites a missing path on a Shipped row | @tieubao |
 | `scripts/check-no-tenant-leak.sh` | Fail when a tracked file holds a home path, a personal email, an Apple Team ID or a tailnet IP | @tieubao |
+| `scripts/check-no-private-data.sh` | The same scan under its new name; `check-no-tenant-leak.sh` calls it (BLD-06) | @tieubao |
 | `scripts/doctor.sh` | Check git, bash and gh on this machine, and turn the git hooks on with `--fix` (BLD-07) | @tieubao |
 | `scripts/agent-guard.sh` | Claude Code hook: block a commit or push on main and a bare `gh pr merge` (BLD-03) | @tieubao |
 | `scripts/agent-lessons.sh` | Print `.claude/memory/MEMORY.md` at session start (BLD-04) | @tieubao |
@@ -117,7 +121,8 @@ The workflows run on GitHub-hosted runners: the repo is public, and a fork PR mu
 | Path | What it does | Owner |
 |---|---|---|
 | `.github/workflows/ci.yml` | CI on each pull request and each push to `main`. Jobs: `changes` (every run), `lint` (every run), `test` and `test-macos` (a PR that can affect the CLI), `test-full` (a push to `main`), `mac` (a diff that touches `mac/`) | @tieubao |
-| `.github/workflows/repokit.yml` | The Repokit checks on every PR, under `pull_request_target` with no PR code on the runner. One job, `pr-shape`: PR shape, owners, secret scan and tenant-leak gate (CI-01, CI-05, BLD-06) | @tieubao |
+| `.github/workflows/repokit.yml` | The Repokit checks on every PR, under `pull_request_target` with no PR code on the runner. Job `pr-checks`, plus a `pr-shape` job that fails unless it passed: PR shape, owners, secret scan and tenant-leak gate (CI-01, CI-05, BLD-06) | @tieubao |
+| `.github/workflows/repokit-docs.yml` | Weekly and on issue close: sync roadmap rows and open the `chore/doc-sync` PR | @tieubao |
 | `.github/workflows/release.yml` | A pushed `v*` tag publishes the GitHub release with generated notes | @tieubao |
 
 | Name | Where it runs | Trigger | Owner |
