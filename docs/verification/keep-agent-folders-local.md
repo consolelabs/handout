@@ -84,7 +84,7 @@ Verdict: RED, as expected
 The gate also caught dead path refs in the member goal records while they sat under `docs/briefs/`. They now sit under `docs/implementation-notes/`, a dated-record folder the gate skips, with their text unchanged.
 
 ```
-Command: repokit doc-check --changed <merge base>..<commit before the move>   (repokit 0.12.1)
+Command: repokit doc-check --changed <merge base>..HEAD   (repokit 0.12.1, checkout of the commit before the move)
 Exit: 1
 Output:
 doc-check: 7 blocking, 0 warnings (390 refs, 10 anchors, 0 targets)
