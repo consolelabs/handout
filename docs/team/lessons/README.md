@@ -2,7 +2,7 @@
 
 What past work in this repo already paid for, one line each. Read the note before you do the work it covers.
 
-Add a lesson when your PR paid for one: a file `.claude/memory/<slug>.md` with `name` and `description` in the frontmatter, then the fact, the why and how to apply it, under 1,200 characters, with no personal names and no dates. Then add one line below, in the form `- [Title](slug.md): one sentence`.
+Add a lesson when your PR paid for one: a file `docs/team/lessons/<slug>.md` with `name` and `description` in the frontmatter, then the fact, the why and how to apply it, under 1,200 characters, with no personal names and no dates. Then add one line below, in the form `- [Title](slug.md): one sentence`.
 
 Keep this index under 10,000 characters: Claude Code shows only a 2,000 character preview of longer hook output.
 

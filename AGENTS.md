@@ -4,7 +4,7 @@ Single home of rules for Handout (BLD-01): the CLI, its Worker and the Handout B
 
 ## Commands
 
-Run `bash scripts/check.sh` before every push (VER-01); `--fast` skips Swift, `--suite` adds the bash suite, `--shards` the 3 CI shards in parallel. A missing `shellcheck` or `swift` is skipped; CI runs it. New machine: `bash scripts/doctor.sh --fix` once (BLD-07).
+Run `bash scripts/check.sh` before every push (VER-01); `--fast` (or `--static`, the pre-push hook) skips Swift, `--suite` adds the bash suite, `--shards` the 3 CI shards in parallel. A missing `shellcheck` or `swift` is skipped; CI runs it. New machine: `bash scripts/doctor.sh --fix` once (BLD-07).
 
 | Area | Run | When |
 |---|---|---|
@@ -20,7 +20,7 @@ Run `bash scripts/check.sh` before every push (VER-01); `--fast` skips Swift, `-
 | Live legs | `tests/e2e.sh`, `e2e-r2.sh`, `e2e-tenant.sh`, `e2e-migrate.sh` | by hand, before a release that touches the area; they need a Cloudflare zone and token |
 
 - The suite needs no account and starts a server on a spare port (`HANDOUT_TEST_PORT_BASE`): run two at once only with different bases.
-- `bin/handout` must parse under macOS bash 3.2. Read `.claude/memory/MEMORY.md` before you edit it. Test tiers: `docs/team/testing.md`.
+- `bin/handout` must parse under macOS bash 3.2. Read `docs/team/lessons/README.md` before you edit it. Test tiers: `docs/team/testing.md`.
 
 ## Work queue
 
@@ -80,7 +80,7 @@ A door is hard to undo after it ships. Before changing one, get a second person'
 
 ## CI
 
-- Every PR runs one `pr-shape` job (CI-01) from `.github/workflows/repokit.yml`: PR shape, owners (CI-05), secret scan and tenant-leak gate (BLD-06). It runs on `pull_request_target`: a fork PR is checked by the base branch's scripts and its code never runs. A public repo needs an Actions event policy for that file; `repokit doctor --repo` checks and prints the fix.
+- Every PR runs the `pr-checks` job (CI-01), and a `pr-shape` job that fails unless it passed, from `.github/workflows/repokit.yml`: PR shape, owners (CI-05), secret scan and tenant-leak gate (BLD-06). It runs on `pull_request_target`: a fork PR is checked by the base branch's scripts and its code never runs. A public repo needs an Actions event policy for that file; `repokit doctor --repo` checks and prints the fix.
 - `.github/workflows/ci.yml` (pull_request, push to `main`): lint, the bash suite as shards on Ubuntu, a bash 3.2 parse and one shard on macOS, `swift test` for Handout Bar (CI-03, CI-10). It runs only what the diff can affect (CI-07) and a new push cancels the old run (CI-06). Live legs never run in CI.
 - GitHub-hosted runners only: a fork PR must never reach owned hardware (CI-09).
 - Every script and workflow has an owner row in `docs/team/OWNERS.md`, added in the same PR (CI-05; `bash scripts/check-owners.sh`).
@@ -101,7 +101,9 @@ A door is hard to undo after it ships. Before changing one, get a second person'
 
 - Skills in `.claude/skills/` (BLD-05), each a plain step list: `ship-pr`, `ui-change` (what Handout Bar or the landing page shows), `write-proof`, `repokit-adopt`, `repokit-check`.
 - `.cursor/rules/repokit.mdc` is rendered from this file (BLD-08): edit only this file, then run `repokit init`.
-- `.claude/memory/MEMORY.md` lists lessons past work paid for, printed at session start by `scripts/agent-lessons.sh` (BLD-04). Add one when your PR paid for one.
+- `docs/team/lessons/README.md` lists lessons past work paid for (BLD-04): read it before you start, and add one when your PR paid for one. `scripts/agent-lessons.sh` prints only the local `.claude/memory/MEMORY.md` at session start, so it does not show them.
+- `.agents/`, `.claude/`, `.codex/`, `.cursor/` and `.gemini/` stay on disk and out of git (`agent_files`). After a clone or a pull, run `repokit sync` to write them. A rule or lesson the team needs goes in this file or `docs/team/`, never only there.
+- `.changes/` is Repokit's fragment folder. Handout writes no fragments: `bin/changelog` builds the changelog from commit subjects.
 
 ## Devkit operating layer
 

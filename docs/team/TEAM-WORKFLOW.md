@@ -61,6 +61,6 @@ Reversible work from a maintainer merges when the checks pass. Work from an outs
 
 ## What is special about Handout
 
-- **The bash 3.2 floor.** The CLI is one bash file that runs under the macOS system bash. The suite restricts `PATH` to hit it, and the traps that bit once each are lessons in `.claude/memory/MEMORY.md`, printed at session start (BLD-04).
+- **The bash 3.2 floor.** The CLI is one bash file that runs under the macOS system bash. The suite restricts `PATH` to hit it, and the traps that bit once each are lessons in `docs/team/lessons/README.md` (BLD-04).
 - **Names kept from the share era.** Live installs call the old names: a Keychain item, a service label, a Worker route. A rename strands them, so each kept name is a one-way door (MRG-04).
 - **A deployed Worker reads what the CLI writes.** A wire or on-disk format change must stay readable by the Worker and by an older CLI, so it is a door too.
