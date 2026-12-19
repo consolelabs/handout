@@ -30,6 +30,10 @@ door_paths = ["bin/handout", "bin/release", "mac/release.sh", "mac/build.sh", "m
 # changelog line. The product code lives in bin/, mac/ and site/.
 product_paths = []
 
+# Agent folders stay on disk and out of git; changelog fragments live in .changes/.
+agent_files = "local"
+changelog_dir = ".changes/"
+
 # A public repo runs its checks on GitHub-hosted runners only (CI-09).
 runner_labels = []
 
