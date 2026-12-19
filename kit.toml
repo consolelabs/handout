@@ -75,3 +75,7 @@ default = "normal"
 [dev.merge]
 # Route kit-driven merges through the repo's merge guard instead of bare squash merges.
 command = "bash scripts/pr-merge.sh"
+
+[docs.engine]
+living_docs = ["docs/FEATURES.md", "docs/SYSTEM-DESIGN.md"]
+surface_severity = "warn"
