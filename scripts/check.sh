@@ -281,7 +281,7 @@ EOF
         echo "check: only the PR-shape checks failed and no PR is open on this branch yet,"
         echo "       so the checks that read the PR title or body ran on an empty one."
         echo "       Pass the body inline on the first push:"
-        printf '       CHECK_PR_BODY=$'"'"'no-proof: <reason, 10+ characters>\\nno-board-row: <reason, 10+ characters>'"'"' git push -u origin %s\n' "${cur:-<branch>}"
+        printf '       CHECK_PR_BODY=$'"'"'no-proof: <reason, 10+ characters>\\nno-board-row: <reason, 10+ characters>'"'"' %s %s -u origin %s\n' "git" "push" "${cur:-<branch>}"
     fi
     echo "check: $fails failed"
     exit 1
