@@ -1,6 +1,6 @@
 # Docs index
 
-Start with [team/HANDOVER.md](team/HANDOVER.md). The root [README.md](../README.md) is the product page and the user guide. A coding agent needs only [AGENTS.md](../AGENTS.md) at the repo root; it reads the pages here on demand. This page lists every doc and what it holds.
+Start with [team/HANDOVER.md](team/HANDOVER.md). The root [README.md](../README.md) is the product page, and [product/usage.md](product/usage.md) is the user guide. A coding agent needs only [AGENTS.md](../AGENTS.md) at the repo root; it reads the pages here on demand. This page lists every doc and what it holds.
 
 Docs are grouped by who reads them. Decisions, specs, proofs and notes are records: nobody reads them front to back, so follow a link when a task needs one.
 
@@ -52,6 +52,7 @@ A new doc goes in `team/` if it tells people how to work, and in `product/` if i
 | [product/ROADMAP.md](product/ROADMAP.md) | Engineering milestones: shipped releases through v0.10.0, the current phase, upcoming waves to v1.0 and the open product decisions |
 | [product/USER-JOURNEY.md](product/USER-JOURNEY.md) | End-to-end journeys: solo creator, team owner, invited member and Handout app daily use |
 | [product/rehearsal/](product/rehearsal/) | Product rehearsal walks: a journey run step by step on a dry account, what was seen, and what was fixed or filed. [walk.sh](product/rehearsal/walk.sh) replays the CLI legs |
+| [product/usage.md](product/usage.md) | The user guide: install and upgrade, every feature, all commands, profiles, private links, the R2 backend, tenants, members, the menu bar app |
 | [setup.md](setup.md) | The admin guide: API token setup (no browser), the login service, profiles, private links, the R2 backend and teammate onboarding, a tenant's R2 and alias fold, members, moving machines, teardown, troubleshooting |
 | [how-it-works.md](how-it-works.md) | Architecture, config keys, the lifecycle of a share, the security model, the R2 data model and Worker, members, the state JSON, testing, releasing |
 | [SYSTEM-DESIGN.md](SYSTEM-DESIGN.md) | The system design, Rev D, drawn from the v0.10.0 code: use cases, C4 views, data and wire formats, flows, the state machines of the CLI, the Worker and the Handout app, and the open P0 and P1 gaps. Its UML set is [design/architecture-uml.html](design/architecture-uml.html) |

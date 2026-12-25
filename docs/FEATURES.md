@@ -14,13 +14,13 @@ One table, one row per feature: what Handout can do, where the code lives, what 
 
 | Feature | Status | Owner | Code entrypoints | Tests / Verification proof | User doc |
 |---|---|---|---|---|---|
-| Snapshot publishing (`add` a file or folder, copied under `~/share/pub`, link survives deleting the source) | shipped | Han | `bin/handout` | `tests/handout.sh`, `docs/verification/live-shares.md` | `README.md` |
-| Live dev-server shares (`add` a port, `localhost:port` or URL; proxies `127.0.0.1` while it runs) | shipped | Han | `bin/handout` | `tests/handout.sh`, `docs/verification/live-shares.md` | `README.md` |
+| Snapshot publishing (`add` a file or folder, copied under `~/share/pub`, link survives deleting the source) | shipped | Han | `bin/handout` | `tests/handout.sh`, `docs/verification/live-shares.md` | `docs/product/usage.md` |
+| Live dev-server shares (`add` a port, `localhost:port` or URL; proxies `127.0.0.1` while it runs) | shipped | Han | `bin/handout` | `tests/handout.sh`, `docs/verification/live-shares.md` | `docs/product/usage.md` |
 | Per-share hostnames (`add --host <name>.<zone>`) | shipped | Han | `bin/handout` | `tests/handout.sh` | `docs/setup.md` |
 | Generated folder index page, media-aware (photos, video, audio grouped per folder) | shipped | Han | `bin/handout` | `tests/handout.sh`, `docs/verification/media-folder-index.md` | `docs/how-it-works.md` |
-| Link lifecycle (`ls`, `refresh` under the same link, `rm` to Trash) | shipped | Han | `bin/handout` | `tests/handout.sh`, `docs/verification/live-shares.md` | `README.md` |
-| Expiry (`--ttl`, `config ttl`, `prune` on demand and hourly while serving) | shipped | Han | `bin/handout` | `tests/handout.sh` | `README.md` |
-| Visitor counts (`hits`: requests and unique IPs per link) | shipped | Han | `bin/handout` | `tests/handout.sh` | `README.md` |
+| Link lifecycle (`ls`, `refresh` under the same link, `rm` to Trash) | shipped | Han | `bin/handout` | `tests/handout.sh`, `docs/verification/live-shares.md` | `docs/product/usage.md` |
+| Expiry (`--ttl`, `config ttl`, `prune` on demand and hourly while serving) | shipped | Han | `bin/handout` | `tests/handout.sh` | `docs/product/usage.md` |
+| Visitor counts (`hits`: requests and unique IPs per link) | shipped | Han | `bin/handout` | `tests/handout.sh` | `docs/product/usage.md` |
 | Named setup on a Cloudflare Tunnel (`setup <host>`: login, tunnel, DNS, login service, verify) | shipped | Han | `bin/handout` | `tests/handout.sh`, `tests/e2e.sh` | `docs/setup.md` |
 | Quick tunnel (`setup --quick`: no domain, a `trycloudflare.com` URL) | shipped | Han | `bin/handout` | `tests/handout.sh`, `docs/verification/quick-tunnel.md` | `docs/setup.md` |
 | Login service and serving lifecycle (`service install`, `start`, `stop`, `status`, `serve`) | shipped | Han | `bin/handout` | `tests/handout.sh`, `docs/verification/serve-healthz.md` | `docs/setup.md` |
@@ -32,9 +32,9 @@ One table, one row per feature: what Handout can do, where the code lives, what 
 | Move a tenant's origin (`migrate --to <ssh-target>`, `import` and the `migrate-*` helper verbs) | shipped | Han | `bin/handout` | `tests/handout.sh`, `tests/e2e-migrate.sh` | `docs/setup.md` |
 | Teardown (`teardown [--yes]`, and `--purge` on an R2 profile: tunnel, DNS, service, bucket and Worker removed; the files on disk stay) | shipped | Han | `bin/handout` | `tests/handout.sh`, `tests/e2e.sh`, `tests/e2e-r2.sh` | `docs/setup.md` |
 | Machine-readable state (`state`, codes, the step journal, the serve exit record, the `.health` marker) | shipped | Han | `bin/handout` | `tests/handout.sh`, `docs/verification/state-groundwork-must.md`, `docs/verification/state-groundwork-should.md` | `docs/how-it-works.md` |
-| CLI defaults a person sets (`config ttl` and `config storage_default`) | shipped | Han | `bin/handout` | `tests/handout.sh` | `README.md` |
+| CLI defaults a person sets (`config ttl` and `config storage_default`) | shipped | Han | `bin/handout` | `tests/handout.sh` | `docs/product/usage.md` |
 | Token verbs (`api-token`, `admin-token`, `minter-token`: `--cmd` a secret command, `--clear`, `--test`) | shipped | Han | `bin/handout` | `tests/handout.sh`, `tests/members.sh` | `docs/setup.md` |
-| Agent skill (`skill --install` drops a SKILL.md so a coding agent can publish) | shipped | Han | `bin/handout` | `tests/handout.sh` | `README.md` |
+| Agent skill (`skill --install` drops a SKILL.md so a coding agent can publish) | shipped | Han | `bin/handout` | `tests/handout.sh` | `docs/product/usage.md` |
 | `share` backward-compat alias (`bin/share` symlink; old command, label and Keychain names keep working) | shipped | Han | `bin/share` | `tests/handout.sh`, `docs/verification/handout-rename.md` | `docs/team/development.md` |
 | Tenant Worker v6 (routing, R2 reads, member Workers VPC bindings `M_<8hex>`, sealed-invite redeem, revocation, `share.json` manifest, expiry enforcement, `X-Share-*` headers, refusal codes, `/healthz`, one Analytics Engine point per sub-400 answer) | shipped | Han | `bin/handout` | `tests/worker.mjs`, `tests/handout.sh`, `docs/verification/worker-v5.md` | `docs/how-it-works.md` |
 | Handout app: menu bar status item and popover (link list, states, row menus) | shipped | Han | `mac/Sources/HandoutBar/Popover/PopoverController.swift`, `mac/Sources/HandoutBar/StatusItemController.swift`, `mac/Sources/HandoutBarCore/Popover/PopoverViewModel.swift` | `mac/Tests/HandoutBarCoreTests/Popover/PopoverViewModelTests.swift`, `docs/verification/sharebar-popover.md`, `docs/verification/sharebar-popover-b.md` | `docs/design/` |
