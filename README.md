@@ -1,97 +1,101 @@
-<div align="center">
-
-<img src="docs/brand/share-mark-1024.png" alt="Handout icon" width="112">
-
 # Handout
 
-Send a file, a folder or a running dev server as a link on your own domain, from your own machine.
+Handout turns a file, a folder or a running dev server on your Mac into a link on your own domain.
 
-[![Release](https://img.shields.io/github/v/release/consolelabs/handout?label=release)](https://github.com/consolelabs/handout/releases/latest)
-[![CI](https://github.com/consolelabs/handout/actions/workflows/ci.yml/badge.svg)](https://github.com/consolelabs/handout/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+<p>
+<a href="#mac"><img src="docs/images/readme/get-homebrew.svg" height="36" alt="Install with Homebrew"></a>
+<a href="https://github.com/consolelabs/handout/releases/latest"><img src="docs/images/readme/get-mac-app.svg" height="36" alt="Download the Mac app from GitHub"></a>
+<a href="#linux"><img src="docs/images/readme/get-linux.svg" height="36" alt="Install on Linux"></a>
+<a href="https://developers.cloudflare.com/fundamentals/manage-domains/add-site/"><img src="docs/images/readme/get-cloudflare.svg" height="36" alt="You need a domain on Cloudflare"></a>
+</p>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/promo/handout-bar/popover-calm-dark.png">
-  <img src="docs/promo/handout-bar/popover-calm-light.png" alt="The Handout menu bar app: a drop area, three recent links with their days left, and the menu" width="460">
-</picture>
+Say you finished something for a client. This is the message you send:
 
-</div>
+> Hi, here are three directions for the homepage, and the quote:
+> `https://s.larkstudio.example/b0ae98/north-cove-homepage/`
 
-## Why Handout
+The address carries your name, not a file host's. This is what your client opens:
 
-- **The link is yours.** It lives at your hostname, `https://s.example.com/<id>/report.pdf`, and stays the same when you update the file.
-- **No Handout server, no Handout account.** Your machine serves the files through your own Cloudflare account.
-- **Links end.** After 30 days by default, or when you say. You can see how many people opened each one.
-- **Private when you need it.** Put an email login on one link and leave the others public.
+<p><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/client-folder-dark.png">
+  <img src="docs/images/readme/client-folder-light.png" alt="The page a client sees: the folder name, three homepage designs side by side, and a PDF quote to open">
+</picture></p>
 
-## Install
-
-You need a domain on Cloudflare. To try it without one, run `handout setup --quick`: it gives a random `trycloudflare.com` address that changes at every start.
-
-```sh
-brew trust consolelabs/tap                    # once
-brew install consolelabs/tap/handout          # the command, macOS and Linux
-brew install --cask consolelabs/tap/handout   # the menu bar app, macOS 13 or later
-
-handout setup s.example.com                   # opens a browser for the Cloudflare login
-handout add ./team-guide                      # prints the link and copies it
-```
-
-No Homebrew, or an upgrade from the old `share` command: see [Install and upgrade](docs/product/usage.md#install-and-upgrade).
-
-![Terminal: hand out a folder, open the link, count the visitor, take the link down](demo/use.gif)
-
-## What it does
-
-| You want to | Do this |
-|---|---|
-| Send a file or a folder | `handout add <path>`, or drop it on the menu bar icon. The link keeps working after you delete the original |
-| Send a guide | A folder gets its own page: images in a grid, videos inline, Markdown rendered (needs `pandoc`) |
-| Show a running dev server | `handout add 3000` |
-| Update what you sent | `handout refresh <id>`, same link |
-| Set the end date | `--ttl 12h`, `7d` or `never` |
-| Let only some people in | `--access email:a@example.com` or `domain:example.com`: Cloudflare emails them a one-time PIN |
-| See who came | `handout hits <id>`: requests and unique IP addresses |
-| Take it back | `handout rm <id>` |
-| Keep links up while the machine sleeps | Store them in your own Cloudflare R2 bucket |
-| Work as a team | One hostname, and each member publishes from their own machine |
-| Let a coding agent publish | `handout skill --install` |
-
-Dotfiles such as `.env` and `.git`, and symlinks, are never copied. All commands and options: [docs/product/usage.md](docs/product/usage.md).
-
-## How it works
-
-```
- visitor                      Cloudflare                 your machine
- opens the link ── HTTPS ──►  your hostname ── tunnel ──►  caddy on 127.0.0.1
-                                                               │
-                                                               ▼
-                                                           the copy that
-                                                           handout add made
-```
-
-`handout add` copies the file into one folder. A local web server serves only that folder, and an outbound Cloudflare Tunnel connects it to your hostname, so no port opens on your network. A login service brings the links back after a restart. More: [docs/how-it-works.md](docs/how-it-works.md) and [what Handout talks to](docs/SECURITY-TRANSPARENCY.md).
-
-## Good to know
-
-- **Links are live only while your machine is awake.** Visitors get a Cloudflare 530 error when it sleeps. The [R2 backend](docs/product/usage.md#r2-backend-links-that-stay-up-while-the-machine-is-off) removes this limit for files and folders.
-- **A public link is not a secret.** The ID has 6 characters and can be guessed. Use `--access` for anything sensitive.
-- **Private links** need Cloudflare Zero Trust on your account.
-- **Members** use Workers VPC, a Cloudflare beta product. They are off until you turn them on.
-
-## For developers
-
-The command is one bash file, [`bin/handout`](bin/handout), which also holds the Worker. The app is Swift, in [`mac/`](mac).
+You made that page with one line. The folder had three pictures and a PDF in it, nothing else.
 
 ```sh
-git clone https://github.com/consolelabs/handout.git && cd handout
-./install.sh                     # links bin/handout into ~/.local/bin
-bash scripts/check.sh            # lint and the app tests
-bash tests/handout.sh            # the test suite, no Cloudflare account needed
+handout add north-cove-homepage
 ```
 
-Start with [CONTRIBUTING.md](CONTRIBUTING.md), then [docs/README.md](docs/README.md), the index of all docs. Tokens, R2 and team setup: [docs/setup.md](docs/setup.md).
+Handout copies the folder, prints the link and puts it on your clipboard. The files stay on your Mac and travel through your own Cloudflare account. There is no Handout server and no Handout account, and the page does not mention us.
 
-## License
+## A report, or the thing itself
 
-[MIT](LICENSE). Made by [Console Labs](https://console.so).
+<table>
+<tr>
+<td width="50%"><code>handout add launch-check.md</code><br>The Markdown your agent wrote opens as a page people can read.</td>
+<td width="50%"><code>handout add 3000</code><br>The prototype on <code>localhost:3000</code>, live on your client's phone.</td>
+</tr>
+<tr>
+<td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/client-report-dark.png"><img src="docs/images/readme/client-report-light.png" alt="A Markdown report on a phone, with headings and a table"></picture></td>
+<td><img src="docs/images/readme/client-prototype.png" alt="A website prototype from a local dev server, open on a phone"></td>
+</tr>
+</table>
+
+Your agent can send it too: `handout skill --install` teaches Claude Code to publish and give you the link.
+
+## After you send it
+
+```sh
+handout hits b70f61       # 5 hits, 3 visitors, last 2026-12-25 12:28
+handout refresh b70f61    # you fixed a typo: new content, same link
+handout rm b70f61         # take it back; the link answers 404
+```
+
+You can forget the last one. A link ends by itself after 30 days, or when you say: add `--ttl` with `7d`, `12h` or `never`.
+
+## Or skip the terminal
+
+Drop the file on the menu bar icon. The link is on your clipboard, ready to paste.
+
+<img src="docs/images/readme/menu-bar.png" alt="The Handout menu bar app: your domain, a drop area, and three recent links with the days they have left">
+
+## Get your first link
+
+### Mac
+
+```sh
+brew trust consolelabs/tap
+brew install --cask consolelabs/tap/handout
+```
+
+Took the app from GitHub instead? Run the Linux lines too: the app needs the command.
+
+### Linux
+
+```sh
+brew trust consolelabs/tap
+brew install consolelabs/tap/handout
+```
+
+### Then, on both
+
+```sh
+handout setup s.yourdomain.com        # opens the Cloudflare login, once
+handout add ~/Desktop/proposal.pdf    # prints your link
+```
+
+- Markdown pages: `brew install pandoc`.
+- No domain yet: `handout setup --quick` gives a test address that changes at every start.
+
+## Before you send one to a client
+
+- **Keep your Mac awake.** Asleep, the link shows an error. For links that stay up, [use your own R2 bucket](docs/setup.md#4h-one-hostname-per-tenant-r2-on-the-origin-the-alias-fold-moving-the-origin).
+- **Lock private work** with `--access email:client@northcove.example`. Without it, anyone can open the link, and its short ID can be guessed. [Set up the login](docs/setup.md#4e-private-links-the-api-token-for---access) once.
+- **Check your dev server.** Visitors reach everything it serves. From folders, `.env`, `.git` and symlinks are never copied.
+
+## More
+
+[Every command](docs/product/usage.md) · [How it works](docs/how-it-works.md) · [What it connects to](docs/SECURITY-TRANSPARENCY.md) · [Teams on one domain](docs/product/usage.md#members) · [Changes](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+
+MIT licensed. Made by [Console Labs](https://console.so).
