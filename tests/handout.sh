@@ -98,7 +98,8 @@ check() { # check <label> <expected> <actual>
 rename_norm() {
   perl -pe 's/(^|\x27|\| |  )share: /$1handout: /g; s/\bshare (setup|teardown|service|add|import|migrate|api-token|config|admin-token|minter-token|ls|skill|refresh|rm|hits|prune|leave|member|join|start|stop|status|state|profiles|serve|version|--profile)\b/handout $1/g; s/\bthis share (ships|is older|cannot|reads)\b/this handout $1/g; s/\bSHARE_([A-Z_0-9]+)\b/HANDOUT_$1/g; s/\bshare-(tunnel|api)/handout-$1/g; s/\bfoundation\.d\.share/so.console.handout/g'
 }
-# Section groups. What one group builds and another reads (the need_* functions) is in tests/ci/shared-setup.sh. A section that reads state an earlier one left belongs to a group; a filter that names any member runs the whole
+# What one group builds and another reads comes from the need_* functions in tests/ci/shared-setup.sh.
+# Section groups. A section that reads state an earlier one left belongs to a group; a filter that names any member runs the whole
 # group. "# pull A -> B C" makes group A also run groups B and C. A new section that reads another's variables joins its group here.
 # group core = ^(add \+ auto-start|compat: |forged rows|serving$|markdown$|source removed|refresh keeps|hits, ttl|refresh racing|live shares$|TASK-004|concurrent writers|folder index|TASK-003|own hostname|serve restart|reload failure|quick tunnel|profiles$|TASK-016|TASK-005|TASK-015|tenant docs|access: |skill$)
 # group r2 = ^(r2 backend: |tenant: |import: )

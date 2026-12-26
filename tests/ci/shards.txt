@@ -2,7 +2,7 @@
 # tests/ci/shard-check.sh fails when a section runs in no shard or in two. It resolves the `# group` and `# pull` lines of
 # tests/handout.sh the way the suite does, so a shard that names one member of a group runs the whole group.
 #
-# core, tenant, state: what was one shard, `chain` (870 s on Ubuntu), in three parts of about 290 s each.
+# core, tenant, state: what was one shard, `chain` (870 s on Ubuntu), in three parts (358, 335 and 315 s there).
 #   core    the core group, and the plain sections `worker`, `add: a missing path`, `host links: ` and `serve: `
 #   tenant  the r2 group, the late group (it reads r2's tenants) and the names sections
 #   state   the groundwork group, and the migrate section whose fixtures it reads
