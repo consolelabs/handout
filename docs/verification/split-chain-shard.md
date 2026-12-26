@@ -95,13 +95,13 @@ Verdict: PASS
 
 The second run (51941498015 was the first) took 489 s on macOS and 459 s for `members-a`. That is over the goal of 480 s, so the members sections were split again:
 
-- `members-c` is new. It takes a part of `members-b`, and the section `tenant T1 to T2` of `members-a`.
-- `test-macos` runs `members-b` and `members-c` side by side on its one runner. It runs each section it ran before, and one more.
+- `members-c` is new. It takes a part of `members-b`, and the sections `tenant T1 to T2` and `revoke and reconcile` of `members-a`. The two `leave` sections go from `members-a` to `members-b`. (With those three still in `members-a` it took 422 s and 488 s.)
+- `test-macos` runs `members-b` and `members-c` side by side on its one runner. It runs each section it ran before, and four more.
 
 ```
 Command: bash tests/ci/run-shards.sh members-b members-c
 Exit: 0
-Output:
+Output (the split before the last three sections moved):
 side by side: exit 0 136s
 Verdict: PASS
 ```

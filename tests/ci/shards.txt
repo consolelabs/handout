@@ -12,6 +12,6 @@
 core	^(skill$|worker \(|add: a missing path|host links: |serve: )
 tenant	^(names: SPEC-012|r2 backend: |members: phase 0)
 state	^state groundwork: G
-members-a	^members: (member rm and member purge|revoke and reconcile|leave (and the member|beside other)|dry seams|pause, resume, invite)
-members-b	^members: (member add|member machine|member ls and member sync)
-members-c	^members: (tenant T1 to T2|adopt and min_cli|live port shares|edges: |the registry|the admin lease|no token, key or code|Cloudflare object helpers|admin context|the invite seal)
+members-a	^members: (member rm and member purge|dry seams|pause, resume, invite)
+members-b	^members: (leave (and the member|beside other)|member add|member machine|member ls and member sync)
+members-c	^members: (revoke and reconcile|tenant T1 to T2|adopt and min_cli|live port shares|edges: |the registry|the admin lease|no token, key or code|Cloudflare object helpers|admin context|the invite seal)
