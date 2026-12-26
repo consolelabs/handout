@@ -2,10 +2,14 @@
 # tests/ci/shard-check.sh fails when a section runs in no shard or in two. It resolves the `# group` and `# pull` lines of
 # tests/handout.sh the way the suite does, so a shard that names one member of a group runs the whole group.
 #
-# chain: the core, r2, groundwork and late groups. `late` pulls the other three, and r2 and groundwork read core's
-# variables (a run of either without core aborts or hangs), so they cannot be split. Its wall time is the floor of a PR run.
-# The plain sections `worker`, `add: a missing path`, `host links: ` and `serve: ` ride along.
+# core, tenant, state: what was one shard, `chain` (870 s on Ubuntu), in three parts of about 290 s each.
+#   core    the core group, and the plain sections `worker`, `add: a missing path`, `host links: ` and `serve: `
+#   tenant  the r2 group, the late group (it reads r2's tenants) and the names sections
+#   state   the groundwork group, and the migrate section whose fixtures it reads
+# State that crosses a shard line is built by a need_* function in tests/ci/shared-setup.sh, once in each shard that reads it.
 # members-a, members-b: the members sections that run alone, balanced by the timing table (about 235 s and 215 s on a Mac mini).
-chain	^(members: phase 0|worker \(|add: a missing path|host links: |serve: |names: SPEC-012)
+core	^(skill$|worker \(|add: a missing path|host links: |serve: )
+tenant	^(names: SPEC-012|r2 backend: |members: phase 0)
+state	^state groundwork: G
 members-a	^members: (member rm and member purge|revoke and reconcile|leave (and the member|beside other)|tenant T1 to T2|dry seams|pause, resume, invite)
 members-b	^members: (adopt and min_cli|live port shares|edges: |member add|member machine|member ls and member sync|the registry|the admin lease|no token, key or code|Cloudflare object helpers|admin context|the invite seal)

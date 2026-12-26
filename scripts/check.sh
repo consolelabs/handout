@@ -6,8 +6,8 @@
 #   bash scripts/check.sh --fast     the same without the Swift tests
 #   bash scripts/check.sh --static   the same as --fast; .githooks/pre-push passes it
 #   bash scripts/check.sh --suite    the same plus the bash suite (bash tests/handout.sh, minutes)
-#   bash scripts/check.sh --shards   the same plus the suite as the 3 CI shards in parallel
-#                                    (chain, members-a, members-b on port bases 46100 to 46300)
+#   bash scripts/check.sh --shards   the same plus the suite as its CI shards in parallel
+#                                    (tests/ci/shards.txt, on port bases 700 apart from 46100)
 #
 # PR shape reads commits, so commit first. The base is the merge base with the
 # default branch: origin/HEAD, else origin/main, else origin/master
@@ -126,7 +126,7 @@ swift_tests() {
     return "$rc"
 }
 
-# Parallel shards: the three CI shards of tests/ci/shards.txt at once. Each runs in its
+# Parallel shards: every CI shard of tests/ci/shards.txt at once. Each runs in its
 # own view of the repo (a directory of symlinks into this checkout) on its own
 # HANDOUT_TEST_PORT_BASE. The suite derives bin/handout's path from handout.sh's location
 # ($SH) and its end-of-run guards count `pgrep -f "$SH serve"`, so shards on the one
@@ -135,8 +135,13 @@ swift_tests() {
 # shard logs to its own file and stamps its own elapsed seconds; a failing shard shows
 # its FAIL lines plus the tail of its log. Exit 1 when any shard fails.
 # bash 3.2 safe: no wait -n, no associative arrays.
-shard_names=(chain members-a members-b)
-shard_bases=(46100 46200 46300)
+shard_names=()
+shard_bases=()
+while IFS="$(printf '\t')" read -r shard_n _; do
+    case "$shard_n" in '' | \#*) continue ;; esac
+    shard_names+=("$shard_n")
+    shard_bases+=($((46100 + 700 * ${#shard_bases[@]})))   # a shard uses ports up to its base+383, and base+1500 to 1506
+done <tests/ci/shards.txt
 shard_tree() { # shard_tree <dir>: a symlink view of this checkout, so $SH inside is unique
     local e
     mkdir -p "$1" || return 1

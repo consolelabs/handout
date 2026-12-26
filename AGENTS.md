@@ -4,7 +4,7 @@ Single home of rules for Handout (BLD-01): the CLI, its Worker and the Handout B
 
 ## Commands
 
-Run `bash scripts/check.sh` before every push (VER-01); `--fast` (or `--static`, the pre-push hook) skips Swift, `--suite` adds the bash suite, `--shards` the 3 CI shards in parallel. A missing `shellcheck` or `swift` is skipped; CI runs it. Once per clone: `bash scripts/doctor.sh --fix` turns on the git hooks (BLD-07), and `brew install consolelabs/tap/repokit && repokit sync` adds the skills and command guard, which are not in git. Without repokit, these rules and `scripts/check.sh` still apply.
+Run `bash scripts/check.sh` before every push (VER-01); `--fast` (or `--static`, the pre-push hook) skips Swift, `--suite` adds the bash suite, `--shards` the CI shards in parallel. A missing `shellcheck` or `swift` is skipped; CI runs it. Once per clone: `bash scripts/doctor.sh --fix` turns on the git hooks (BLD-07), and `brew install consolelabs/tap/repokit && repokit sync` adds the skills and command guard, which are not in git. Without repokit, these rules and `scripts/check.sh` still apply.
 
 | Area | Run | When |
 |---|---|---|

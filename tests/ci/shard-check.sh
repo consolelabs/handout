@@ -67,5 +67,24 @@ for k in "${!sname[@]}"; do
   any=0; for n in "${names[@]}"; do [[ $n =~ ${sre[k]} ]] && { any=1; break; }; done
   [[ $any == 1 ]] || { echo "shard-check: shard ${sname[k]} names no section"; bad=1; }
 done
+
+# The CI matrix must run every shard of the file: a shard that no job names would leave its sections out without a word.
+want="${sname[*]}"; jobs=0
+while IFS= read -r line; do
+  jobs=$((jobs + 1)); got="${line#*[}"; got="${got%%]*}"; got="${got//,/}"
+  [[ $got == "$want" ]] || { echo "shard-check: ci.yml runs the shards: $got; shards.txt has: $want"; bad=1; }
+done < <(grep -E '^ +shard: \[' "$root/.github/workflows/ci.yml")
+[[ $jobs == 2 ]] || { echo "shard-check: $jobs shard lists in ci.yml, want 2 (test and test-full)"; bad=1; }
+
+# Setup may repeat in more than one shard, a check may not: shared-setup.sh holds no check and no section, and each need_* function
+# has a line "# shared setup <name>: ..." that says what it builds and which section owns it.
+setup="$root/tests/ci/shared-setup.sh"; repeat=()
+while IFS= read -r line; do echo "shard-check: shared-setup.sh holds a check or a section, line $line"; bad=1; done \
+  < <(grep -nE '^[^#]*(^|[;&|{(]|[[:space:]])(check|section|section_always) ' "$setup")
+while IFS= read -r n; do
+  repeat+=("$n")
+  grep -qE "^# shared setup $n: " "$setup" || { echo "shard-check: shared setup without a name line: $n"; bad=1; }
+done < <(sed -nE 's/^(need_[a-z_]+)\(\).*/\1/p' "$setup")
+[[ $bad == 0 ]] && echo "shard-check: setup that repeats on purpose: ${repeat[*]}"
 [[ $bad == 0 ]] && echo "shard-check: ${#names[@]} sections, ${#sname[@]} shards, each section in exactly one"
 exit "$bad"

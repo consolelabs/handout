@@ -65,7 +65,7 @@ jobs:
       - run: bash scripts/check-features-sync.sh
 
   # A pull request runs the suite as shards on Ubuntu (tests/ci/shards.txt), so its wall time is the longest shard.
-  # `chain` cannot shrink: the core, r2, groundwork and late groups share state. macOS runs the whole suite on main only,
+  # The names here must equal the names in that file; tests/ci/shard-check.sh compares them. macOS runs the whole suite on main only,
   # and one cheap shard plus a bash 3.2 parse check on pull requests (job test-macos).
   test:
     needs: changes
@@ -75,7 +75,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [chain, members-a, members-b]
+        shard: [core, tenant, state, members-a, members-b]
     runs-on: ubuntu-latest
     env:
       CADDY_VERSION: 2.11.4
@@ -95,7 +95,7 @@ jobs:
       - name: Self-test (shard ${{ matrix.shard }})
         run: bash tests/ci/run-shard.sh "${{ matrix.shard }}"
 
-  # macOS on a pull request: the bash 3.2 parse check and one standalone shard, sized to finish before the Ubuntu chain.
+  # macOS on a pull request: the bash 3.2 parse check and one standalone shard, sized to finish with the longest Ubuntu shard.
   test-macos:
     needs: changes
     if: needs.changes.outputs.bash == 'true' && github.event_name == 'pull_request'
@@ -126,7 +126,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
-        shard: [chain, members-a, members-b]
+        shard: [core, tenant, state, members-a, members-b]
     runs-on: ${{ matrix.os }}
     env:
       CADDY_VERSION: 2.11.4
