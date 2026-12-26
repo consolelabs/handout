@@ -98,16 +98,16 @@ check() { # check <label> <expected> <actual>
 rename_norm() {
   perl -pe 's/(^|\x27|\| |  )share: /$1handout: /g; s/\bshare (setup|teardown|service|add|import|migrate|api-token|config|admin-token|minter-token|ls|skill|refresh|rm|hits|prune|leave|member|join|start|stop|status|state|profiles|serve|version|--profile)\b/handout $1/g; s/\bthis share (ships|is older|cannot|reads)\b/this handout $1/g; s/\bSHARE_([A-Z_0-9]+)\b/HANDOUT_$1/g; s/\bshare-(tunnel|api)/handout-$1/g; s/\bfoundation\.d\.share/so.console.handout/g'
 }
+# What one group builds and another reads comes from the need_* functions in tests/ci/shared-setup.sh.
 # Section groups. A section that reads state an earlier one left belongs to a group; a filter that names any member runs the whole
 # group. "# pull A -> B C" makes group A also run groups B and C. A new section that reads another's variables joins its group here.
 # group core = ^(add \+ auto-start|compat: |forged rows|serving$|markdown$|source removed|refresh keeps|hits, ttl|refresh racing|live shares$|TASK-004|concurrent writers|folder index|TASK-003|own hostname|serve restart|reload failure|quick tunnel|profiles$|TASK-016|TASK-005|TASK-015|tenant docs|access: |skill$)
-# group r2 = ^(r2 backend: |tenant: |import: |migrate: )
+# group r2 = ^(r2 backend: |tenant: |import: )
 # group groundwork = ^state groundwork: G
 # group mig-fx = ^migrate: moving
 # group late = ^members: phase 0
-# pull groundwork -> mig-fx core
-# pull r2 -> core
-# pull late -> core r2 groundwork
+# pull groundwork -> mig-fx
+# pull late -> r2
 # Sections and the fast loop. Every `if section "<name>"; then ... fi` block here and in tests/members.sh is one section;
 # `section_always` marks setup that every run needs. HANDOUT_TEST_ONLY=<extended regex> runs only the sections whose name
 # matches (plus the setup); a skipped section prints one `skip <name>` line. Unset, the whole suite runs as before.
@@ -219,6 +219,10 @@ wait_code() { # wait_code <expected> <url> [host]: poll the status for 5s, print
   done
   echo "$c"
 }
+
+# need_*: the state more than one section group reads, built once per run
+# shellcheck source=tests/ci/shared-setup.sh
+. "$(dirname "$SH")/../tests/ci/shared-setup.sh"
 
 # Fixture: a folder with an asset, a dotfile, a symlink out, and markdown.
 src="$WORK/wt/guide"
@@ -785,21 +789,7 @@ check "refresh racing rm: rm always succeeds and pub/<id> never survives" "0" "$
 fi
 
 if section "live shares"; then
-FIX_PORT=$((base + 204))
-mkdir -p "$WORK/backend" && echo "hello fixture" >"$WORK/backend/hello.txt"
-cat >"$WORK/BackendCaddyfile" <<EOF
-{
-	admin off
-	auto_https off
-}
-http://127.0.0.1:$FIX_PORT {
-	bind 127.0.0.1
-	root * "$WORK/backend"
-	file_server
-}
-EOF
-caddy run --config "$WORK/BackendCaddyfile" --adapter caddyfile >"$WORK/backend.log" 2>&1 &
-fix_pid=$!
+need_backend
 check "backend fixture answers" "0" "$(wait_for_port "$FIX_PORT"; echo $?)"
 
 live_url=$(bash "$SH" add "$FIX_PORT" 2>"$WORK/err" | head -1)
@@ -3155,6 +3145,7 @@ fi
 fi
 
 if section "r2 backend: byte identity of existing installs (compat)"; then
+need_backend
 if [[ -s $main_bin ]]; then
   CHOME="$WORK/compat-home"
   compat_run() { # compat_run <bin> <tag>: one install's whole verb set under one HOME, artifacts into $WORK/compat-<tag>
@@ -5441,6 +5432,7 @@ gwp() { # gwp <verb...>: the r2 profile pg.example.test on a dry bucket; the adm
 }
 printf 'gw\n' >"$GW/f.txt"
 if section "state groundwork: G1"; then
+need_server
 GC="$GW/codes"
 gc_fx() { # gc_fx <config line>...: a fresh profile root and config at the one path both scripts use, so a path in a message matches
   rm -rf "$GC"; mkdir -p "$GC/root" "$GC/config"
@@ -5656,9 +5648,7 @@ for n in $(seq 1 16); do
   [[ $rc == 0 && $(grep -c "^previous setup-r2 died at step $n (" <<<"$out") == 1 && $(gt_on) == 1 ]] || bad="$bad $n:rerun"
 done
 check "G2b die-point loop: setup-r2 killed at each of its 16 steps, the rerun reports it and converges with an empty ops/" "" "$bad"
-gt_fresh; gwt setup ten.example.test --r2 --bucket ok-bucket >/dev/null 2>&1
-rm -rf "$GT.on"; mkdir -p "$GT.on"; cp -R "$GT_HOME" "$GT_DRY" "$GT.on/"
-gt_restore_on() { rm -rf "$GT_HOME" "$GT_DRY"; cp -R "$GT.on/home" "$GT_HOME"; cp -R "$GT.on/bucket" "$GT_DRY"; }
+need_gt_snap
 bad=""
 for n in 1 2; do
   gt_restore_on
@@ -5731,7 +5721,7 @@ for n in $(seq 1 8); do
   [[ $rc == 0 && $(grep -c "^previous setup-tunnel died at step $n (" <<<"$out") == 1 && $(gu_happy) == 1 ]] || bad="$bad $n:rerun($rc)"
 done
 check "G2c die-point loop: setup <host> killed at each of its 8 steps converges on rerun with an empty ops/" "" "$bad"
-gu_fresh; gwu setup gu.example.test --no-service >/dev/null 2>&1; gu_save
+need_gu_snap
 err="$(SHARE_PROGRESS=1 gwu setup gu.example.test --no-service 2>&1 >/dev/null | grep '^{"progress"')"
 check "G2c SHARE_PROGRESS=1 setup prints one progress line per op_steps_setup-tunnel row, in order, of = the row count" \
   "1:auth:8 2:tunnel:8 3:route:8 4:dns:8 5:token:8 6:config:8 7:service:8 8:live:8" "$(jq -r '.progress | "\(.step):\(.name):\(.of)"' <<<"$err" | tr '\n' ' ' | sed 's/ $//')"
@@ -6356,6 +6346,7 @@ check "mm OT-19: handout version equals the newest CHANGELOG heading" "$newest" 
 check "mm OT-19: handout version is X.Y.Z" "1" "$(bash "$SH" version | grep -cE '^[0-9]+\.[0-9]+\.[0-9]+$')"
 
 # TASK-0b: Caddy serves listed rows only, on its own profile root and port
+need_backend; need_gt_snap; need_gu_snap
 MM="$WORK/mm"; mkdir -p "$MM/src/site" "$MM/src/files"
 mm_port=$((base + 350))
 mmc() { HANDOUT_ROOT="$MM/root" HANDOUT_CONFIG_DIR="$MM/cfg" HANDOUT_PORT=$mm_port bash "$SH" "$@"; }
