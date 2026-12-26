@@ -2,7 +2,7 @@
 
 Date: 2026-12-26. Branch: `claude/session-rules-workflow-7y1wes`.
 
-The CI shard `chain` took 898 s and set the wait of each pull request. It becomes three shards: `core`, `tenant` and `state`. The state that crossed a shard line is now built by four `need_*` functions in `tests/ci/shared-setup.sh`. No test is removed or changed, and no product code changes.
+The CI shard `chain` took 898 s and set the wait of each pull request. It becomes three shards: `core`, `tenant` and `state`. The state that crossed a shard line is now built by four `need_*` functions in `tests/ci/shared-setup.sh`. The members shards become three, and `test-macos` runs two of them side by side (`tests/ci/run-shards.sh`). No test is removed or changed, and no product code changes.
 
 ## Where the 898 s went
 
@@ -37,7 +37,7 @@ Command: bash tests/ci/shard-check.sh
 Exit: 0
 Output:
 shard-check: setup that repeats on purpose: need_backend need_server need_gt_snap need_gu_snap
-shard-check: 103 sections, 5 shards, each section in exactly one
+shard-check: 103 sections, 6 shards, each section in exactly one
 Verdict: PASS
 ```
 
@@ -93,7 +93,20 @@ Verdict: PASS
 
 `test-macos` got no runner in the first attempt and was cancelled by GitHub after 15 min in the queue. Its time is from the second attempt of the same run.
 
-The second run is the run of the commit that adds this file, so its times are in the pull request body.
+The second run (51941498015 was the first) took 489 s on macOS and 459 s for `members-a`. That is over the goal of 480 s, so the members sections were split again:
+
+- `members-c` is new. It takes a part of `members-b`, and the section `tenant T1 to T2` of `members-a`.
+- `test-macos` runs `members-b` and `members-c` side by side on its one runner. It runs each section it ran before, and one more.
+
+```
+Command: bash tests/ci/run-shards.sh members-b members-c
+Exit: 0
+Output:
+side by side: exit 0 136s
+Verdict: PASS
+```
+
+The times of two CI runs of this final layout are in the pull request body.
 
 ## Alone, and after another group in a random order
 
