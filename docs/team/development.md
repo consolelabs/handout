@@ -110,7 +110,9 @@ The suite starts its own server on a spare port (`HANDOUT_TEST_PORT_BASE`, defau
 | `lint` | every run | `shellcheck` on the CLI, the installer, the suites, the shard scripts, the demo and `mac/*.sh`; the shard check |
 | `test` | a pull request that can affect the CLI | The suite in shards on Ubuntu (the names and section filters are in `tests/ci/shards.txt`) |
 | `test-macos` | the same | The bash 3.2 parse check and two shards on macOS |
-| `test-full` | a push to `main` | Every shard (`tests/ci/shards.txt`) on Ubuntu and macOS, in parallel |
+| `tested` | a push to `main` | Asks if the pull request was green for exactly these files. If so, `mac` and the pair that `test-macos` ran are left out |
+| `test-full` | a push to `main` | Every shard (`tests/ci/shards.txt`) on Ubuntu, in parallel |
+| `test-full-macos` | a push to `main` | Every shard on macOS, two side by side in each of three jobs |
 | `mac` | a diff that touches `mac/` | `swift test` and an unsigned build |
 
 A new suite section must join exactly one shard, or `bash tests/ci/shard-check.sh` fails the lint job. `.github/workflows/release.yml` publishes the GitHub release when a `v*` tag is pushed. Lint a workflow change with `actionlint`.
