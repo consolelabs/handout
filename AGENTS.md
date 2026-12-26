@@ -81,7 +81,7 @@ A door is hard to undo after it ships. Before changing one, get a second person'
 ## CI
 
 - Every PR runs the `pr-checks` job (CI-01), and a `pr-shape` job that fails unless it passed, from `.github/workflows/repokit.yml`: PR shape, owners (CI-05), secret scan and tenant-leak gate (BLD-06). It runs on `pull_request_target`: a fork PR is checked by the base branch's scripts and its code never runs. A public repo needs an Actions event policy for that file; `repokit doctor --repo` checks and prints the fix.
-- `.github/workflows/ci.yml` (pull_request, push to `main`): lint, the bash suite as shards on Ubuntu, a bash 3.2 parse and one shard on macOS, `swift test` for Handout Bar (CI-03, CI-10). It runs only what the diff can affect (CI-07) and a new push cancels the old run (CI-06). Live legs never run in CI.
+- `.github/workflows/ci.yml` (pull_request, push to `main`): lint, the bash suite as shards on Ubuntu, a bash 3.2 parse and two shards on macOS, `swift test` for Handout Bar (CI-03, CI-10). It runs only what the diff can affect (CI-07) and a new push cancels the old run (CI-06). Live legs never run in CI.
 - GitHub-hosted runners only: a fork PR must never reach owned hardware (CI-09).
 - Every script and workflow has an owner row in `docs/team/OWNERS.md`, added in the same PR (CI-05; `bash scripts/check-owners.sh`).
 

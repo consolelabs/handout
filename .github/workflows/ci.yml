@@ -66,7 +66,7 @@ jobs:
 
   # A pull request runs the suite as shards on Ubuntu (tests/ci/shards.txt), so its wall time is the longest shard.
   # The names here must equal the names in that file; tests/ci/shard-check.sh compares them. macOS runs the whole suite on main only,
-  # and one cheap shard plus a bash 3.2 parse check on pull requests (job test-macos).
+  # and two cheap shards plus a bash 3.2 parse check on pull requests (job test-macos).
   test:
     needs: changes
     if: needs.changes.outputs.bash == 'true' && github.event_name == 'pull_request'
@@ -75,7 +75,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [core, tenant, state, members-a, members-b]
+        shard: [core, tenant, state, members-a, members-b, members-c]
     runs-on: ubuntu-latest
     env:
       CADDY_VERSION: 2.11.4
@@ -95,7 +95,7 @@ jobs:
       - name: Self-test (shard ${{ matrix.shard }})
         run: bash tests/ci/run-shard.sh "${{ matrix.shard }}"
 
-  # macOS on a pull request: the bash 3.2 parse check and one standalone shard, sized to finish with the longest Ubuntu shard.
+  # macOS on a pull request: the bash 3.2 parse check and two standalone shards side by side, sized to finish with the longest Ubuntu shard.
   test-macos:
     needs: changes
     if: needs.changes.outputs.bash == 'true' && github.event_name == 'pull_request'
@@ -113,8 +113,8 @@ jobs:
       - name: Install caddy and pandoc
         run: brew install caddy pandoc
 
-      - name: Self-test (shard members-b)
-        run: bash tests/ci/run-shard.sh members-b
+      - name: Self-test (shards members-b and members-c)
+        run: bash tests/ci/run-shards.sh members-b members-c
 
   # A push to main runs every shard on both OSes, so its wall time is the longest shard, not the
   # whole suite (unsharded, macOS took 23 to 30 min and hit the old 30 min limit).
@@ -126,7 +126,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
-        shard: [core, tenant, state, members-a, members-b]
+        shard: [core, tenant, state, members-a, members-b, members-c]
     runs-on: ${{ matrix.os }}
     env:
       CADDY_VERSION: 2.11.4

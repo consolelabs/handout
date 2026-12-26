@@ -32,6 +32,7 @@
 | `tests/prod-snapshot.sh` | Read-only snapshot of a live tenant's Cloudflare and machine state before a production step | @tieubao |
 | `tests/ci/shards.txt` | The CI shards: a name and a section regex per line | @tieubao |
 | `tests/ci/run-shard.sh` | Run one CI shard locally | @tieubao |
+| `tests/ci/run-shards.sh` | Run several CI shards at the same time on one machine | @tieubao |
 | `tests/ci/shard-check.sh` | Fail when a suite section runs in no shard or in two, or the CI matrix names other shards | @tieubao |
 | `tests/ci/shared-setup.sh` | Setup that sections of more than one shard read, sourced by `tests/handout.sh` | @tieubao |
 | `tests/ci/shard-check-test.sh` | Negative controls for the shard check | @tieubao |
