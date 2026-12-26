@@ -76,6 +76,21 @@ while IFS= read -r line; do
 done < <(grep -E '^ +shard: \[' "$root/.github/workflows/ci.yml")
 [[ $jobs == 2 ]] || { echo "shard-check: $jobs shard lists in ci.yml, want 2 (test and test-full)"; bad=1; }
 
+# macOS on main runs the shards in pairs: each shard in one pair. The pair that may be left out is the one test-macos runs.
+yml="$root/.github/workflows/ci.yml"
+pairs="$(sed -nE 's/^ +pair: \[(.*)\]$/\1/p' "$yml")"
+for n in "${sname[@]}"; do
+  c="$(tr -d , <<<"$pairs" | tr ' ' '\n' | grep -cxF -- "$n")"
+  [[ $c == 1 ]] || { echo "shard-check: the macOS pairs run shard $n $c times, want 1"; bad=1; }
+done
+for n in $(tr ',' ' ' <<<"$pairs"); do
+  [[ " ${sname[*]} " == *" $n "* ]] || { echo "shard-check: a macOS pair names no shard: $n"; bad=1; }
+done
+left="$(sed -nE 's/^ +exclude: .*"pair":"([^"]*)".*/\1/p' "$yml")"
+ran="$(sed -nE 's/^ +run: bash tests\/ci\/run-shards.sh ([a-z][a-z -]*)$/\1/p' "$yml")"
+[[ -n $left && $left == "$ran" && ", $pairs," == *", $left,"* ]] ||
+  { echo "shard-check: main may leave out the pair '$left', but test-macos runs '$ran'"; bad=1; }
+
 # Setup may repeat in more than one shard, a check may not: shared-setup.sh holds no check and no section, and each need_* function
 # has a line "# shared setup <name>: ..." that says what it builds and which section owns it.
 setup="$root/tests/ci/shared-setup.sh"; repeat=()

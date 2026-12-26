@@ -116,8 +116,31 @@ jobs:
       - name: Self-test (shards members-b and members-c)
         run: bash tests/ci/run-shards.sh members-b members-c
 
-  # A push to main runs every shard on both OSes, so its wall time is the longest shard, not the
-  # whole suite (unsharded, macOS took 23 to 30 min and hit the old 30 min limit).
+  # On main only: did the pull request already test exactly these files? No answer means that the tests run, also when this job fails.
+  tested:
+    if: github.event_name == 'push'
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      mac: ${{ steps.mac.outputs.tested }}
+      shards: ${{ steps.shards.outputs.tested }}
+    steps:
+      - id: mac
+        uses: consolelabs/.github/actions/same-tree@0c3225f035e87a43391ece5a8339c9da94d489d1
+        with:
+          workflow: ci.yml
+          jobs: mac
+      - id: shards
+        uses: consolelabs/.github/actions/same-tree@0c3225f035e87a43391ece5a8339c9da94d489d1
+        with:
+          workflow: ci.yml
+          jobs: test-macos
+
+  # A push to main runs every shard on both OSes: one job a shard on Ubuntu, one job a pair on macOS, where machines are scarce.
   test-full:
     needs: changes
     if: needs.changes.outputs.bash == 'true' && github.event_name == 'push'
@@ -125,7 +148,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest]
         shard: [core, tenant, state, members-a, members-b, members-c]
     runs-on: ${{ matrix.os }}
     env:
@@ -144,16 +167,35 @@ jobs:
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
           sudo apt-get install -y --no-install-recommends pandoc >/dev/null
 
-      - name: Install caddy and pandoc (macOS)
-        if: runner.os == 'macOS'
-        run: brew install caddy pandoc
-
       - name: Self-test (shard ${{ matrix.shard }})
         run: bash tests/ci/run-shard.sh "${{ matrix.shard }}"
 
+  test-full-macos:
+    needs: [changes, tested]
+    if: ${{ !cancelled() && needs.changes.outputs.bash == 'true' && github.event_name == 'push' }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # tests/ci/shard-check.sh: each shard of shards.txt is in one pair. The pair that test-macos ran is left out when it was green for these files.
+        pair: [members-a state, core tenant, members-b members-c]
+        exclude: ${{ fromJSON(needs.tested.outputs.shards == 'true' && '[{"pair":"members-b members-c"}]' || '[]') }}
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Install caddy and pandoc
+        run: brew install caddy pandoc
+
+      - name: Self-test (shards ${{ matrix.pair }})
+        run: bash tests/ci/run-shards.sh ${{ matrix.pair }}
+
   mac:
-    needs: changes
-    if: needs.changes.outputs.mac == 'true'
+    needs: [changes, tested]
+    if: ${{ !cancelled() && needs.changes.outputs.mac == 'true' && needs.tested.outputs.mac != 'true' }}
     timeout-minutes: 20
     runs-on: macos-latest
     steps:

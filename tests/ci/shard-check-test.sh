@@ -28,4 +28,18 @@ fresh; printf 'need_x() {\n  check "a repeated check" 1 1\n}\n' >>"$work/t/tests
 expect 1 "a check in the shared setup turns it red" "$work/t"
 fresh; printf 'need_x() {\n  true\n}\n' >>"$work/t/tests/ci/shared-setup.sh"
 expect 1 "a shared setup with no name line turns it red" "$work/t"
+fresh; sed -i.bak 's/pair: \[members-a state, /pair: [members-a, /' "$work/t/.github/workflows/ci.yml"
+expect 1 "a shard in no macOS pair turns it red" "$work/t"
+fresh; sed -i.bak 's/pair: \[members-a state, core tenant/pair: [members-a state, core state tenant/' "$work/t/.github/workflows/ci.yml"
+expect 1 "a shard in two macOS pairs turns it red" "$work/t"
+fresh; sed -i.bak 's/"pair":"members-b members-c"/"pair":"core tenant"/' "$work/t/.github/workflows/ci.yml"
+expect 1 "leaving out a pair that test-macos does not run turns it red" "$work/t"
+
+# run-shards.sh prints both results, also when the first shard is red (a stub stands in for the suite)
+fresh; cp "$here/run-shards.sh" "$work/t/tests/ci/"
+# shellcheck disable=SC2016 # literal code for the stub
+printf 'echo "ran $1"; [[ $1 != red ]]\n' >"$work/t/tests/ci/run-shard.sh"
+out="$(bash "$work/t/tests/ci/run-shards.sh" red green)"; rc=$?
+if [[ $rc == 1 && $out == *"ran red"*"ran green"*"red exit 1, green exit 0"* ]]; then echo "  ok    a red first shard still shows both results (exit 1)"
+else echo "  FAIL  run-shards.sh red green: exit $rc"; echo "$out"; fail=1; fi
 exit "$fail"
