@@ -144,9 +144,9 @@ Verdict: PASS
 
 Taken by `bash mac/shots.sh`, every control reached by a real mouse click through the Accessibility API; nothing sets state in the app.
 
-- The menu a click on the status item opens, light then dark: ![open popover, light](4b4-open-popover-light.png) ![open popover, dark](4b4-open-popover-dark.png)
-- The row menu: ![row menu, light](4b4-row-menu-light.png) ![row menu, dark](4b4-row-menu-dark.png)
-- The remove confirm: ![remove confirm, light](4b4-remove-confirm-light.png) ![remove confirm, dark](4b4-remove-confirm-dark.png)
+- The menu a click on the status item opens, light then dark: ![open popover, light](https://github.com/consolelabs/handout/blob/1fd58f310a21e71428d1a77a650a5e4c9dba0cde/docs/verification/share-bar/4b4-open-popover-light.png?raw=true) ![open popover, dark](https://github.com/consolelabs/handout/blob/1fd58f310a21e71428d1a77a650a5e4c9dba0cde/docs/verification/share-bar/4b4-open-popover-dark.png?raw=true)
+- The row menu: ![row menu, light](https://github.com/consolelabs/handout/blob/1fd58f310a21e71428d1a77a650a5e4c9dba0cde/docs/verification/share-bar/4b4-row-menu-light.png?raw=true) ![row menu, dark](https://github.com/consolelabs/handout/blob/1fd58f310a21e71428d1a77a650a5e4c9dba0cde/docs/verification/share-bar/4b4-row-menu-dark.png?raw=true)
+- The remove confirm: ![remove confirm, light](https://github.com/consolelabs/handout/blob/1fd58f310a21e71428d1a77a650a5e4c9dba0cde/docs/verification/share-bar/4b4-remove-confirm-light.png?raw=true) ![remove confirm, dark](https://github.com/consolelabs/handout/blob/1fd58f310a21e71428d1a77a650a5e4c9dba0cde/docs/verification/share-bar/4b4-remove-confirm-dark.png?raw=true)
 
 The light images read grey because `screencapture -l` takes the translucent menu window alone, with no backdrop to blur (notes D8).
 
