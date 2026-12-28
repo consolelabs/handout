@@ -37,6 +37,17 @@ changelog_dir = ".changes"
 # A public repo runs its checks on GitHub-hosted runners only (CI-09).
 runner_labels = []
 
+# Files that repokit sync leaves alone: two short workflows from the folder repokit/ of
+# consolelabs/releases, and two for repos that release by pull request, which this one
+# does not: bin/release cuts the release.
+# release-card.yml would also need the right to write comments.
+sync_exclude = [
+  ".github/workflows/repokit.yml",
+  ".github/workflows/repokit-docs.yml",
+  ".github/workflows/release-card.yml",
+  ".github/workflows/package-size.yml",
+]
+
 [dev.modules]
 board = true
 session = true
