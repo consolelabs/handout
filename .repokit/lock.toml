@@ -132,22 +132,6 @@ changelog_dir = ".changes/"
   status = "kept"
 
 [[file]]
-  path = ".github/workflows/package-size.yml"
-  status = "written"
-
-[[file]]
-  path = ".github/workflows/release-card.yml"
-  status = "written"
-
-[[file]]
-  path = ".github/workflows/repokit-docs.yml"
-  status = "written"
-
-[[file]]
-  path = ".github/workflows/repokit.yml"
-  status = "written"
-
-[[file]]
   path = ".repokit/run"
   status = "written"
   digest = "sha256:a9886bf08be24333baad91854e9dd21b373cb0fe40ade91424fcf241f69baaf7"
