@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # check-no-private-data.sh - fail closed on a private data leak: personal home
 # paths, personal emails, private names or optional repo-local denylist patterns
-# in tracked text files (BLD-06). It replaces check-no-tenant-leak.sh, which
+# in tracked text files (keep-secrets-out). It replaces check-no-tenant-leak.sh, which
 # stays as a wrapper that prints one warning and runs this script.
 #
 #   bash scripts/check-no-private-data.sh [repo-root]
@@ -45,12 +45,20 @@ CFG="${REPOKIT_CONFIG_DIR:-.}"
 ALLOWLIST_FILES=("$CFG/.repokit/private-data-allowlist.txt" "$CFG/.repokit/tenant-allowlist.txt")
 DENYLIST_FILES=("$CFG/.repokit/private-data-denylist.txt" "$CFG/.repokit/tenant-denylist.txt")
 
+# plain makes one line of what it reads: git can hold a line end, a code of the terminal
+# or an order to the runner in a file name. Bash 3.2 cannot match these bytes, sed can.
+plain() {
+    LC_ALL=C tr '\000-\037\177' ' ' |
+        LC_ALL=C sed -e $'s/\xc2[\x80-\x9f]/ /g; s/\xe2\x80[\xa8-\xae]/ /g; s/\xe2\x81[\xa6-\xa9]/ /g' -e 's/##\[/## [/g; s/::/: :/g'
+}
+
 work="$(mktemp -d "${TMPDIR:-/tmp}/private-data-leak.XXXXXX")" || exit 1
 trap 'rm -rf "$work"' EXIT
 
 scan_failed() {
-    echo "check-no-private-data: SCAN_FAILED (BLD-06): $1" >&2
-    [ ! -s "$work/err" ] || sed -n 1,5p "$work/err" >&2
+    echo "check-no-private-data: SCAN_FAILED: $1" >&2
+    # On one line: a name in the text of git can hold line ends, and so write a line of ours.
+    [ ! -s "$work/err" ] || printf '      %s\n' "$(sed -n 1,5p "$work/err" | plain)" >&2
     exit 1
 }
 
@@ -112,8 +120,16 @@ if [ "${#allowlist_regexes[@]}" -gt 0 ]; then
     ALLOWLIST_COMBINED="$(IFS='|'; printf '%s' "${allowlist_regexes[*]}")"
 fi
 
+# shown prints a file name as part of one line. A new line or a carriage return in
+# it would start a line of its own in the log.
+shown() {
+    local name="$1"
+    name=${name//$'\n'/\\n}
+    printf '%s' "${name//$'\r'/\\r}" | plain
+}
+
 is_allowlisted_path() {
-    [ -n "$ALLOWLIST_COMBINED" ] && printf '%s\n' "$1" | grep -Eq "$ALLOWLIST_COMBINED"
+    [ -n "$ALLOWLIST_COMBINED" ] && grep -Eq "$ALLOWLIST_COMBINED" <<<"$1"
 }
 
 # Collect all tracked files (respecting allowlist path exclusions) and find
@@ -208,7 +224,7 @@ scan_rule() {
         *"private-data: allow"* | *"tenant-leak: allow"*) continue ;;
         esac
         if [ -z "$allow_exact" ]; then
-            printf 'LEAK[%s] %s:%s\n' "$label" "$file" "$lineno" >&2
+            printf 'LEAK[%s] %s:%s\n' "$label" "$(shown "$file")" "$lineno" >&2
             FOUND=1
             continue
         fi
@@ -222,7 +238,7 @@ scan_rule() {
             bad_toks="$(printf '%s\n' "$scan_body" | grep -oE "$token_re" | grep -Eiv "^(${allow_exact})$" || true)"
         fi
         if [ -n "$bad_toks" ]; then
-            printf 'LEAK[%s] %s:%s\n' "$label" "$file" "$lineno" >&2
+            printf 'LEAK[%s] %s:%s\n' "$label" "$(shown "$file")" "$lineno" >&2
             FOUND=1
         fi
     done <"$work/rows"
@@ -233,7 +249,10 @@ scan_rule() {
 # flags (-I, -L, etc.) as left boundaries; exclude placeholders and system dirs.
 HOME_ANCHORED_RE='(^|[^A-Za-z0-9._-]|\\[nrt]|(^|[^A-Za-z0-9._-])-[A-Za-z])(/Users/[A-Za-z0-9._<>-]+/|/home/[A-Za-z0-9._<>-]+/|C:\\+Users\\+[A-Za-z0-9._<>-]+\\)'
 HOME_TOKEN_RE='(/Users/[A-Za-z0-9._<>-]+/|/home/[A-Za-z0-9._<>-]+/|C:\\+Users\\+[A-Za-z0-9._<>-]+\\)'
-HOME_ALLOW_RE='(/Users/|/home/|C:\\+Users\\+)(<user>|<name>|alice|bob|you|user|runner|x|example|example-user|ciuser|lume)(/|\\)|/home/linuxbrew/|/Users/Shared/'
+# The shared-users dir is written /Users/[S]hared/: the bracket matches the same
+# text but keeps the literal home-path string out of this file, so a repo whose
+# own scan reads its tracked scripts does not flag the allow rule itself.
+HOME_ALLOW_RE='(/Users/|/home/|C:\\+Users\\+)(<user>|<name>|alice|bob|you|user|runner|x|example|example-user|ciuser|lume)(/|\\)|/home/linuxbrew/|/Users/[S]hared/'
 
 scan_rule "home-path" \
     "$HOME_ANCHORED_RE" \
@@ -264,7 +283,7 @@ scan_path_rule() {
         */*) case "$f" in $glob) ;; *) continue ;; esac ;;
         *) case "${f##*/}" in $glob) ;; *) continue ;; esac ;;
         esac
-        printf 'LEAK[commercial-file] %s: %s\n' "$f" "${redirect:-matches path:$glob}" >&2
+        printf 'LEAK[commercial-file] %s: %s\n' "$(shown "$f")" "${redirect:-matches path:$glob}" >&2
         FOUND=1
     done <"$work/files"
 }

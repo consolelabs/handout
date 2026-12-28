@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# negative-control.sh (VER-03) - the negative control in one command: green, break one thing, red, restore, green.
+# negative-control.sh (show-the-test-can-fail) - the negative control in one command: green, break one thing, red, restore, green.
 #
 #   bash scripts/negative-control.sh [--timeout <seconds>] "<test command>" "<mutate command>"
 #   bash scripts/negative-control.sh --help
@@ -28,7 +28,7 @@
 set -euo pipefail
 
 usage() {
-    awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"
+    awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "${BASH_SOURCE[0]}"
 }
 
 timeout_secs="${NEGCTL_TIMEOUT:-0}"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# pre-commit - refuse a commit on the default branch (BLD-07, rule BLD-03).
+# pre-commit - refuse a commit on the default branch (check-before-push, rule protect-the-main-branch).
 # Git runs it when core.hooksPath is .githooks: bash scripts/doctor.sh --fix
 # sets that once per clone. It binds every agent and every person, not only
 # Claude Code. CI stays the wall, because a clone can skip its hooks.
@@ -41,6 +41,6 @@ main | master) ;;
     ;;
 esac
 
-printf 'pre-commit: BLD-03 you are on %s, the default branch, and nothing commits there directly.\n' "$branch" >&2
+printf 'Stopped: This commit goes to %s (protect-the-main-branch).\n%s is the default branch, and changes reach it only through a pull request.\n' "$branch" "$branch" >&2
 printf 'Fix: git switch -c <type>/<short-slug>   (your changes come with you), then commit again\n' >&2
 exit 1

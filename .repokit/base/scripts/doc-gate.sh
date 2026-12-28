@@ -24,7 +24,7 @@ if rk="$(command -v repokit 2>/dev/null)" &&
     rk_dir="$(cd "$(dirname "$rk")" 2>/dev/null && pwd -P)" &&
     top="$(cd "$(git rev-parse --show-toplevel 2>/dev/null || pwd)" 2>/dev/null && pwd -P)" &&
     case "$rk_dir/" in "$top"/*) false ;; *) true ;; esac &&
-    "$rk" doc-check --help </dev/null 2>/dev/null | grep -qx 'doc-check contract: 2'; then
+    case $'\n'"$("$rk" doc-check --help </dev/null 2>/dev/null)"$'\n' in *$'\n''doc-check contract: 2'$'\n'*) true ;; *) false ;; esac; then
     exec "$rk" doc-check --changed "$BASE_SHA..$HEAD_SHA"
 fi
 

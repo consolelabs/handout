@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# doctor.sh - is this machine ready to work in this repo? (BLD-07)
+# doctor.sh - is this machine ready to work in this repo? (check-before-push)
 #
 #   bash scripts/doctor.sh          check, print one fix line per failure
 #   bash scripts/doctor.sh --fix    also turn the git hooks on (core.hooksPath, exec bit)
@@ -37,7 +37,7 @@ lock_path=""
 while [ "$#" -gt 0 ]; do
     case "$1" in
     -h | --help)
-        awk 'NR > 1 { if ($0 !~ /^#/) exit; sub(/^# ?/, ""); print }' "$0"
+        awk 'NR > 1 { if ($0 !~ /^#/) exit; sub(/^# ?/, ""); print }' "${BASH_SOURCE[0]}"
         exit 0
         ;;
     --fix) fix=1 ;;
@@ -216,7 +216,7 @@ th_tools() {
 
 th_lock() {
     local root="$1" self_dir script out rc detail
-    self_dir="$(cd "$(dirname "$0")" 2>/dev/null && pwd -P)"
+    self_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd -P)"
     script=""
     if [ -f "$root/scripts/test-lock.sh" ]; then
         script="$root/scripts/test-lock.sh"
@@ -314,7 +314,8 @@ ok "bash ${BASH_VERSION%%(*}"
 
 if command -v gh >/dev/null 2>&1; then
     ok "gh $(gh --version | awk 'NR==1 {print $3}')"
-    if gh auth status >/dev/null 2>&1; then
+    # A token from a proxy fails gh auth status and still works: one REST call decides.
+    if gh auth status >/dev/null 2>&1 || gh api rate_limit >/dev/null 2>&1; then
         ok "gh is signed in"
     else
         bad "gh is not signed in" "gh auth login"
@@ -326,7 +327,7 @@ fi
 if ! command -v git >/dev/null 2>&1 || ! root="$(git rev-parse --show-toplevel 2>/dev/null)"; then
     bad "this folder is not inside a git repo, so the hooks cannot be checked" "cd into the repo, then run this again"
 elif [ ! -d "$root/.githooks" ]; then
-    bad "$root/.githooks does not exist, so there are no git hooks (BLD-07)" "repokit init, or copy .githooks/ from the Repokit harness"
+    bad "$root/.githooks does not exist, so there are no git hooks" "repokit init, or copy .githooks/ from the Repokit harness"
 else
     path="$(git -C "$root" config --get core.hooksPath 2>/dev/null || true)"
     if [ "$path" != ".githooks" ] && [ "$fix" -eq 1 ]; then
@@ -346,7 +347,7 @@ else
     if [ "$path" = ".githooks" ]; then
         ok "core.hooksPath is .githooks"
     else
-        bad "core.hooksPath is '${path:-unset}', not .githooks, so git runs no hooks here (BLD-07)" "bash scripts/doctor.sh --fix   (or: git config core.hooksPath .githooks)"
+        bad "core.hooksPath is '${path:-unset}', not .githooks, so git runs no hooks here" "bash scripts/doctor.sh --fix   (or: git config core.hooksPath .githooks)"
     fi
     for hook in "$root"/.githooks/*; do
         [ -f "$hook" ] || continue
@@ -354,7 +355,7 @@ else
         if [ -x "$hook" ]; then
             ok "hook $(basename "$hook") is executable"
         else
-            bad "hook $(basename "$hook") is not executable, so git skips it (BLD-07)" "bash scripts/doctor.sh --fix   (or: chmod +x .githooks/$(basename "$hook"))"
+            bad "hook $(basename "$hook") is not executable, so git skips it" "bash scripts/doctor.sh --fix   (or: chmod +x .githooks/$(basename "$hook"))"
         fi
     done
 fi

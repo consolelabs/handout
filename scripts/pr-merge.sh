@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# pr-merge.sh - the merge guard (MRG-03, MRG-04, MRG-06). Squash-merge a PR only when it is safe.
+# pr-merge.sh - the merge guard (merge-only-when-green, ask-for-a-second-yes, approve-rule-changes). Squash-merge a PR only when it is safe.
 #
 #   bash scripts/pr-merge.sh <number>            check, then merge and delete the branch
 #   bash scripts/pr-merge.sh --wait <number>     wait for pending checks, then check and merge
@@ -16,7 +16,7 @@
 # has computed mergeability, then judges as usual; --timeout <seconds> (default 900) bounds
 # the wait: on a timeout it exits 1 and names the checks still pending.
 # PR_MERGE_POLL_SECS sets the poll interval (default 15).
-# It also refuses (MRG-06) a PR that changes the harness: scripts/, .github/,
+# It also refuses (approve-rule-changes) a PR that changes the harness: scripts/, .github/,
 # .githooks/, .claude/, .agents/, .codex/, .gemini/, .repokit/ (except the one exact
 # path .repokit/doc-state.json, which doc-check --changed guards), .cursor/rules/, _meta/next-id, a
 # .gitattributes, kit.toml or repokit.toml (the settings the guards read, the
@@ -25,7 +25,7 @@
 # cannot be edited by the change it judges.
 # A changed-file list that cannot be read in full is refused, and no flag
 # clears that: the part that was not read could hold a door.
-# And it refuses (MRG-04) a PR that changes a path in protected_paths of kit.toml
+# And it refuses (ask-for-a-second-yes) a PR that changes a path in protected_paths of kit.toml
 # (or the older door_paths; [repo], or legacy repokit.toml, read from the PR's
 # base branch, so the PR cannot edit its own list) unless the body has a line
 # `Protected path: <name>. Second approver: #<login>` (the older line
@@ -35,13 +35,17 @@
 # GitHub says <login> is an owner, member or collaborator of the repo.
 # A repo whose kit.toml (or legacy repokit.toml, read from the base branch)
 # lists exactly one login in `maintainers` has a sole maintainer: a door PR
-# (MRG-04) then needs no second-approver line and no second approval, because the
+# (ask-for-a-second-yes) then needs no second-approver line and no second approval, because the
 # maintainer's own merge is the yes. The mode comes from that file alone, never
 # from who runs this.
-# MRG-06 is not relaxed: a harness PR still needs --allow-harness-change=<head sha>.
+# approve-rule-changes is not relaxed: a harness PR still needs --allow-harness-change=<head sha>.
 # With two or more maintainers, or no list, the rules above stand.
 # The merge is pinned to the head that was judged, so a push after the check
 # makes GitHub refuse it.
+# Open PRs whose base is the merged branch move to the base of the merged PR
+# before the branch is deleted, because GitHub closes them when it goes. When one
+# cannot be moved, or the list cannot be read, the branch stays. A default or
+# protected branch, or one that a rule keeps, stays and nothing moves.
 # A PR head behind its base branch merges only when GitHub says MERGEABLE and
 # no file changed on the base since the merge base is also changed by the PR
 # (local git, full lists; a lookup that fails refuses). CI on the base branch
@@ -63,7 +67,11 @@
 # check runs only, so it fails closed on a status. Contract 6 adds agent_author
 # and the recorded-yes path (an approving review on the exact head commit or an
 # unedited maintainer "Second yes: <head>" comment on a sole-maintainer or
-# agent_author PR) for MRG-06 and MRG-04.
+# agent_author PR) for approve-rule-changes and ask-for-a-second-yes. Contract 8 enforces devkit's review
+# policy (lanes, exact-head approval or run-check, always_full, rounds.max,
+# split_over_lines, self-approval, other_provider, --override-review-policy) in
+# Go; this Bash fallback refuses merges when no contract 8 binary is available
+# and names the binary version found plus the upgrade command.
 #
 # sha256_hex_pipe: compute lowercase sha256 hex digest from stdin.
 sha256_hex_pipe() {
@@ -86,6 +94,225 @@ join_comma() {
         out="${out}${out:+, }$item"
     done
     printf '%s' "$out"
+}
+
+# The files that decide a finished check, and whether the base changed one of them
+# after the check started. internal/merge/old_checks.go has the same rule in Go and
+# says why; TestOldChecksGoAndBash runs one table through both.
+CI_RULE_PATHS=".github/workflows scripts/pr-shape.sh scripts/secret-scan.sh scripts/check-no-tenant-leak.sh scripts/check-no-private-data.sh scripts/negative-control.sh .repokit/tenant-denylist.txt .repokit/tenant-allowlist.txt .repokit/private-data-denylist.txt .repokit/private-data-allowlist.txt kit.toml repokit.toml"
+CI_WORKFLOW_RE='^\.github/workflows/[A-Za-z0-9._-]+\.ya?ml$'
+CI_ACTION_RE='(^|/)action\.ya?ml$'
+CI_LOCAL_RE='^\./[A-Za-z0-9._/-]+$'
+CI_REMOTE_RE='^(docker://|[A-Za-z0-9_-][A-Za-z0-9._-]*/)'
+CI_USES_RE="(^|[[:space:]{,-])[\"']?uses[\"']?[[:space:]]*:[[:space:]]*[\"']?[^\"'[:space:],}]*"
+CI_ODD_RE='(^|[{,-])[[:space:]]*([?]([[:space:]]|$)|[*][^[:space:]]+[[:space:]]+:)|"[^"]*\\[uUx][^"]*"[[:space:]]*:|'$'\r''.|'$'\xc2\x85''|'$'\xe2\x80\xa8''|'$'\xe2\x80\xa9'
+CI_UNREAD="a time that could not be read"
+# A checkout of the base branch by its name, and what names an older commit.
+CI_BASE_REF_RE="^[[:space:]]*ref:[[:space:]]*[\"']?\\$\\{\\{[[:space:]]*github\\.(base_ref|event\\.pull_request\\.base\\.ref)[[:space:]]*\\}\\}[\"']?[[:space:]]*(#.*)?\$"
+CI_OLD_REF_RE='_?(sha|SHA)([^A-Za-z0-9]|$)|github\.ref|GITHUB_REF|github\.head|GITHUB_HEAD|HEAD|refs/pull|pull_request\.head|ref:|repository["'"'"']?[[:blank:]]*:'
+# The ref: of an actions/checkout: in the with: at the depth of its uses:, one for each.
+# shellcheck disable=SC2016  # awk reads the $0
+CI_CHECKOUT_REF='BEGIN { key = -1 }
+/^[ \t\r]*$/ { next }
+{ deep = match($0, /[^ ]/) - 1 }
+deep <= key { with = (deep == key && $0 ~ /^ *with:[ \t\r]*(#.*)?$/) }
+deep < key { key = -1 }
+/^ *(- +)?uses:[ \t]*["\047]?actions\/checkout@/ { key = index($0, "uses:") - 1; with = 0 }
+with && /^[ \t]*ref:/ { with = 0; if (!/actions\/checkout@/) print }'
+CI_OWN_USE_RE="uses[\"']?[[:space:]]*:[[:space:]]*[\"']?(\\./|actions/)" # another action can check out a commit by itself
+# The job that checks a pull request, and its older name, which it posts as a commit status.
+PR_JOB=pr-checks PR_JOB_STATUS=pr-shape
+CI_DATES=""
+CI_FLOWS=""
+CI_BASE_OID=""
+CI_FETCHED=0
+CI_REPO="" # the page of the repo, empty when it is not known
+
+# ci_date <path>: CI_DATE is the time of the newest commit on the base that touched
+# it, empty for a file that the base does not have, CI_UNREAD when GitHub does not say.
+ci_date() {
+    local p d
+    while IFS=$'\t' LC_ALL=C read -r p d; do
+        if [ "$p" = "$1" ]; then CI_DATE="$d" && return 0; fi
+    done <<<"$CI_DATES"
+    p="$1"
+    case "$p" in *[!A-Za-z0-9._/-]*) p="$(jq -rn --arg p "$p" '$p | @uri | gsub("%2F"; "/")')" ;; esac
+    CI_DATE="$(gh api "repos/{owner}/{repo}/commits?sha=$base&path=$p&per_page=1" --jq '.[0].commit.committer.date // empty' 2>/dev/null)" || CI_DATE="$CI_UNREAD"
+    case "$CI_DATE" in
+    '' | null | 0001-*) # no commit is an answer only for a file that is not there
+        CI_DATE="$CI_UNREAD"
+        if ci_ready && d="$(git ls-tree --full-tree "$CI_BASE_OID" -- "$1" 2>/dev/null)" && [ -z "$d" ]; then CI_DATE=""; fi
+        ;;
+    [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T*) ;;
+    *) CI_DATE="$CI_UNREAD" ;;
+    esac
+    CI_DATES="$CI_DATES$1"$'\t'"$CI_DATE"$'\n'
+}
+
+# ci_ready [<commit>]: fetch the base, and the commit when it is not here.
+ci_ready() {
+    local remote="${PR_MERGE_REMOTE:-origin}"
+    if [ "$CI_FETCHED" -eq 0 ]; then
+        CI_FETCHED=1
+        if git fetch --quiet --no-tags "$remote" "refs/heads/$base" >/dev/null 2>&1; then
+            CI_BASE_OID="$(git rev-parse --verify --quiet 'FETCH_HEAD^{commit}' 2>/dev/null || true)"
+        fi
+    fi
+    [ -n "$CI_BASE_OID" ] || return 1
+    if [ -n "${1:-}" ] && ! git cat-file -e "$1^{commit}" 2>/dev/null; then
+        git fetch --quiet --no-tags "$remote" "refs/pull/$number/head" >/dev/null 2>&1 || true
+        git cat-file -e "$1^{commit}" 2>/dev/null || return 1
+    fi
+}
+
+# ci_files <url> <commit>: CI_OWN lists the workflow file of the run and the local
+# actions and workflows that it calls. Exit 1 when the text does not say them: then
+# CI_OWN lists every local action. Exit 2 when CI_FILE gave no answer. CI_MADE is when
+# the event made the run, and CI_BASE is 1 when each start reads the base as it is then.
+ci_files() {
+    local id flow="" made="" known=0 k m v slug rc=1 at all f
+    CI_OWN="" CI_MADE="" CI_BASE=0
+    id="${1#*/actions/runs/}"
+    id="${id%%[!0-9]*}"
+    slug="${1%%/actions/runs/*}"
+    slug="$(tr '[:upper:]' '[:lower:]' <<<"${slug#*://*/}")"
+    while IFS=' ' LC_ALL=C read -r k m v; do
+        if [ "$k" = "$id" ]; then flow="$v" made="$m" known=1; fi
+    done <<<"$CI_FLOWS"
+    if [ -n "$CI_REPO" ] && [ "$(tr '[:upper:]' '[:lower:]' <<<"${1%%/actions/runs/*}")" != "$CI_REPO" ]; then
+        flow="" made="-" known=1 # of another repo, or of this one before a new name
+    fi
+    if [ "$known" -eq 0 ]; then
+        # shellcheck disable=SC2016 # a jq program
+        flow="$(gh api "repos/{owner}/{repo}/actions/runs/$id" --jq '"\(.created_at) \(.path // "")"' 2>/dev/null)" ||
+            case "$(gh api "repos/{owner}/{repo}/actions/runs/$id" 2>&1 >/dev/null)" in *"HTTP 404"*) flow="- " ;; esac # 404: the run was deleted
+        made="${flow%% *}" flow="${flow#* }"
+        case "$made" in - | [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T*) flow="${flow%%@*}" ;; *) made="-" flow="$CI_UNREAD" ;; esac
+        CI_FLOWS="$CI_FLOWS$id $made $flow"$'\n'
+    fi
+    [ "$made" = "-" ] || CI_MADE="$made"
+    if [ "$flow" = "$CI_UNREAD" ]; then CI_FILE="run $id" && return 2; fi
+    CI_FILE="the files of the check"
+    ci_ready "$2" || return 2
+    if [[ "$flow" =~ $CI_WORKFLOW_RE ]]; then
+        rc=0
+        ci_called "$flow" "$slug" "$2" || rc=$?
+        [ "$rc" -eq 1 ] || return "$rc"
+    fi
+    CI_OWN=""
+    for at in "$CI_BASE_OID" "$2"; do
+        all="$(git -c core.quotePath=false ls-tree -r --full-tree --name-only "$at" 2>/dev/null)" || return 2
+        while IFS= LC_ALL=C read -r f; do
+            f="${f%/*}"
+            LC_ALL=C grep -aFxq -- "$f" <<<"$CI_OWN" || CI_OWN="$CI_OWN"$'\n'"$f"
+        done < <(LC_ALL=C grep -aE -- "$CI_ACTION_RE" <<<"$all")
+    done
+    return 1
+}
+
+# ci_called <workflow> <owner/repo> <commit>: follow its calls, at the base and at the
+# commit. The bytes are read as they are (LC_ALL=C, -a): in UTF-8 grep drops a line with
+# a broken byte, and read takes the line end after one for a part of it.
+ci_called() {
+    local i=0 own at name names entry text use uses low found base checkouts=0 refs=0 old=0
+    CI_OWN="$1"
+    while :; do
+        i=$((i + 1))
+        own="$(sed -n "${i}p" <<<"$CI_OWN")"
+        if [ -z "$own" ]; then
+            # Every checkout takes the base branch by its name, and nothing names a commit.
+            if [ "$refs" -gt 0 ] && [ "$refs" -eq "$checkouts" ] && [ "$old" -eq 0 ]; then CI_BASE=1; fi
+            return 0
+        fi
+        found=0
+        names="$own"
+        [[ "$own" =~ $CI_WORKFLOW_RE ]] || names="$own/action.yml $own/action.yaml"
+        for at in "$CI_BASE_OID" "$3"; do
+            for name in $names; do
+                CI_FILE="$name"
+                entry="$(git ls-tree --full-tree "$at" -- "$name" 2>/dev/null)" || return 2
+                case "$entry" in '') continue ;; 100*) ;; *) return 1 ;; esac # a link or a folder
+                text="$(git show "$at:$name" 2>/dev/null)" || return 2
+                found=1
+                if LC_ALL=C grep -aqE -- "$CI_ODD_RE" <<<"$text"; then return 1; fi
+                text="$(LC_ALL=C grep -avE '^[[:space:]]*#' <<<"$text" || true)"
+                checkouts=$((checkouts + $(LC_ALL=C grep -acF 'actions/checkout@' <<<"$text" || true)))
+                base="$(LC_ALL=C awk "$CI_CHECKOUT_REF" <<<"$text" | LC_ALL=C grep -acE -- "$CI_BASE_REF_RE" || true)"
+            refs=$((refs + base))
+                old=$((old + $(LC_ALL=C grep -avF 'actions/checkout@' <<<"$text" | LC_ALL=C grep -acE -- "$CI_OLD_REF_RE" || true) - base))
+                old=$((old + $(LC_ALL=C grep -aF 'uses' <<<"$text" | LC_ALL=C grep -avcE -- "$CI_OWN_USE_RE" || true)))
+                uses="$(LC_ALL=C grep -aoE -- "$CI_USES_RE" <<<"$text" | LC_ALL=C sed -E "s/^.*uses[\"']?[[:space:]]*:[[:space:]]*[\"']?/=/" || true)"
+                while IFS= LC_ALL=C read -r use; do
+                    [ -n "$use" ] || continue
+                    use="${use#=}"
+                    low="$(tr '[:upper:]' '[:lower:]' <<<"${use/@//}")"
+                    if [[ "$use" =~ $CI_LOCAL_RE ]] && [[ "$use" != *..* ]]; then
+                        use="${use#./}"
+                        while [ "${use%/}" != "$use" ]; do use="${use%/}"; done
+                        while [ "${use#/}" != "$use" ]; do use="${use#/}"; done
+                        LC_ALL=C grep -aFxq -- "$use" <<<"$CI_OWN" || CI_OWN="$CI_OWN"$'\n'"$use"
+                    elif ! [[ "$use" =~ $CI_REMOTE_RE ]] || [[ "$use" == *[\\\$]* || "$use" == */.github/workflows/* || "$low" == "$2"/* ]]; then
+                        return 1 # no plain name, or this repo by its full name
+                    fi
+                done <<<"$uses"
+            done
+        done
+        [ "$found" -eq 1 ] || return 1
+    done
+}
+
+# ci_newest <start> <paths>: CI_FILE and CI_AT name the path that changed last on the
+# base after start. Before the call they say what is known.
+ci_newest() {
+    local p
+    while IFS= LC_ALL=C read -r p; do
+        [ -n "$p" ] || continue
+        ci_date "$p"
+        if [ "$CI_DATE" = "$CI_UNREAD" ]; then
+            [ -n "$CI_AT" ] || CI_FILE="$p" CI_AT="$CI_DATE"
+        elif [ -n "$CI_DATE" ] && [[ "$1" < "$CI_DATE" ]] && { [ -z "$CI_AT" ] || [ "$CI_AT" = "$CI_UNREAD" ] || [[ "$CI_AT" < "$CI_DATE" ]]; }; then
+            CI_FILE="$p" CI_AT="$CI_DATE"
+        fi
+    done <<<"$2"
+}
+
+# ci_changed <url> <start> <commit>: CI_FILE names the file that makes the check old,
+# and CI_AT when it changed on the base. CI_FILE is empty for a check that is not old.
+# A check with no page of a run is judged by CI_RULE_PATHS alone, and one of another
+# repo by every local action too, as when its workflow is not known. A change that is
+# known goes before a date that is not. CI_AGAIN is 1 when a new start of the same run
+# would read the change. The time of a check is when its run was made: starting it again
+# keeps the commit and the workflow file of its event.
+ci_changed() {
+    local p first rc=1 page="$1" made="$2" gates="$2" own=.github/workflows rest=""
+    CI_AGAIN=1
+    for p in $CI_RULE_PATHS; do
+        [ "$p" = .github/workflows ] || rest="$rest"$'\n'"$p"
+    done
+    case "$page" in
+    */actions/runs/[0-9]*)
+        rc=0
+        ci_files "$page" "$3" || rc=$?
+        # shellcheck disable=SC2071 # two times, compared as text
+        if [ -n "$CI_MADE" ] && [[ "$CI_MADE" < "$2" ]]; then made="$CI_MADE"; fi
+        [ "$CI_BASE" -eq 1 ] || gates="$made" CI_AGAIN=0
+        case "$rc" in 0) own="$CI_OWN" ;; 1) own="$CI_OWN"$'\n'.github/workflows ;; *) own="" ;; esac
+        ;;
+    esac
+    if [ "$rc" -eq 2 ]; then CI_AT="$CI_UNREAD"; else CI_FILE="" CI_AT=""; fi
+    ci_newest "$made" "$own"
+    case "$page" in */actions/runs/[0-9]*) [ -z "$CI_AT" ] || CI_AGAIN=0 ;; esac
+    ci_newest "$gates" "$rest"
+    if [ "$CI_FILE" = .github/workflows ] && ci_ready; then # name the file that changed last
+        first="$(git log -1 -m --first-parent --format= --name-only "$CI_BASE_OID" -- ':/.github/workflows' 2>/dev/null | sed -n 1p)" || first=""
+        CI_FILE="${first:-$CI_FILE}"
+    fi
+}
+
+# ci_no_answer <what>: the text for checks that nobody can judge now. A new run of a
+# test would not help, so it asks for none.
+ci_no_answer() {
+    printf '%s' "stale checks cannot be judged, GitHub or git gave no answer about: $1. No test has to run again for this. Fix: try again; if it stays, gh auth status and git fetch ${PR_MERGE_REMOTE:-origin} $base"
 }
 
 # doc_only_paths <path...>: exit 0 when every path argument is documentation whose clean
@@ -614,19 +841,51 @@ diff_identical_carry_over() {
 }
 
 # Dual mode: a repokit binary on PATH does this job in Go (typed TOML, gh JSON).
-# REPOKIT_FORCE_BASH=1 keeps the hardened Bash fallback below for tests and
-# hosts without repokit. The --help probe keeps an older repokit (one without
-# this verb) on the Bash path instead of delegating into an unknown command.
-if [ "${REPOKIT_FORCE_BASH:-0}" != "1" ] && rk="$(command -v repokit 2>/dev/null)" &&
-    case "$rk" in /*) true ;; *) false ;; esac &&
-    rk_dir="$(cd "$(dirname "$rk")" 2>/dev/null && pwd -P)" &&
-    top="$(cd "$(git rev-parse --show-toplevel 2>/dev/null || pwd)" 2>/dev/null && pwd -P)" &&
-    case "$rk_dir/" in "$top"/*) false ;; *) true ;; esac &&
-    "$rk" pr-merge --help </dev/null 2>/dev/null | grep -qx 'pr-merge contract: 7'; then
-    exec "$rk" pr-merge "$@"
+# When no contract 8 repokit binary is available (or REPOKIT_FORCE_BASH=1), the
+# Bash fallback below still reports what it can see but refuses to merge
+# because it cannot evaluate the review policy.
+rk_found="none on PATH"
+if [ "${REPOKIT_FORCE_BASH:-0}" = "1" ]; then
+    rk_found="disabled by REPOKIT_FORCE_BASH=1"
+elif rk="$(command -v repokit 2>/dev/null)"; then
+    case "$rk" in
+    /*)
+        rk_dir="$(cd "$(dirname "$rk")" 2>/dev/null && pwd -P || true)"
+        top="$(cd "$(git rev-parse --show-toplevel 2>/dev/null || pwd)" 2>/dev/null && pwd -P || true)"
+        case "$rk_dir/" in
+        "$top"/*)
+            rk_found="untrusted binary inside repo ($rk)"
+            ;;
+        *)
+            rk_help="$("$rk" pr-merge --help </dev/null 2>/dev/null || true)"
+            if printf '%s\n' "$rk_help" | grep -qx 'pr-merge contract: 8'; then
+                exec "$rk" pr-merge "$@"
+            fi
+            rk_ver="$("$rk" --version </dev/null 2>/dev/null | head -n 1 || true)"
+            [ -n "$rk_ver" ] || rk_ver="$rk (unknown version)"
+            rk_contract="$(printf '%s\n' "$rk_help" | sed -n 's/^pr-merge contract: //p' | head -n 1 || true)"
+            if [ -n "$rk_contract" ]; then
+                rk_found="$rk_ver (pr-merge contract $rk_contract, need 8)"
+            else
+                rk_found="$rk_ver (no pr-merge contract 8)"
+            fi
+            ;;
+        esac
+        ;;
+    *)
+        rk_found="non-absolute binary ($rk)"
+        ;;
+    esac
 fi
 
 set -euo pipefail
+
+# say <text> - print one line. A text in it may come from a pull request (a file, a
+# branch or a check name), so no control character of it reaches the terminal, and
+# no line of it starts a command of the Actions runner. pr-shape.sh has the same.
+log_marks="$(printf '\302[\200-\237]|\342\200[\250-\256]|\342\201[\246-\251]')"
+safe_log() { LC_ALL=C tr '\000-\010\013-\037\177' ' ' | LC_ALL=C sed -E -e "s/$log_marks/ /g" -e 's/::/: :/g'; }
+say() { printf '%s\n' "${1//[$'\n\t']/ }" | safe_log; }
 
 # Every scratch file lives in one folder that the EXIT trap removes, so a refusal,
 # a failed command under set -e, Ctrl-C or a kill leaves nothing in TMPDIR.
@@ -637,7 +896,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
 PR_MERGE_TMP="$(mktemp -d "${TMPDIR:-/tmp}/pr-merge.XXXXXX")" || {
-    echo "pr-merge: cannot create a scratch folder in ${TMPDIR:-/tmp}" >&2
+    say "pr-merge: cannot create a scratch folder in ${TMPDIR:-/tmp}" >&2
     exit 2
 }
 
@@ -657,7 +916,7 @@ while [ $# -gt 0 ]; do
     case "$arg" in
     -h | --help)
         # Print the comment block at the top of this file, however far down it ends.
-        awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"
+        awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "${BASH_SOURCE[0]}"
         exit 0
         ;;
     --dry-run) dry=1 ;;
@@ -665,7 +924,11 @@ while [ $# -gt 0 ]; do
         case "$arg" in
         --cadence-check*) echo "deprecated: --cadence-check is now --batch-check; the old name works until v1.0" >&2 ;;
         esac
-        echo "pr-merge: ${arg%%=*} needs a repokit binary with pr-merge contract 6 on PATH; the Bash fallback cannot resolve the PR cadence" >&2
+        say "pr-merge: ${arg%%=*} needs a repokit binary with pr-merge contract 8 on PATH; the Bash fallback cannot resolve the PR cadence" >&2
+        exit 2
+        ;;
+    --override-review-policy | --override-review-policy=*)
+        say "pr-merge: ${arg%%=*} needs a repokit binary with pr-merge contract 8 on PATH; the Bash fallback cannot evaluate or override the review policy" >&2
         exit 2
         ;;
     --all) all_prs=1 ;;
@@ -675,7 +938,7 @@ while [ $# -gt 0 ]; do
     --expect-head | --expect-head=*)
         if [ "$arg" = "--expect-head" ]; then
             [ $# -gt 0 ] || {
-                echo "pr-merge: --expect-head needs a commit sha" >&2
+                say "pr-merge: --expect-head needs a commit sha" >&2
                 exit 2
             }
             expect_head="$1"
@@ -684,14 +947,14 @@ while [ $# -gt 0 ]; do
             expect_head="${arg#--expect-head=}"
         fi
         [ -n "$expect_head" ] || {
-            echo "pr-merge: --expect-head needs a commit sha" >&2
+            say "pr-merge: --expect-head needs a commit sha" >&2
             exit 2
         }
         ;;
     --require-check | --require-check=*)
         if [ "$arg" = "--require-check" ]; then
             [ $# -gt 0 ] || {
-                echo "pr-merge: --require-check needs a check name" >&2
+                say "pr-merge: --require-check needs a check name" >&2
                 exit 2
             }
             val="$1"
@@ -700,7 +963,7 @@ while [ $# -gt 0 ]; do
             val="${arg#--require-check=}"
         fi
         [ -n "$val" ] || {
-            echo "pr-merge: --require-check needs a check name" >&2
+            say "pr-merge: --require-check needs a check name" >&2
             exit 2
         }
         require_checks="${require_checks}${require_checks:+
@@ -709,7 +972,7 @@ while [ $# -gt 0 ]; do
     --timeout | --timeout=*)
         if [ "$arg" = "--timeout" ]; then
             [ $# -gt 0 ] || {
-                echo "pr-merge: --timeout needs a number of seconds" >&2
+                say "pr-merge: --timeout needs a number of seconds" >&2
                 exit 2
             }
             val="$1"
@@ -719,7 +982,7 @@ while [ $# -gt 0 ]; do
         fi
         case "$val" in
         '' | *[!0-9]*)
-            echo "pr-merge: --timeout needs a whole number of seconds, got \"$val\"" >&2
+            say "pr-merge: --timeout needs a whole number of seconds, got \"$val\"" >&2
             exit 2
             ;;
         esac
@@ -727,7 +990,7 @@ while [ $# -gt 0 ]; do
         timeout_set=1
         ;;
     -*)
-        echo "pr-merge: unknown option $arg" >&2
+        say "pr-merge: unknown option $arg" >&2
         exit 2
         ;;
     *) number="$arg" ;;
@@ -735,23 +998,23 @@ while [ $# -gt 0 ]; do
 done
 if [ "$all_prs" -eq 1 ]; then
     if [ "$dry" -eq 0 ]; then
-        echo "pr-merge: --all requires --dry-run (batch merge is not allowed)" >&2
+        say "pr-merge: --all requires --dry-run (batch merge is not allowed)" >&2
         exit 2
     fi
     if [ -n "$number" ]; then
-        echo "pr-merge: --all takes no PR number" >&2
+        say "pr-merge: --all takes no PR number" >&2
         exit 2
     fi
     if [ "$wait" -eq 1 ] || [ "$refresh" -eq 1 ] || [ -n "$expect_head" ]; then
-        echo "pr-merge: --all cannot be combined with --wait, --refresh or --expect-head" >&2
+        say "pr-merge: --all cannot be combined with --wait, --refresh or --expect-head" >&2
         exit 2
     fi
     open_prs="$(gh pr list --state open --limit 100 --json number --jq '.[].number')" || {
-        echo "pr-merge: gh pr list failed" >&2
+        say "pr-merge: gh pr list failed" >&2
         exit 1
     }
     if [ -z "$open_prs" ]; then
-        echo "pr-merge: no open PRs"
+        say "pr-merge: no open PRs"
         exit 0
     fi
     any_fail=0
@@ -769,14 +1032,14 @@ EOF
         sub_rc=0
         sub_out="$(REPOKIT_FORCE_BASH=1 bash "$0" "${sub_args[@]}" "$pr_n" 2>&1)" || sub_rc=$?
         if [ "$sub_rc" -eq 0 ]; then
-            echo "PR #$pr_n: WOULD MERGE"
+            say "PR #$pr_n: WOULD MERGE"
         else
             any_fail=1
-            reason="$(printf '%s\n' "$sub_out" | awk '/^  refused: /{sub(/^  refused: /, ""); print; exit}')"
+            reason="$(awk '/^  refused: /{sub(/^  refused: /, ""); print; exit}' <<<"$sub_out")"
             if [ -z "$reason" ]; then
-                reason="$(printf '%s\n' "$sub_out" | head -n 1)"
+                reason="$(head -n 1 <<<"$sub_out")"
             fi
-            echo "PR #$pr_n: REFUSED ($reason)"
+            say "PR #$pr_n: REFUSED ($reason)"
         fi
     done <<EOF
 $open_prs
@@ -785,12 +1048,12 @@ EOF
 fi
 case "$number" in
 '' | *[!0-9]*)
-    echo "pr-merge: give a PR number: bash scripts/pr-merge.sh <number>" >&2
+    say "pr-merge: give a PR number: bash scripts/pr-merge.sh <number>" >&2
     exit 2
     ;;
 esac
 if [ "$timeout_set" -eq 1 ] && [ "$wait" -eq 0 ]; then
-    echo "pr-merge: --timeout needs --wait" >&2
+    say "pr-merge: --timeout needs --wait" >&2
     exit 2
 fi
 
@@ -836,7 +1099,7 @@ toml_read() {
             else if (t == "repo") {
                 repo_sec = 1
                 p = substr(p, 6)
-                if (p != "" && !(p in known && (!table || p in tables))) unknown = 1
+                if (p != "" && (p != "version" || table) && !(p in known && (!table || p in tables))) unknown = 1
             } else if (t in known) {
                 top_cfg = 1
                 if (!(p in known && (!table || p in tables))) unknown = 1
@@ -903,9 +1166,9 @@ toml_read() {
             if (!open && !done) unsupported = 1
         }
         BEGIN {
-            n = split("profile preset ci door_paths product_paths protected_paths changelog_paths runner_labels maintainers agent_author sole_owner test_commands secret_scan_exclude sync_exclude board_id_prefix agent_files changelog_dir waiver readiness suites ci.mode ci.trust ci.cancel_superseded ci.affected_only ci.nightly_cold ci.xcode ci.xcode.logic_target readiness.contributor_cold_start readiness.agent_context waiver.id waiver.reason waiver.expires suites.name suites.paths suites.command gates gates.mode gates.wave_branch_prefixes gates.batch_branch_prefixes gates.feature_pr_require_proof gates.feature_pr_require_independent_check gates.door_pr_require_proof gates.door_pr_require_independent_check gates.protected_pr_require_proof gates.protected_pr_require_independent_check gates.wave_pr_require_proof gates.wave_pr_require_independent_check gates.batch_pr_require_proof gates.batch_pr_require_independent_check gates.independent_check_context gates.trusted_verifiers gates.trusted_check_apps gates.independent_check_accept_approval gates.merge_rerun_local_tests", names, " ")
+            n = split("profile preset ci door_paths product_paths protected_paths changelog_paths runner_labels maintainers agent_author sole_owner test_commands secret_scan_exclude sync_exclude board_id_prefix agent_files changelog_dir waiver readiness suites generated_files rules_on ci.mode ci.trust ci.cancel_superseded ci.affected_only ci.nightly_cold ci.full_run_on_main ci.deploy_from_main ci.xcode ci.xcode.logic_target readiness.contributor_cold_start readiness.agent_context waiver.id waiver.rule waiver.reason waiver.expires suites.name suites.paths suites.command generated_files.paths generated_files.command generated_files.scripts gates gates.mode gates.wave_branch_prefixes gates.batch_branch_prefixes gates.feature_pr_require_proof gates.feature_pr_require_independent_check gates.door_pr_require_proof gates.door_pr_require_independent_check gates.protected_pr_require_proof gates.protected_pr_require_independent_check gates.wave_pr_require_proof gates.wave_pr_require_independent_check gates.batch_pr_require_proof gates.batch_pr_require_independent_check gates.independent_check_context gates.trusted_verifiers gates.trusted_check_apps gates.independent_check_accept_approval gates.merge_rerun_local_tests", names, " ")
             for (i = 1; i <= n; i++) known[names[i]] = 1
-            tables["ci"] = 1; tables["ci.xcode"] = 1; tables["readiness"] = 1; tables["waiver"] = 1; tables["suites"] = 1; tables["gates"] = 1
+            tables["ci"] = 1; tables["ci.xcode"] = 1; tables["readiness"] = 1; tables["waiver"] = 1; tables["suites"] = 1; tables["generated_files"] = 1; tables["gates"] = 1
         }
         {
             raw = $0
@@ -994,11 +1257,11 @@ if [ "$wait" -eq 1 ] && [ "$(view isDraft .isDraft)" != "true" ]; then
         fi
         [ -n "$pending" ] || break
         if [ $((SECONDS - start)) -ge "$timeout" ]; then
-            echo "pr-merge: timed out after ${timeout}s waiting on PR #$number, still pending: $pending" >&2
-            echo "pr-merge: fix: gh pr checks $number shows the state; a run stuck in the queue needs a rerun (gh run rerun <id>), then run this again" >&2
+            say "pr-merge: timed out after ${timeout}s waiting on PR #$number, still pending: $pending" >&2
+            say "pr-merge: fix: gh pr checks $number shows the state; a run stuck in the queue needs a rerun (gh run rerun <id>), then run this again" >&2
             exit 1
         fi
-        echo "pr-merge: waiting on PR #$number ($((SECONDS - start))s of ${timeout}s), pending: $pending" >&2
+        say "pr-merge: waiting on PR #$number ($((SECONDS - start))s of ${timeout}s), pending: $pending" >&2
         sleep "$interval"
     done
 fi
@@ -1011,6 +1274,8 @@ mergeable="$(view mergeable .mergeable)"
 body="$(view body '.body // ""')"
 # Fetch statusCheckRollup once and evaluate all jq expressions locally.
 rollup_json="$(view statusCheckRollup '{"statusCheckRollup": (.statusCheckRollup // [])}')"
+CI_REPO="$(view url '.url // ""')" || CI_REPO=""
+case "$CI_REPO" in */pull/*) CI_REPO="$(tr '[:upper:]' '[:lower:]' <<<"${CI_REPO%/pull/*}")" ;; *) CI_REPO="" ;; esac
 # A check is good when its newest entry concluded SUCCESS, SKIPPED or NEUTRAL.
 # A check run still in progress has an empty conclusion, so it counts as not good.
 # shellcheck disable=SC2016 # jq program: $c is a jq variable, not a shell expansion
@@ -1071,7 +1336,7 @@ else
     files_unread="the changed files could not be read from the GitHub API"
 fi
 
-# MRG-04: the door paths come from kit.toml (or legacy repokit.toml) on the
+# ask-for-a-second-yes: the door paths come from kit.toml (or legacy repokit.toml) on the
 # base branch. A kit.toml that holds only other tools' tables (no [repo], no
 # top-level repokit keys) falls back to repokit.toml when repokit.toml exists.
 # Missing files mean no doors; any config or list that is unreadable or
@@ -1112,7 +1377,7 @@ if [ "$need_legacy" -eq 1 ]; then
     if legacy_toml="$(gh api "repos/{owner}/{repo}/contents/repokit.toml$ref" -H 'Accept: application/vnd.github.raw' 2>&1)"; then
         door_cfg_name="repokit.toml"
         if [ "${kit_state-}" = "foreign" ]; then
-            echo "pr-merge: note: kit.toml has no [repo] table, so the settings come from repokit.toml" >&2
+            say "pr-merge: note: kit.toml has no [repo] table, so the settings come from repokit.toml" >&2
         fi
         toml="$legacy_toml"
         # An unknown or mixed-case key is read by Go and not by this reader: refuse it
@@ -1143,9 +1408,9 @@ if [ -n "$door_cfg_name" ]; then
     # check, in any spelling (key in [repo.gates], dotted gates.<key>, inline
     # gates = { ... }), or that names a preset (which may set one) is refused
     # (fails closed). An explicit empty string sets nothing and is ignored.
-    ic_set="$(printf '%s\n' "$toml" | awk '
+    ic_set="$(awk '
         /^[ \t]*#/ { next }
-        /independent_check_context["\047]?[ \t]*=[ \t]*("""|\047\047\047|"[^"]|\047[^\047])/ { print "x"; exit }')"
+        /independent_check_context["\047]?[ \t]*=[ \t]*("""|\047\047\047|"[^"]|\047[^\047])/ { print "x"; exit }' <<<"$toml")"
     if [ -n "$ic_set" ]; then cadence_unresolved="independent_check_context"; fi
     # protected_paths and the older door_paths both count: the list is their union.
     door_paths_new="$(printf '%s\n' "$toml" | toml_list protected_paths)" || cfg_bad="protected_paths"
@@ -1171,7 +1436,7 @@ if [ -n "$door_cfg_name" ]; then
         toml="the value is not in the form this script reads"
         door_fix="on the base branch, $(toml_fix "$cfg_bad"), then run again"
     elif [ -n "$maintainers" ] && [ "$(printf '%s\n' "$maintainers" | wc -l | tr -d ' ')" -eq 1 ]; then
-        # Exactly one maintainer declared: a sole maintainer (MRG-04 needs no second yes).
+        # Exactly one maintainer declared: a sole maintainer (ask-for-a-second-yes needs no second yes).
         solo="$maintainers"
     fi
 fi
@@ -1185,15 +1450,25 @@ if [ -n "$door_cfg_name" ] && [ -z "$door_unreadable" ]; then
     else
         ci_table="[repo.ci]"
         [ "$door_cfg_name" != "repokit.toml" ] || ci_table="[ci]"
-        ci_v="$(printf '%s\n' "$toml" | awk -v want="$ci_table" '
+        ci_v="$(awk -v want="$ci_table" '
             /^[ \t]*\[/ { t = $0; sub(/#.*/, "", t); gsub(/[ \t]/, "", t); in_ci = (t == want); next }
-            in_ci && /^[ \t]*mode[ \t]*=/ { v = $0; sub(/^[^=]*=[ \t]*/, "", v); sub(/[ \t]*(#.*)?$/, "", v); gsub(/"/, "", v); print v; exit }')"
+            in_ci && /^[ \t]*mode[ \t]*=/ { v = $0; sub(/^[^=]*=[ \t]*/, "", v); sub(/[ \t]*(#.*)?$/, "", v); gsub(/"/, "", v); print v; exit }' <<<"$toml")"
         [ "$ci_v" != "local" ] || ci_mode="local"
     fi
 fi
 refusals=""
-refuse() { refusals="${refusals}  refused: $1
-"; }
+# The sentence and the short name of a rule stand in place of its ID. A test
+# holds them to the registry.
+refuse() {
+    local said="$1"
+    case "$1" in
+    MRG-03\ *) said="Only finished pull requests with green checks merge (merge-only-when-green): ${1#* }" ;;
+    MRG-04\ *) said="A second person approves changes hard to undo (ask-for-a-second-yes): ${1#* }" ;;
+    MRG-06\ *) said="A person approves each change to the rules (approve-rule-changes): ${1#* }" ;;
+    esac
+    refusals="${refusals}  refused: ${said//[$'\n\t']/ }
+"
+}
 
 # #40.4, #112, and docs-only overlap carve-out: evaluate behind-base before
 # matching preset/doors so stacked PRs match against PR-owned paths only.
@@ -1205,7 +1480,7 @@ if [ -n "$base" ] && [ -n "$head" ]; then
     behind_msg="$(cat "$behind_tmp")"
     rm -f "$behind_tmp"
     if [ "$behind_rc" -eq 0 ]; then
-        if [ -n "$behind_msg" ]; then echo "pr-merge: $behind_msg"; fi
+        if [ -n "$behind_msg" ]; then say "pr-merge: $behind_msg"; fi
     else
         refuse "$behind_msg"
     fi
@@ -1223,7 +1498,7 @@ if [ -z "$files_unread" ] && [ "$STACK_ACTIVE" -eq 1 ] && [ "${#STACK_OWNED_FILE
     done
 fi
 
-# The preset file holds CI levels the checks read, so it is harness too (MRG-06).
+# The preset file holds CI levels the checks read, so it is harness too (approve-rule-changes).
 # A roundabout path (a//b, a/../b) cannot be compared: its file name decides.
 while [ "${preset#./}" != "$preset" ]; do preset="${preset#./}"; done
 case "$preset" in
@@ -1273,89 +1548,114 @@ if [ -n "$dup_list" ]; then
     refuse "duplicate check producers on PR head: $dup_list. Fix: remove or rename the duplicate workflow or GitHub App so each check name has one producer"
 fi
 
-# #19a & #19c: stale check runs (started before newest base commit touching CI rules) and --refresh.
-base_ci_at=""
-if [ -n "$base" ] && { [ "${latest_count:-0}" -gt 0 ] || [ -n "$require_checks" ]; }; then
-    for ci_path in .github/workflows scripts/pr-shape.sh scripts/secret-scan.sh scripts/check-no-tenant-leak.sh scripts/check-no-private-data.sh scripts/negative-control.sh .repokit/tenant-denylist.txt .repokit/tenant-allowlist.txt .repokit/private-data-denylist.txt .repokit/private-data-allowlist.txt kit.toml repokit.toml; do
-        ci_date="$(gh api "repos/{owner}/{repo}/commits?sha=$base&path=$ci_path&per_page=1" --jq '.[0].commit.committer.date // empty' 2>/dev/null || true)"
-        case "$ci_date" in
-        '' | null | 0001-*) continue ;;
-        esac
-        if [ -z "$base_ci_at" ] || [[ "$base_ci_at" < "$ci_date" ]]; then
-            base_ci_at="$ci_date"
-        fi
-    done
-fi
-if [ -n "$base_ci_at" ] && [ "${latest_count:-0}" -gt 0 ]; then
+# #19a, #19c & #403: stale check runs (started before the newest base commit touching a file that decides them) and --refresh.
+if [ -n "$base" ] && [ "${latest_count:-0}" -gt 0 ]; then
+    base_ci_at=""
+    # The status pr-shape is judged as the check run pr-checks that it links to: it says
+    # nothing that this run does not say itself (asItsRun in internal/merge/old_checks.go).
     # shellcheck disable=SC2016 # jq program: $n and $st are jq variables, not shell expansions
-    stale_expr="[${latest_checks}"'[] | (.name // .context // "") as $n | ([.startedAt, .createdAt] | map(select(. != null and . != "" and (startswith("0001-") | not))) | first // "") as $st | select($st != "") | "\($n)\t\($st)\t\(.detailsUrl // "")\t\(.workflowName // "")"] | .[]'
-        stale_rows="$(jq -r "$stale_expr" <<<"$rollup_json" 2>/dev/null || true)"
-        stale_names=""
+    stale_expr='def at: .startedAt // "" | if . == "" or startswith("0001-") then "9999" else . end;
+        def run: [capture("^(?<repo>.*?)/actions/runs/(?<id>[0-9]+)") | select($repo != "" and (.repo | ascii_downcase) == $repo) | .id] | first;
+        '"${latest_checks}"' as $all
+        | ([$all[] | select(.__typename == "CheckRun" and .name == $job)] | sort_by(at)) as $jobs
+        | ($jobs | last) as $new
+        | ($new != null and $new.conclusion == "SUCCESS" and ($new | at) != "9999" and ($jobs | map(select(at == ($new | at))) | length) == 1) as $good
+        | [$all[] | if $good and .__typename == "StatusContext" and .context == $status and ((.targetUrl // "" | run) as $id | $id != null and $id == ($new.detailsUrl // "" | run))
+            then $new + {name: $status} else . end | (.name // .context // "") as $n | ([.startedAt, .createdAt] | map(select(. != null and . != "" and (startswith("0001-") | not))) | first // "") as $st | select($st != "") | "\($n)\t\($st)\t\(.detailsUrl // "" | if . == "" then "-" else . end)\t\(.__typename // "-")\t\(.workflowName // "")"] | .[]'
+        stale_rows="$(jq -r --arg repo "$CI_REPO" --arg job "$PR_JOB" --arg status "$PR_JOB_STATUS" "$stale_expr" <<<"$rollup_json" 2>/dev/null || true)"
+        stale_names="" stale_unread="" stale_statuses="" stale_posts="" stale_review="" status_ci_at=""
         stale_run_ids=""
-        stale_wfs=""
-        while IFS=$'\t' read -r s_name s_start s_url s_wf; do
+        stale_wfs="" stale_again=1
+        while IFS=$'\t' read -r s_name s_start s_url s_type s_wf; do
             [ -n "$s_name" ] || continue
-            if [ -n "$require_checks" ] && ! printf '%s\n' "$require_checks" | grep -Fxq -- "$s_name"; then
+            if [ -n "$require_checks" ] && ! grep -Fxq -- "$s_name" <<<"$require_checks"; then
                 continue
             fi
-            if [[ "$s_start" < "$base_ci_at" ]]; then
-                stale_names="${stale_names}${stale_names:+, }$s_name"
-                if [ -n "$s_wf" ]; then
-                    stale_wfs="${stale_wfs}${stale_wfs:+
-}$s_wf"
+            ci_changed "$s_url" "$s_start" "$head"
+            if [ "$CI_AT" = "$CI_UNREAD" ]; then
+                stale_unread="${stale_unread}${stale_unread:+, }$s_name ($CI_FILE)"
+            elif [ -n "$CI_FILE" ] && [ "$s_type" = StatusContext ]; then
+                # This script cannot read who is trusted, so it keeps the strict side also
+                # for the status of the review. No run renews a status, so none starts.
+                stale_statuses="${stale_statuses}${stale_statuses:+, }$s_name ($CI_FILE)"
+                if [ "$s_name" = independent-check ]; then
+                    stale_review=1
+                else
+                    stale_posts="${stale_posts}${stale_posts:+; }ask who posts $s_name to post it again"
                 fi
+                if [ -z "$status_ci_at" ] || [[ "$status_ci_at" < "$CI_AT" ]]; then status_ci_at="$CI_AT"; fi
+            elif [ -n "$CI_FILE" ]; then
+                stale_names="${stale_names}${stale_names:+, }$s_name ($CI_FILE)"
+                [ "$CI_AGAIN" -eq 1 ] || stale_again=0
+                if [ -z "$base_ci_at" ] || [[ "$base_ci_at" < "$CI_AT" ]]; then base_ci_at="$CI_AT"; fi
                 case "$s_url" in
                 */actions/runs/*)
                     rid="${s_url#*/actions/runs/}"
                     rid="${rid%%/*}"
-                    case "$rid" in
-                    '' | *[!0-9]*) ;;
-                    *)
-                        if ! printf '%s\n' "$stale_run_ids" | grep -Fxq -- "$rid"; then
-                            stale_run_ids="${stale_run_ids}${stale_run_ids:+
+                    ;;
+                *) rid="" ;;
+                esac
+                case "$rid" in
+                '' | *[!0-9]*) # the page does not name the run, so the name of its workflow does
+                    [ -z "$s_wf" ] || stale_wfs="${stale_wfs}${stale_wfs:+
+}$s_wf"
+                    ;;
+                *)
+                    if ! grep -Fxq -- "$rid" <<<"$stale_run_ids"; then
+                        stale_run_ids="${stale_run_ids}${stale_run_ids:+
 }$rid"
-                        fi
-                        ;;
-                    esac
+                    fi
                     ;;
                 esac
             fi
         done <<EOF
 $stale_rows
 EOF
+        if [ -n "$stale_unread" ]; then refuse "$(ci_no_answer "$stale_unread")"; fi
+        if [ -n "$stale_statuses" ]; then
+            [ -z "$stale_review" ] || stale_posts="when that one is old and the diff is still the reviewed one, repokit pr record-review $number with the same values${stale_posts:+; }$stale_posts"
+            refuse "stale checks that are commit statuses (posted before base CI change at $status_ci_at): $stale_statuses. No run renews them, and this script cannot read who posted them. Fix: repokit pr merge $number judges the status of the review; $stale_posts"
+        fi
         if [ -n "$stale_names" ]; then
+            stale_old_runs="stale checks (their run was made before base CI change at $base_ci_at): $stale_names. Fix: gh pr update-branch $number. A run that is started again reads the old files again, so a rerun and --refresh do not help"
             if [ "$refresh" -eq 1 ]; then
-                if [ -z "$stale_run_ids" ] && [ -n "$head" ]; then
+                if [ -n "$stale_wfs" ] && [ -n "$head" ]; then
                     run_rows="$(gh run list --commit "$head" --json databaseId,workflowName --jq '.[] | "\(.databaseId)\t\(.workflowName)"' 2>/dev/null || true)"
                     while IFS=$'\t' read -r rid rwf; do
                         [ -n "$rid" ] || continue
-                        if [ -z "$stale_wfs" ] || printf '%s\n' "$stale_wfs" | grep -Fxq -- "$rwf"; then
-                            if ! printf '%s\n' "$stale_run_ids" | grep -Fxq -- "$rid"; then
+                        if grep -Fxq -- "$rwf" <<<"$stale_wfs"; then
+                            if ! grep -Fxq -- "$rid" <<<"$stale_run_ids"; then
                                 stale_run_ids="${stale_run_ids}${stale_run_ids:+
 }$rid"
+                                ci_changed "$CI_REPO/actions/runs/$rid" 9999-12-31T00:00:00Z "$head"
+                                [ "$CI_AGAIN" -eq 1 ] || stale_again=0
                             fi
                         fi
                     done <<EOF
 $run_rows
 EOF
                 fi
-                if [ -n "$stale_run_ids" ]; then
+                if [ "$stale_again" -eq 0 ]; then
+                    refuse "$stale_old_runs"
+                elif [ -n "$stale_run_ids" ]; then
                     rerun_list=""
                     while IFS= read -r rid; do
                         [ -n "$rid" ] || continue
                         gh run rerun "$rid" >/dev/null || {
-                            echo "pr-merge: gh run rerun $rid failed" >&2
+                            say "pr-merge: gh run rerun $rid failed" >&2
                             exit 1
                         }
                         rerun_list="${rerun_list}${rerun_list:+, }$rid"
                     done <<EOF
 $stale_run_ids
 EOF
-                    echo "pr-merge: re-run requested for stale runs on PR #$number ($stale_names): $rerun_list" >&2
+                    say "pr-merge: re-run requested for stale runs on PR #$number ($stale_names): $rerun_list" >&2
                     exit 1
                 else
                     refuse "stale checks (started before base CI change at $base_ci_at): $stale_names, and no Actions run ID could be re-requested. Fix: gh pr update-branch $number or rerun the checks"
                 fi
+            elif [ "$stale_again" -eq 0 ]; then
+                refuse "$stale_old_runs"
             else
                 refuse "stale checks (started before base CI change at $base_ci_at): $stale_names. Fix: gh pr update-branch $number or rerun the checks (or run with --refresh)"
             fi
@@ -1401,7 +1701,7 @@ stack_source_of() {
 }
 
 find_carried_check() {
-    local head_oid="$1" req="$2" cands="" cand src_msg rev_cands cr_rows cr_meta st conc best_start slug_cnt slug_raw slug_list
+    local head_oid="$1" req="$2" cands="" cand src_msg rev_cands cr_rows cr_meta st conc best_start slug_cnt slug_raw slug_list best_url
     CARRIED_REFUSE=""
     [ -n "$base" ] && [ -n "$head_oid" ] || return 1
     if git cat-file -e "${head_oid}^{commit}" 2>/dev/null; then
@@ -1412,7 +1712,7 @@ find_carried_check() {
     rev_cands="$(view reviews '(.reviews // []) | map(select(.state == "APPROVED" and (.commit.oid // "") != "")) | sort_by(.submittedAt) | reverse | .[].commit.oid' 2>/dev/null || true)"
     while IFS= read -r cand; do
         [ -n "$cand" ] && [ "$cand" != "unknown" ] && [ "$cand" != "$head_oid" ] || continue
-        if ! printf '%s\n' "$cands" | grep -Fxq -- "$cand"; then
+        if ! grep -Fxq -- "$cand" <<<"$cands"; then
             cands="${cands}${cands:+
 }$cand"
         fi
@@ -1422,7 +1722,7 @@ EOF
     while IFS= read -r cand; do
         [ -n "$cand" ] || continue
         diff_identical_carry_over "$base" "$cand" "$head_oid" "$number" || continue
-        cr_rows="$(gh api "repos/{owner}/{repo}/commits/$cand/check-runs" --paginate --jq '.check_runs[] | "\(.name)\t\(.conclusion // .state // "")\t\(.completed_at // .started_at // "")\t\(.started_at // .completed_at // "")\t\(.app.slug // "")"' 2>/dev/null || true)"
+        cr_rows="$(gh api "repos/{owner}/{repo}/commits/$cand/check-runs" --paginate --jq '.check_runs[] | "\(.name)\t\(.conclusion // .state // "")\t\(.completed_at // .started_at // "")\t\(.started_at // .completed_at // "")\t\(.app.slug // "")\t\(.details_url // "")"' 2>/dev/null || true)"
         cr_meta="$(printf '%s\n' "$cr_rows" | awk -F'\t' -v r="$req" '
             $1 == r {
                 rank = $3
@@ -1430,6 +1730,7 @@ EOF
                     best_ts = rank
                     best_c = $2
                     best_start = ($4 != "" ? $4 : $3)
+                    best_url = $6
                     found = 1
                 }
                 if ($5 != "" && !seen_slug[$5]++) {
@@ -1444,6 +1745,7 @@ EOF
                     print ""
                     print "0"
                     print ""
+                    print ""
                 } else {
                     printf "FOUND\n%s\n%s\n%d\n", best_c, best_start, slug_cnt + 0
                     if (slugs != "") {
@@ -1452,6 +1754,7 @@ EOF
                     } else {
                         print ""
                     }
+                    print best_url
                 }
             }')"
         {
@@ -1460,6 +1763,7 @@ EOF
             IFS= read -r best_start
             IFS= read -r slug_cnt
             IFS= read -r slug_raw
+            IFS= read -r best_url
         } <<<"$cr_meta"
         [ "$st" = "FOUND" ] || continue
         if [ "${slug_cnt:-0}" -gt 1 ]; then
@@ -1477,13 +1781,17 @@ EOF
                 fi
                 continue
             fi
-            if [ -n "${base_ci_at:-}" ] && [ -n "$best_start" ] && [[ "$best_start" < "$base_ci_at" ]]; then
-                if [ -z "$CARRIED_REFUSE" ]; then
-                    CARRIED_REFUSE="stale reused check \"$req\" on $(short_oid "$cand") (started at $best_start, before base CI change at $base_ci_at). Fix: gh pr update-branch $number or rerun the checks"
+            CI_FILE=""
+            if [ -n "$best_start" ]; then ci_changed "$best_url" "$best_start" "$cand"; fi
+            if [ -n "$CI_FILE" ]; then
+                if [ -z "$CARRIED_REFUSE" ] && [ "$CI_AT" = "$CI_UNREAD" ]; then
+                    CARRIED_REFUSE="$(ci_no_answer "the reused check \"$req\" on $(short_oid "$cand") ($CI_FILE)")"
+                elif [ -z "$CARRIED_REFUSE" ]; then
+                    CARRIED_REFUSE="stale reused check \"$req\" on $(short_oid "$cand") (started at $best_start, before base CI change at $CI_AT to $CI_FILE). Fix: gh pr update-branch $number. When the head already holds $base, that does nothing: run \"$req\" on the head itself"
                 fi
                 continue
             fi
-            echo "pr-merge: reused the green check \"$req\" from the approved parent $(short_oid "$cand") on $(short_oid "$head_oid") (diff sha256=$(short_oid "$CARRIED_DIFF_HASH"))"
+            say "pr-merge: reused the green check \"$req\" from the approved parent $(short_oid "$cand") on $(short_oid "$head_oid") (diff sha256=$(short_oid "$CARRIED_DIFF_HASH"))"
             return 0
             ;;
         esac
@@ -1498,7 +1806,7 @@ if [ -n "$require_checks" ]; then
     latest_statuses="$(jq -r "$latest_status_expr" <<<"$rollup_json" 2>/dev/null || true)"
     while IFS= read -r req; do
         [ -n "$req" ] || continue
-        req_state="$(printf '%s\n' "$latest_statuses" | awk -F'\t' -v r="$req" '$1 == r { print $2; found=1; exit } END { if (!found) print "__MISSING__" }')"
+        req_state="$(awk -F'\t' -v r="$req" '$1 == r { print $2; found=1; exit } END { if (!found) print "__MISSING__" }' <<<"$latest_statuses")"
         case "$req_state" in
         __MISSING__)
             if ! find_carried_check "$head" "$req"; then
@@ -1604,9 +1912,9 @@ second_yes=""
 if [ -n "$door_unreadable" ]; then
     refuse "MRG-04 $door_unreadable could not be read from the base branch, so the door paths are unknown: $toml. Fix: $door_fix"
 elif [ -n "$door_hits" ] && [ -n "$solo" ] && [ "$is_agent_pr" -eq 0 ]; then
-    echo "pr-merge: #$solo is the sole maintainer (maintainers in $door_cfg_name), so the door change ($door_hits) needs no second yes (MRG-04)"
+    say "pr-merge: #$solo is the sole maintainer (maintainers in $door_cfg_name), so the door change ($door_hits) needs no second yes"
 elif [ -n "$door_hits" ] && [ "$owner_yes" = "1" ]; then
-    echo "pr-merge: a maintainer commented Second yes: $head on this agent PR, so the door change ($door_hits) has its second yes (MRG-04)"
+    say "pr-merge: a maintainer commented Second yes: $head on this agent PR, so the door change ($door_hits) has its second yes"
 elif [ -n "$door_hits" ]; then
     second=""
     while IFS= read -r line; do
@@ -1628,7 +1936,7 @@ EOF
         refuse "MRG-04 the PR changes a one-way door ($door_hits) and the body has no line \"Protected path: <name>. Second approver: #<login>\" (the older line \"One-way door: <name>. Second yes: #<login>\" counts too). Fix: $door_fix"
     elif [ "$(lower "$second")" = "$(lower "$author")" ]; then
         refuse "MRG-04 the second yes (#$second) is the author of the PR. Fix: a different person says yes: $door_fix"
-    elif [ -n "$maintainers" ] && ! printf '%s\n' "$maintainers" | grep -Fixq -- "$second"; then
+    elif [ -n "$maintainers" ] && ! grep -Fixq -- "$second" <<<"$maintainers"; then
         refuse "MRG-04 the second yes (#$second) is not in maintainers of $door_cfg_name. Fix: name one of these: $(printf '%s' "$maintainers" | tr '\n' ' ')"
     else
         yes_sha=""
@@ -1645,7 +1953,7 @@ EOF
             refuse "MRG-04 #$second has not approved the PR (door paths changed: $door_hits). Fix: ask #$second to approve it (their latest review must be an approval)$owner_fix, then run again"
         elif [ "$yes_sha" != "$head" ]; then
             if diff_identical_carry_over "$base" "$yes_sha" "$head" "$number"; then
-                echo "pr-merge: MRG-04 reused the #$second approval from $(short_oid "$yes_sha") on $(short_oid "$head") (diff sha256=$(short_oid "$CARRIED_DIFF_HASH"))"
+                say "pr-merge: reused the #$second approval from $(short_oid "$yes_sha") on $(short_oid "$head") (diff sha256=$(short_oid "$CARRIED_DIFF_HASH"))"
                 if [ -z "$maintainers" ]; then
                     case "$yes_tie" in
                     OWNER | MEMBER | COLLABORATOR) ;;
@@ -1663,15 +1971,16 @@ EOF
         fi
     fi
 fi
+refuse "review policy cannot be evaluated by the Bash fallback (found: $rk_found). Fix: upgrade repokit with brew upgrade repokit (or GOPRIVATE='github.com/consolelabs/*' go install github.com/consolelabs/repokit/cmd/repokit@latest)"
 if [ -n "$refusals" ]; then
-    printf 'pr-merge: PR #%s is not safe to merge\n%s' "$number" "$refusals" >&2
+    printf 'pr-merge: PR #%s is not safe to merge\n%s' "$number" "$refusals" | safe_log >&2
     exit 1
 fi
 if [ "$dry" -eq 1 ]; then
     if [ "$STACK_ACTIVE" -eq 1 ]; then
-        echo "pr-merge: PR #$number would rebuild stack onto $base and merge (green, not a draft, no conflict)"
+        say "pr-merge: PR #$number would rebuild stack onto $base and merge (green, not a draft, no conflict)"
     else
-        echo "pr-merge: PR #$number would merge (green, not a draft, no conflict)"
+        say "pr-merge: PR #$number would merge (green, not a draft, no conflict)"
     fi
     exit 0
 fi
@@ -1689,17 +1998,17 @@ if [ "$STACK_ACTIVE" -eq 1 ]; then
 Repokit-Stack-Base: $STACK_BASE
 Repokit-Diff-Sha256: $STACK_REBUILT_DIFF_SHA"
     rebuilt_sha="$(git -c "user.name=$orig_author_name" -c "user.email=$orig_author_email" commit-tree "$STACK_REBUILT_TREE" -p "$STACK_BASE_OID" -m "$orig_msg" -m "$stack_trailers")" || {
-        echo "pr-merge: git commit-tree $STACK_REBUILT_TREE failed" >&2
+        say "pr-merge: git commit-tree $STACK_REBUILT_TREE failed" >&2
         exit 1
     }
     remote="${PR_MERGE_REMOTE:-origin}"
     push_out=""
     if ! push_out="$(git push --quiet --force-with-lease="refs/heads/${head_ref}:${head}" "$remote" "${rebuilt_sha}:refs/heads/${head_ref}" 2>&1)"; then
-        echo "pr-merge: git push --force-with-lease ${rebuilt_sha}:refs/heads/${head_ref} failed: $push_out" >&2
+        say "pr-merge: git push --force-with-lease ${rebuilt_sha}:refs/heads/${head_ref} failed: $push_out" >&2
         exit 1
     fi
     merge_head="$rebuilt_sha"
-    echo "pr-merge: rebuilt stack PR #$number head $(short_oid "$head") -> $(short_oid "$rebuilt_sha") onto $base (diff sha256=$(short_oid "$STACK_REBUILT_DIFF_SHA"))"
+    say "pr-merge: rebuilt stack PR #$number head $(short_oid "$head") -> $(short_oid "$rebuilt_sha") onto $base (diff sha256=$(short_oid "$STACK_REBUILT_DIFF_SHA"))"
 fi
 
 # SPEC-002 A4: append Repokit-* trailers to the squash commit body.
@@ -1744,24 +2053,109 @@ else
     squash_body="$trailers"
 fi
 
-merge_out=""
-if ! merge_out="$(gh pr merge "$number" --squash --delete-branch --match-head-commit "$merge_head" --body "$squash_body" 2>&1)"; then
-    if [ "$(view state '.state // empty')" = "MERGED" ]; then
-        printf '%s\n' "$merge_out"
-        echo "pr-merge: PR #$number merged, but branch cleanup failed: $merge_out" >&2
+# The open PRs that stand on this branch: GitHub closes them when it goes. A head
+# in a fork is no branch of this repo, so nothing here can stand on it. Go does
+# the same in internal/merge/retarget.go.
+one_line() { printf '%s' "$1" | tr -s '[:space:]' ' ' | sed 's/^ //; s/ $//'; }
+escape_ref() { printf '%s' "$1" | sed 's/%/%25/g; s/#/%23/g; s/{/%7B/g; s/}/%7D/g'; }
+# stays_after_merge: set stays when the branch outlives its merge (the default
+# branch, a protected one, or a rule forbids the delete), or keep_why when GitHub
+# did not answer.
+stays_after_merge() {
+    local out ref ask="GitHub did not say whether it may be deleted: "
+    if ! out="$(gh api "repos/{owner}/{repo}" --jq .default_branch 2>&1)" || [ -z "$out" ] || [ "$out" = "null" ]; then
+        keep_why="$ask$(one_line "${out:-the answer was empty}")"
+        return
+    fi
+    if [ "$out" = "$head_ref" ]; then
+        stays="it is the default branch"
+        return
+    fi
+    ref="$(escape_ref "$head_ref")"
+    out="$(gh api "repos/{owner}/{repo}/branches/$ref" --jq .protected 2>&1)" || true
+    case "$out" in
+    true) stays="it is a protected branch" ;;
+    false)
+        out="$(gh api "repos/{owner}/{repo}/rules/branches/$ref?per_page=100" --jq 'any(.[]; .type == "deletion")' 2>&1)" || true
+        case "$out" in
+        true) stays="a rule forbids to delete it" ;;
+        # A plan without rules for a private repo has no rule to break.
+        false | *"Upgrade to GitHub"*) ;;
+        *) keep_why="$ask$(one_line "${out:-the answer was empty}")" ;;
+        esac
+        ;;
+    *) keep_why="$ask$(one_line "${out:-the answer was empty}")" ;;
+    esac
+}
+children=""
+keep_why=""
+stays=""
+if [ "$is_cross_repo" != "true" ]; then
+    if [ -z "$head_ref" ]; then
+        keep_why="GitHub did not name the head branch"
     else
-        printf '%s\n' "$merge_out" >&2
+        stays_after_merge
+    fi
+    if [ -n "$stays$keep_why" ]; then
+        :
+    elif standing="$(gh api "repos/{owner}/{repo}/pulls" -X GET --paginate -f state=open -f "base=$head_ref" -f per_page=100 --jq '.[] | "\(.number) \(.base.ref)"' 2>&1)"; then
+        while read -r child child_base; do
+            [ "$child_base" != "$head_ref" ] || children="$children $child"
+        done <<EOF
+$standing
+EOF
+    else
+        keep_why="the open pull requests on it could not be read: $(one_line "$standing")"
+    fi
+fi
+delete_flag="--delete-branch"
+[ -z "$children$keep_why$stays" ] || delete_flag=""
+
+merge_out=""
+if ! merge_out="$(gh pr merge "$number" --squash ${delete_flag:+"$delete_flag"} --match-head-commit "$merge_head" --body "$squash_body" 2>&1)"; then
+    if [ "$(view state '.state // empty')" = "MERGED" ]; then
+        printf '%s\n' "$merge_out" | safe_log
+        say "pr-merge: PR #$number merged, but branch cleanup failed: $merge_out" >&2
+    else
+        printf '%s\n' "$merge_out" | safe_log >&2
         exit 1
     fi
 else
     if [ -n "$merge_out" ]; then
-        printf '%s\n' "$merge_out"
+        printf '%s\n' "$merge_out" | safe_log
     fi
 fi
 
 # #40.4: post-merge readback verifies the merge commit exists on GitHub.
 merge_oid="$(view mergeCommit '.mergeCommit.oid // empty')"
 if [ -z "$merge_oid" ] || [ "$merge_oid" = "null" ]; then
-    echo "pr-merge: PR #$number merge returned, but post-merge readback found no merge commit. Fix: inspect gh pr view $number --json state,mergeCommit" >&2
+    say "pr-merge: PR #$number merge returned, but post-merge readback found no merge commit. Fix: inspect gh pr view $number --json state,mergeCommit" >&2
     exit 1
+fi
+
+# Move the PRs first, then delete the branch. A refused move keeps the branch.
+if [ -n "$stays" ]; then
+    say "pr-merge: kept branch $head_ref and moved no pull request: $stays"
+elif [ -z "$delete_flag" ]; then
+    for child in $children; do
+        if ! move_out="$(gh api "repos/{owner}/{repo}/pulls/$child" -X PATCH -f "base=$base" --jq .base.ref 2>&1)"; then
+            # A repo that deletes merged branches itself may have moved it already.
+            now="$(gh api "repos/{owner}/{repo}/pulls/$child" --jq '"\(.state) \(.base.ref)"' 2>/dev/null || true)"
+            if [ "$now" != "open $base" ]; then
+                keep_why="${keep_why}${keep_why:+; }GitHub refused to move PR #$child to $base: $(one_line "$move_out")"
+                continue
+            fi
+        fi
+        say "pr-merge: moved PR #$child from $head_ref to $base"
+    done
+    if [ -z "$keep_why" ]; then
+        if del_out="$(gh api "repos/{owner}/{repo}/git/refs/heads/$(escape_ref "$head_ref")" -X DELETE 2>&1)" || [[ "$del_out" == *"Reference does not exist"* ]]; then
+            say "pr-merge: deleted branch $head_ref"
+        else
+            keep_why="GitHub refused to delete it: $(one_line "$del_out")"
+        fi
+    fi
+    if [ -n "$keep_why" ]; then
+        say "pr-merge: PR #$number merged, but kept branch $head_ref: $keep_why. Fix: when the branch may go, move each open pull request on it with gh pr edit <n> --base $base, then delete the branch" >&2
+    fi
 fi

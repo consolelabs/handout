@@ -9,7 +9,7 @@
 #      a * refspec that can match main, and a push with no refspec from a
 #      branch whose upstream is main)
 #   3. `git commit` while on main      -> create a branch first
-# (main means main or master; rule BLD-03 in AGENTS.md)
+# (main means main or master; rule protect-the-main-branch in AGENTS.md)
 #
 # Wired per agent: .claude/settings.json, .codex/hooks.json, .gemini/settings.json
 # pass --agent claude|codex|gemini. The agent sends the hook JSON on stdin
@@ -415,7 +415,7 @@ switched_to() { # switched_to <dir>: the branches this command moved <dir> to, i
     key="$(tree_key "$1")"
     while IFS= read -r line; do
         [ "${line%%$'\t'*}" != "$key" ] || printf '%s\n' "${line#*$'\t'}"
-    done <<<"$switches"
+    done < <(printf '%s\n' "$switches")
 }
 
 branch_of() { # branch_of <dir>
@@ -674,7 +674,7 @@ check_segment() { # check_segment <one part>
     local seg="$1" word i=0
     local -a w=()
     # shellcheck disable=SC2162 # intentional backslash handling when splitting shell words
-    read -a w <<<"$seg" || true
+    read -a w < <(printf '%s\n' "$seg") || true # no <<<: Bash 3.2 writes a file for it, and no file means no check
     local n="${#w[@]}"
     local -a c=()
     for ((i = 0; i < n; i++)); do
@@ -749,9 +749,7 @@ check_command() { # check_command <command string>
     local line
     while IFS= read -r line; do
         check_segment "$line"
-    done <<EOF
-$(printf '%s\n' "$1" | split_parts)
-EOF
+    done < <(printf '%s\n' "$1" | split_parts)
     return 0
 }
 

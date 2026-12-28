@@ -4,18 +4,18 @@
 #
 #   PR_TITLE='feat(x): y' PR_BODY='...' BASE_SHA=<sha> HEAD_SHA=<sha> bash scripts/pr-shape.sh
 #
-# Checks, each with a reason and a fix (rule IDs are in AGENTS.md):
-#   1. title      MRG-02   conventional commit subject, 72 characters or less
-#   2. proof      VER-02   a behavior path changed, so the PR adds or changes a
-#                 VER-03   proof file under docs/verification/ (not README.md)
-#                 VER-05   that holds an `Exit:` line, an `Output:` line followed
+# Checks, each with a reason and a fix (the rules are in AGENTS.md):
+#   1. title              conventional commit subject, 72 characters or less
+#   2. proof              a behavior path changed, so the PR adds or changes a
+#                          proof file under docs/verification/ (not README.md)
+#                          that holds an `Exit:` line, an `Output:` line followed
 #                          by a non-empty line, a line that starts `Verdict: RED`
 #                          (or `Verdict: PASS` with a non-zero `Exit:` line in
 #                          the same block) and the words "negative control". Or
 #                          the body has a line `no-proof: <reason of 10+ characters>`,
 #                          for a change with no behavior effect. A `no-proof:` line
-#                          whose reason is shorter fails (VER-05)
-#   3. board      PLAN-04  a behavior path changed, so one of: _meta/BACKLOG.md
+#                          whose reason is shorter fails (explain-missing-proof)
+#   3. board              a behavior path changed, so one of: _meta/BACKLOG.md
 #                          changes; the body has a line `Closes #<n>` (also
 #                          Fixes, Resolves); the body references a `<PREFIX>-<n>`
 #                          board ID (prefix from board_id_prefix in kit.toml or
@@ -26,17 +26,17 @@
 #                          carries a valid `no-board-row: <reason of 10+ characters>` line
 #   4. dashes              no em dash or en dash in added lines
 #   5. shellcheck          severity warning on changed shell scripts
-#   6. evidence   VER-04   the body links no file on an evidence branch
-#   7. changelog  REL-01   a feature or fix PR never edits CHANGELOG.md: it may
-#                 REL-02   add an optional fragment changelog.d/<issue-or-slug>.md
+#   6. evidence           the body links no file on an evidence branch
+#   7. changelog          a feature or fix PR never edits CHANGELOG.md: it may
+#                          add an optional fragment changelog.d/<issue-or-slug>.md
 #                          whose every line is a tagged bullet (`- tag: text`).
 #                          Only a release PR edits CHANGELOG.md: its title starts
 #                          `release:`, `chore(release):` or `chore: release`, its
 #                          CHANGELOG.md diff adds a `## [<version>]` heading, or
 #                          the PR body or a commit body has a line
 #                          `changelog-release-ok: <reason, 10+ characters>`
-#   8. mirror     BLD-02   when AGENTS.md or docs/team/TEAM-WORKFLOW.md changes,
-#                          both cite the same set of rule IDs
+#   8. mirror             when AGENTS.md or docs/team/TEAM-WORKFLOW.md changes,
+#                          both name the same rules
 #   9. layout              newly added or renamed markdown files directly under
 #                          docs/ must be well-known top-level docs or sit in a
 #                          docs/ subfolder
@@ -48,6 +48,10 @@
 #                          GEMINI.md or .claude/memory/MEMORY.md: warns when the
 #                          bytes the agent loads on every session grow by more
 #                          than 15%. Sizes come from git objects; it never fails
+#  12. proof-media        the pictures and videos that the net change leaves in
+#                          the proof folders stay under max_mb of [docs.proof] in
+#                          kit.toml at BASE_SHA. mode = "block" fails the PR, but
+#                          not a draft (PR_DRAFT=true); the default only warns
 # Behavior path: any changed file that is not documentation. A doc is *.md,
 # *.txt, *.markdown, or a file under docs/ with a document or image extension.
 # The diff is BASE_SHA...HEAD_SHA. Without shellcheck on PATH that check is
@@ -66,7 +70,7 @@ if [ "${REPOKIT_FORCE_BASH:-0}" != "1" ] && rk="$(command -v repokit 2>/dev/null
     rk_dir="$(cd "$(dirname "$rk")" 2>/dev/null && pwd -P)" &&
     top="$(cd "$(git rev-parse --show-toplevel 2>/dev/null || pwd)" 2>/dev/null && pwd -P)" &&
     case "$rk_dir/" in "$top"/*) false ;; *) true ;; esac &&
-    "$rk" pr-shape --help </dev/null 2>/dev/null | grep -qx 'pr-shape contract: 9'; then
+    "$rk" pr-shape --help </dev/null 2>/dev/null | grep -qx 'pr-shape contract: 10'; then
     exec "$rk" pr-shape "$@"
 fi
 
@@ -85,7 +89,7 @@ if [ -z "${BASE_SHA-}" ] || [ -z "${HEAD_SHA-}" ]; then
 fi
 
 if ! name_status="$(git -c core.quotePath=false diff --name-status -M "$BASE_SHA...$HEAD_SHA" 2>&1)"; then
-    echo "pr-shape: git diff $BASE_SHA...$HEAD_SHA failed: $name_status" >&2
+    echo "pr-shape: git diff $BASE_SHA...$HEAD_SHA failed: ${name_status//[$'\n\r']/ }" >&2
     exit 2
 fi
 
@@ -101,18 +105,54 @@ trap 'exit 129' HUP
 # safe_log: text from the PR (file names, shellcheck lines) can carry control
 # bytes or a line that starts "::", which the Actions runner reads as a workflow
 # command. Turn control bytes (but not newline or tab) into spaces and break "::".
-safe_log() { LC_ALL=C tr '\000-\010\013-\037\177' ' ' | LC_ALL=C sed 's/::/: :/g'; }
-ok() { printf 'ok    %s\n' "$1" | safe_log; }
-note() { printf 'note  %s\n' "$1" | safe_log; }
+safe_log() { LC_ALL=C tr '\000-\010\013-\037\177' ' ' | LC_ALL=C sed -E -e "s/$log_marks/ /g" -e 's/::/: :/g'; }
+# The control bytes above U+007F: C1, the line and paragraph marks and the marks
+# that turn the direction of the text, as bytes of UTF-8.
+log_marks="$(printf '\302[\200-\237]|\342\200[\250-\256]|\342\201[\246-\251]')"
+# one_line: a text of one line, also when a file name in it holds a line break.
+one_line() { printf '%s' "${1//[$'\n\t']/ }"; }
+ok() { printf 'ok    %s\n' "$(one_line "$1")" | safe_log; }
+note() { printf 'note  %s\n' "$(one_line "$1")" | safe_log; }
+# rule_next <ID> <reason> - what to do and the short name of the rule, for people.
+# A check that looks at one part of its rule has words of its own. A test holds
+# this list to the Go port.
+rule_next() {
+    case "$2" in
+    changelog:*) echo "Repair the settings file on the default branch (note-each-change)" && return ;;
+    "proof-media: "*" is not readable") echo "Repair the settings file on the default branch (show-screen-changes)" && return ;;
+    changelog-edit:*) echo "Move the line from CHANGELOG.md to a changelog note (note-each-change)" && return ;;
+    changelog-fragment:*) echo "Start each line of the changelog note with a tag (build-release-notes)" && return ;;
+    evidence:*) echo "Link the pictures from this pull request (show-screen-changes)" && return ;;
+    proof-index:*) echo "Leave the list of proofs to the script that writes it (prove-each-change)" && return ;;
+    proof-media:*) echo "Take the pictures out of the repo before the merge (show-screen-changes)" && return ;;
+    esac
+    case "$1" in
+    BLD-02) echo "Explain the rules of AGENTS.md in TEAM-WORKFLOW.md (explain-the-rules)" ;;
+    MRG-02) echo "Start the title with the kind of change (write-clear-titles)" ;;
+    PLAN-04) echo "Link the task in the pull request (link-the-task)" ;;
+    VER-02) echo "Add proof to the change (prove-each-change)" ;;
+    VER-03) echo "Show a test that fails when the change is broken (show-the-test-can-fail)" ;;
+    VER-05) echo "Say why there is no proof (explain-missing-proof)" ;;
+    esac
+}
+# said <reason> - the reason without the ID at its start: "proof (<ID>): x".
+lead_re='^([a-z-]+) \(([A-Z]+-[0-9]+)\): '
+said() {
+    if [[ "$1" =~ $lead_re ]]; then printf '%s: %s' "${BASH_REMATCH[1]}" "${1#*: }"; else printf '%s' "$1"; fi
+}
 warn() { # warn <reason> <fix>
-    printf 'warn  %s\n      fix: %s\n' "$1" "$2" | safe_log
+    printf 'warn  %s\n      fix: %s\n' "$(one_line "$(said "$1")")" "$(one_line "$2")" | safe_log
 }
 fail() { # fail <reason> <fix>
-    printf 'FAIL  %s\n      fix: %s\n' "$1" "$2" | safe_log
+    if [[ "$1" =~ $lead_re ]]; then
+        printf 'next  %s\n      %s\n      fix: %s\n' "$(rule_next "${BASH_REMATCH[2]}" "$(said "$1")")" "$(one_line "$(said "$1")")" "$(one_line "$2")" | safe_log
+    else
+        printf 'next  %s\n      fix: %s\n' "$(one_line "$1")" "$(one_line "$2")" | safe_log
+    fi
     fails=$((fails + 1))
 }
 if [ "${REPOKIT_FORCE_BASH:-0}" != "1" ]; then
-    note "pr-shape: no trusted repokit with pr-shape contract 9 on PATH; using Bash fallback" >&2
+    note "pr-shape: no trusted repokit with pr-shape contract 10 on PATH; using Bash fallback" >&2
 fi
 
 # nondoc_paths: stdin paths minus the documentation.
@@ -214,7 +254,7 @@ toml_read() {
             else if (t == "repo") {
                 repo_sec = 1
                 p = substr(p, 6)
-                if (p != "" && !(p in known && (!table || p in tables))) unknown = 1
+                if (p != "" && (p != "version" || table) && !(p in known && (!table || p in tables))) unknown = 1
             } else if (t in known) {
                 top_cfg = 1
                 if (!(p in known && (!table || p in tables))) unknown = 1
@@ -281,9 +321,9 @@ toml_read() {
             if (!open && !done) unsupported = 1
         }
         BEGIN {
-            n = split("profile preset ci door_paths product_paths protected_paths changelog_paths runner_labels maintainers agent_author sole_owner test_commands secret_scan_exclude sync_exclude board_id_prefix agent_files changelog_dir waiver readiness suites ci.mode ci.trust ci.cancel_superseded ci.affected_only ci.nightly_cold ci.xcode ci.xcode.logic_target readiness.contributor_cold_start readiness.agent_context waiver.id waiver.reason waiver.expires suites.name suites.paths suites.command gates gates.mode gates.wave_branch_prefixes gates.batch_branch_prefixes gates.feature_pr_require_proof gates.feature_pr_require_independent_check gates.door_pr_require_proof gates.door_pr_require_independent_check gates.protected_pr_require_proof gates.protected_pr_require_independent_check gates.wave_pr_require_proof gates.wave_pr_require_independent_check gates.batch_pr_require_proof gates.batch_pr_require_independent_check gates.independent_check_context gates.trusted_verifiers gates.trusted_check_apps gates.independent_check_accept_approval gates.merge_rerun_local_tests", names, " ")
+            n = split("profile preset ci door_paths product_paths protected_paths changelog_paths runner_labels maintainers agent_author sole_owner test_commands secret_scan_exclude sync_exclude board_id_prefix agent_files changelog_dir waiver readiness suites generated_files rules_on ci.mode ci.trust ci.cancel_superseded ci.affected_only ci.nightly_cold ci.full_run_on_main ci.deploy_from_main ci.xcode ci.xcode.logic_target readiness.contributor_cold_start readiness.agent_context waiver.id waiver.rule waiver.reason waiver.expires suites.name suites.paths suites.command generated_files.paths generated_files.command generated_files.scripts gates gates.mode gates.wave_branch_prefixes gates.batch_branch_prefixes gates.feature_pr_require_proof gates.feature_pr_require_independent_check gates.door_pr_require_proof gates.door_pr_require_independent_check gates.protected_pr_require_proof gates.protected_pr_require_independent_check gates.wave_pr_require_proof gates.wave_pr_require_independent_check gates.batch_pr_require_proof gates.batch_pr_require_independent_check gates.independent_check_context gates.trusted_verifiers gates.trusted_check_apps gates.independent_check_accept_approval gates.merge_rerun_local_tests", names, " ")
             for (i = 1; i <= n; i++) known[names[i]] = 1
-            tables["ci"] = 1; tables["ci.xcode"] = 1; tables["readiness"] = 1; tables["waiver"] = 1; tables["suites"] = 1; tables["gates"] = 1
+            tables["ci"] = 1; tables["ci.xcode"] = 1; tables["readiness"] = 1; tables["waiver"] = 1; tables["suites"] = 1; tables["generated_files"] = 1; tables["gates"] = 1
         }
         {
             raw = $0
@@ -678,9 +718,10 @@ EOF
 done <<EOF
 $name_status
 EOF
+if [ -n "$name_status" ] && [ -z "$all_paths" ]; then echo "pr-shape: the changed files could not be read. Fix: make room in the temporary folder" >&2 && exit 2; fi
 if [ -n "$(printf '%s' "$all_paths" | nondoc_paths)" ]; then behavior=1; fi
 
-# 1. title (MRG-02)
+# 1. title (write-clear-titles)
 title_re='^(feat|fix|refactor|docs|test|chore|ci|build|perf)(\([a-z0-9._/-]+\))?: .+'
 title_len="$(
     exec 2>/dev/null
@@ -700,7 +741,7 @@ else
         "rename the PR, for example: gh pr edit <number> --title 'fix(scripts): short subject'"
 fi
 
-# 2. proof (VER-02, VER-03). The file is read from HEAD_SHA.
+# 2. proof (prove-each-change, show-the-test-can-fail). The file is read from HEAD_SHA.
 proof_missing() { # proof_missing <path>: one missing part per line, nothing when complete
     local text
     text="$(git show "$HEAD_SHA:$1" 2>/dev/null | tr -d '\r')"
@@ -766,7 +807,7 @@ EOF
     fi
 fi
 
-# 3. board link (PLAN-04)
+# 3. board link (link-the-task)
 nobrd_reason="$(marker_reason 'no-board-row:')"
 closes=0
 has_board_id=0
@@ -875,7 +916,7 @@ EOF
     fi
 fi
 
-# 6. evidence stays in the PR (VER-04). A link into an evidence branch fails the
+# 6. evidence stays in the PR (show-screen-changes). A link into an evidence branch fails the
 # PR: a blob, tree or raw URL on a branch named pr-evidence or evidence/..., or
 # on any ref with a pr-<n>/ top folder.
 evidence_urls="$(printf '%s\n' "$body" |
@@ -886,19 +927,21 @@ if [ -z "$evidence_urls" ]; then
     ok "evidence: the body links no evidence branch"
 else
     fail "evidence (VER-04): the body links a file on an evidence branch (pr-evidence, evidence/..., or a pr-<n>/ folder); nothing goes to a side branch" \
-        "commit the image under docs/verification/<slug>/ in this PR and link it by the head sha: https://github.com/<owner>/<repo>/blob/$HEAD_SHA/docs/verification/<slug>/<file>.png?raw=true . Links:"
+        "commit the image under docs/verification/<slug>/ in this PR, push, link it by commit with repokit proof links docs/verification/<slug>, then remove it in a later commit. Links:"
     printf '%s\n' "$evidence_urls" | sed -n 1,10p | sed 's/^/      /' | safe_log
 fi
 
-# 7. changelog (REL-01, REL-02): feature and fix PRs never edit CHANGELOG.md,
+# 7. changelog (note-each-change, build-release-notes): feature and fix PRs never edit CHANGELOG.md,
 # so parallel PRs never conflict on it. A user-facing change may add a fragment
 # changelog.d/<issue-or-slug>.md (optional); release-notes.sh reads fragments for
 # Unreleased, and the release PR folds them into CHANGELOG.md and deletes them.
 # A release PR is named by its title, by a CHANGELOG.md diff that adds a
 # `## [<version>]` heading, or by a `changelog-release-ok:` line in the body or
-# a commit body. changelog_paths (or the older product_paths) in kit.toml at BASE_SHA only adds a note.
+# a commit body. A PR may add the first CHANGELOG.md, when the base has none, as
+# the adoption PR does. changelog_paths (or the older product_paths) in kit.toml at BASE_SHA only adds a note.
 tag_re='^[-*] [a-z][a-z0-9-]*: '
 release_pr=""
+first_changelog=0
 if grep -Eq '^(release(\([a-z0-9._/-]+\))?: |chore\(release\): |chore: release)' <<<"$title"; then
     release_pr="the title names a release"
 elif [ "$changelog" -eq 1 ] && new_heads="$(git -c core.quotePath=false diff -U0 --no-color --no-ext-diff "$BASE_SHA...$HEAD_SHA" -- CHANGELOG.md 2>/dev/null |
@@ -906,6 +949,9 @@ elif [ "$changelog" -eq 1 ] && new_heads="$(git -c core.quotePath=false diff -U0
     grep -Fxv -f <(git show "$BASE_SHA:CHANGELOG.md" 2>/dev/null) || true)" && [ -n "$new_heads" ]; then
     # A heading already on the base tip came from main, not from this PR.
     release_pr="the CHANGELOG.md diff adds a versioned section heading"
+elif [ "$changelog" -eq 1 ] && ! git cat-file -e "$BASE_SHA:CHANGELOG.md" 2>/dev/null &&
+    [ -n "$(git diff --no-renames --no-ext-diff --name-only --diff-filter=A "$BASE_SHA...$HEAD_SHA" -- CHANGELOG.md 2>/dev/null)" ]; then
+    first_changelog=1
 else
     release_ok_reason="$(marker_reason 'changelog-release-ok:')"
     if [ -z "$release_ok_reason" ]; then
@@ -917,7 +963,9 @@ if [ -n "$cfg_invalid" ]; then
     fail "changelog (REL-01): $cfg_invalid at the base commit is malformed or unreadable, so $paths_key is unknown" \
         "fix $cfg_invalid on the base branch$cfg_hint, then re-run pr-shape"
 fi
-if [ "$changelog" -eq 1 ] && [ -z "$release_pr" ]; then
+if [ "$first_changelog" -eq 1 ]; then
+    ok "changelog: the base has no CHANGELOG.md, so this PR may add the first one"
+elif [ "$changelog" -eq 1 ] && [ -z "$release_pr" ]; then
     fail "changelog-edit (REL-01): a feature or fix PR edits CHANGELOG.md directly; only a release PR does, so parallel PRs never conflict on it" \
         "drop the CHANGELOG.md change by restoring the merge-base copy (git checkout \"\$(git merge-base origin/main HEAD)\" -- CHANGELOG.md; never the newer origin/main copy, which still counts as an edit) and, if users should read about it, add ${changelog_dir}<issue-or-slug>.md with one tagged bullet per line, for example: - app: what changed for a user"
 elif [ "$changelog" -eq 1 ]; then
@@ -946,7 +994,7 @@ elif [ "$changelog" -eq 0 ]; then
     ok "changelog: CHANGELOG.md untouched"
 fi
 
-# 7b. proof-index (VER-02): do not commit hand-maintained proof indexes under docs/verification/.
+# 7b. proof-index (prove-each-change): do not commit hand-maintained proof indexes under docs/verification/.
 if [ -n "$proof_index_files" ]; then
     proof_index_reason="$(marker_reason 'proof-index-ok:')"
     if [ -z "$proof_index_reason" ]; then
@@ -960,24 +1008,51 @@ if [ -n "$proof_index_files" ]; then
     fi
 fi
 
-# 8. rule mirror (BLD-02): AGENTS.md and docs/team/TEAM-WORKFLOW.md cite the
-# same rule IDs. It runs when either file changes in the PR.
+# 8. rule mirror (explain-the-rules): AGENTS.md and docs/team/TEAM-WORKFLOW.md name the
+# same rules. It runs when either file changes in the PR.
 touched() { grep -Fxq -- "$1" <<<"$all_paths"; }
 if touched AGENTS.md || touched docs/team/TEAM-WORKFLOW.md; then
-    rule_ids() { git show "$HEAD_SHA:$1" 2>/dev/null | { grep -oE '(IDEA|DSN|PLAN|BLD|VER|MRG|CI|REL|OPS)-[0-9]{2}' || true; } | sort -u; }
+    # An ID and the short name of its rule are the same rule. A test holds the list to the registry.
+    rule_list="
+IDEA-01=write-the-direction IDEA-02=link-the-design-canvas REL-01=note-each-change
+REL-02=build-release-notes REL-03=complete-each-release REL-04=name-the-release-channel
+REL-05=state-the-license MRG-01=use-a-pull-request-form MRG-02=write-clear-titles
+MRG-03=merge-only-when-green MRG-04=ask-for-a-second-yes MRG-05=protect-the-public-branch
+MRG-06=approve-rule-changes DSN-01=describe-the-system DSN-02=write-a-design-guideline
+DSN-03=archive-decided-designs DSN-04=record-big-decisions DSN-05=keep-one-design-canvas
+VER-01=run-checks-locally VER-02=prove-each-change VER-03=show-the-test-can-fail
+VER-04=show-screen-changes VER-05=explain-missing-proof VER-06=test-on-the-real-thing
+PLAN-01=use-a-task-form PLAN-02=set-up-task-labels PLAN-03=avoid-duplicate-task-ids
+PLAN-04=link-the-task PLAN-05=release-stale-claims CI-01=check-every-pull-request
+CI-02=use-own-runners CI-03=test-every-language CI-04=test-screens-in-a-vm CI-05=name-an-owner
+CI-06=cancel-old-runs CI-07=run-only-what-changed CI-08=test-from-scratch
+CI-09=keep-strangers-off-runners CI-10=test-mac-logic-fast CI-11=reuse-test-results
+CI-12=test-all-after-merge CI-13=deploy-only-from-main OPS-01=send-a-daily-digest
+OPS-02=stay-up-to-date OPS-03=report-the-flow BLD-01=keep-rules-in-one-file BLD-02=explain-the-rules
+BLD-03=protect-the-main-branch BLD-04=show-lessons-at-start BLD-05=install-agent-skills
+BLD-06=keep-secrets-out BLD-07=check-before-push BLD-08=give-cursor-the-rules
+BLD-09=welcome-contributors"
+    cited_rules() {
+        git show "$HEAD_SHA:$1" 2>/dev/null |
+            { LC_ALL=C grep -oE '(IDEA|DSN|PLAN|BLD|VER|MRG|CI|REL|OPS)-[0-9]{2}|[a-z]+(-[a-z]+)+' || true; } |
+            RULE_LIST="$rule_list" awk '
+                BEGIN { n = split(ENVIRON["RULE_LIST"], p); for (i = 1; i <= n; i++) { split(p[i], r, "="); name[r[1]] = r[2]; known[r[2]] = 1 } }
+                /^[A-Z]/ { print ($0 in name) ? name[$0] : $0; next }
+                $0 in known' | LC_ALL=C sort -u
+    }
     if ! git cat-file -e "$HEAD_SHA:AGENTS.md" 2>/dev/null; then
         note "mirror: AGENTS.md is not in this PR's head, so there is nothing to mirror"
     elif ! git cat-file -e "$HEAD_SHA:docs/team/TEAM-WORKFLOW.md" 2>/dev/null; then
         fail "mirror (BLD-02): docs/team/TEAM-WORKFLOW.md does not exist" \
-            "add docs/team/TEAM-WORKFLOW.md: the reasons behind each rule, citing the same rule IDs as AGENTS.md"
+            "add docs/team/TEAM-WORKFLOW.md: the reasons behind each rule, naming the same rules as AGENTS.md"
     else
-        only_agents="$(comm -23 <(rule_ids AGENTS.md) <(rule_ids docs/team/TEAM-WORKFLOW.md) | tr '\n' ' ')"
-        only_workflow="$(comm -13 <(rule_ids AGENTS.md) <(rule_ids docs/team/TEAM-WORKFLOW.md) | tr '\n' ' ')"
+        only_agents="$(LC_ALL=C comm -23 <(cited_rules AGENTS.md) <(cited_rules docs/team/TEAM-WORKFLOW.md) | tr '\n' ' ')"
+        only_workflow="$(LC_ALL=C comm -13 <(cited_rules AGENTS.md) <(cited_rules docs/team/TEAM-WORKFLOW.md) | tr '\n' ' ')"
         if [ -z "$only_agents$only_workflow" ]; then
-            ok "mirror: AGENTS.md and TEAM-WORKFLOW.md cite the same rule IDs"
+            ok "mirror: AGENTS.md and TEAM-WORKFLOW.md name the same rules"
         else
-            fail "mirror (BLD-02): AGENTS.md and docs/team/TEAM-WORKFLOW.md cite different rule IDs. Only in AGENTS.md: ${only_agents:-none}. Only in TEAM-WORKFLOW.md: ${only_workflow:-none}" \
-                "give each ID that is only in AGENTS.md a row in TEAM-WORKFLOW.md (the reason for the rule), and drop or add the ID that is only in TEAM-WORKFLOW.md"
+            fail "mirror (BLD-02): AGENTS.md and docs/team/TEAM-WORKFLOW.md name different rules. Only in AGENTS.md: ${only_agents:-none}. Only in TEAM-WORKFLOW.md: ${only_workflow:-none}" \
+                "give each rule that is only in AGENTS.md a row in TEAM-WORKFLOW.md (the reason for the rule), and drop or add the rule that is only in TEAM-WORKFLOW.md"
         fi
     fi
 else
@@ -1227,6 +1302,88 @@ EOF
             agent_sign=""
             if [ "$agent_pct" -gt 0 ]; then agent_sign="+"; fi
             ok "agent-text: $agent_base B -> $agent_head B (${agent_sign}${agent_pct}%)"
+        fi
+    fi
+fi
+
+# 12. proof media (show-screen-changes): pictures and videos leave the tree before the merge.
+# Only the net change counts. internal/prshape/proofmedia.go is the Go twin.
+proof_media_read() { # [docs.proof] of kit.toml on stdin as key<TAB>value rows; exit 1 when unreadable
+    awk '
+        function no(v) { return v ~ /^\.?\// || v ~ /^[ \t]|[ \t]$/ || v ~ /[][]/ || index(v, "..") }
+        { sub(/\r$/, "") }
+        /^[ \t]*(#|$)/ { next }
+        /^[ \t]*\[/ {
+            h = $0; sub(/#.*/, "", h); quoted = h ~ /["\047]/
+            gsub(/[ \t"\047]/, "", h); on = (h == "[docs.proof]")
+            if (on && (quoted || tables++)) bad = 1
+            next
+        }
+        !on { if ((h == "" && /^[ \t]*docs[ \t]*\.[ \t]*proof[ \t.=]/) || (h == "[docs]" && /^[ \t]*proof[ \t.=]/)) bad = 1; next }
+        {
+            key = $0; sub(/[ \t]*=.*/, "", key); sub(/^[ \t]+/, "", key)
+            v = $0; sub(/^[^=]*=[ \t]*/, "", v)
+            if (seen[key]++) bad = 1
+            if (key == "mode" && v ~ /^"(warn|block)"[ \t]*(#.*)?$/) print key "\t" (v ~ /^"b/ ? "block" : "warn")
+            else if (key == "max_mb" && v ~ /^(0|[1-9][0-9]?[0-9]?[0-9]?)[ \t]*(#.*)?$/) print key "\t" (v + 0)
+            else if (key == "capture_place" && v ~ /^"[^"\\]*[^"\\ \t][^"\\]*"[ \t]*(#.*)?$/) next
+            else if ((key == "folders" || key == "allow") && v ~ /^\[[ \t]*("[^"\\]+"([ \t]*,[ \t]*"[^"\\]+")*[ \t]*,?)?[ \t]*\][ \t]*(#.*)?$/) {
+                for (n = 0; match(v, /^[[ \t,]*"[^"]+"/); n++) {
+                    one = substr(v, 1, RLENGTH - 1); sub(/^[^"]*"/, "", one); v = substr(v, RLENGTH + 1)
+                    if (no(one) || (key == "folders" && one !~ /\/$/)) bad = 1
+                    print key "\t" one
+                }
+                if (key == "folders" && n == 0) bad = 1
+            } else bad = 1
+        }
+        END { exit bad }'
+}
+pm_match() { # pm_match <path> <patterns>: one pattern per line, as docs_match_pat reads it
+    local pat
+    while IFS= read -r pat; do
+        if [ -n "$pat" ] && docs_match_pat "$1" "$pat"; then return 0; fi
+    done <<<"$2"
+    return 1
+}
+pm_scan() { # pm_scan <git args>: sets pm_files, pm_count and pm_size (MB, rounded up) and pm_bytes
+    local meta p1 p2 p old new st seen=" "
+    pm_files="" pm_count=0 pm_bytes=0
+    while IFS=$'\t' read -r meta p1 p2; do
+        read -r _ _ old new st <<<"$meta"
+        p="${p2:-$p1}" p="${p#\"}" p="${p%\"}"
+        case "$seen" in *" $new "*) continue ;; esac
+        if [ -z "$p" ] || [ "$st" = D ] || [ "$old" = "$new" ] || ! pm_match "$p" "$pm_folders" || pm_match "$p" "$pm_allow"; then continue; fi
+        seen="$seen$new " pm_files="$pm_files      $p"$'\n' pm_count=$((pm_count + 1))
+        pm_bytes=$((pm_bytes + $(git cat-file -s "$new" 2>/dev/null || echo 0)))
+    done < <(git -c core.quotePath=false "$@" 2>/dev/null | grep -Ei '\.(png|jpe?g|webp|gif|mp4|mov|webm)"?$')
+    pm_size=$(((pm_bytes * 10 + 1048575) / 1048576))
+    pm_size="$((pm_size / 10)).$((pm_size % 10))"
+}
+pm_merge="This repo merges with merge commits, so a removed file still stays in history: squash this pull request, or commit the files on a draft pull request of their own, link that commit, close it without a merge and rebase them out of this one"
+if ! pm_rows="$({ git show "$BASE_SHA:kit.toml" 2>/dev/null || true; } | proof_media_read)"; then
+    fail "proof-media (VER-04): [docs.proof] in kit.toml at the base commit is not readable" "$(toml_fix '[docs.proof]')"
+else
+    pm_value() { awk -F '\t' -v k="$1" '$1 == k { print $2 }' <<<"$pm_rows"; }
+    pm_mode="$(pm_value mode)" pm_max="$(pm_value max_mb)" pm_folders="$(pm_value folders)" pm_allow="$(pm_value allow)"
+    pm_max="${pm_max:-1}" pm_folders="${pm_folders:-docs/verification/}"
+    pm_merges=0
+    if grep -q '^Merge pull request #' <<<"$(git log --first-parent -20 --format=%s "$BASE_SHA" 2>/dev/null)"; then pm_merges=1; fi
+    pm_scan diff --raw --no-abbrev -M "$BASE_SHA...$HEAD_SHA"
+    if [ "$pm_bytes" -gt $((pm_max * 1048576)) ]; then
+        pm_say=warn
+        if [ "$pm_mode" = block ] && [ "${PR_DRAFT-}" != true ]; then pm_say=fail; fi
+        pm_fix="take the links by commit first (repokit proof links <dir>), then remove the files in a later commit of this pull request, before it is marked ready. Do not rebase or force-push after that. Test pictures that must stay go in allow under [docs.proof] in kit.toml"
+        if [ "$pm_merges" -eq 1 ]; then pm_fix="$pm_fix. $pm_merge"; fi
+        "$pm_say" "proof-media (VER-04): $pm_count picture or video file(s) add $pm_size MB under the proof folders, over the limit of $pm_max MB" "$pm_fix"
+        printf '%s' "$pm_files" | sed -n 1,10p | safe_log
+    else
+        pm_ok=""
+        if [ "$pm_count" -gt 0 ]; then pm_ok="proof-media: $pm_count file(s), $pm_size MB, limit $pm_max MB"; fi
+        if [ "$pm_merges" -eq 1 ]; then pm_scan log --raw --no-abbrev --no-renames --no-merges --format= "$BASE_SHA..$HEAD_SHA"; fi
+        if [ "$pm_merges" -eq 1 ] && [ "$pm_bytes" -gt $((pm_max * 1048576)) ]; then
+            warn "proof-media (VER-04): the commits of this pull request hold $pm_count picture or video file(s), $pm_size MB, and they stay in history" "$pm_merge"
+        elif [ -n "$pm_ok" ]; then
+            ok "$pm_ok"
         fi
     fi
 fi

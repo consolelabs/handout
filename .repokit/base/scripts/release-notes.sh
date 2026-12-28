@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# release-notes.sh - print the release notes for one CHANGELOG.md section (REL-02).
+# release-notes.sh - print the release notes for one CHANGELOG.md section (build-release-notes).
 #
 #   bash scripts/release-notes.sh Unreleased          # the section waiting for a release
 #   bash scripts/release-notes.sh 0.3.0 [changelog]   # a version section, optional file path
@@ -18,7 +18,7 @@
 # same tag rules apply, and fragments alone are enough. Needs bash and awk only.
 set -euo pipefail
 
-usage() { sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
 case "${1-}" in
 -h | --help)

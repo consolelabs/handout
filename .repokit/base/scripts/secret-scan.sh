@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# secret-scan.sh - fail when a tracked file holds a secret value (BLD-06).
+# secret-scan.sh - fail when a tracked file holds a secret value (keep-secrets-out).
 #
 #   bash scripts/secret-scan.sh
 #
@@ -17,7 +17,7 @@
 # ending in /. The list is read from the config beside this script, so in CI it
 # is the base branch's copy and a PR cannot exclude its own file; a change to
 # kit.toml or repokit.toml is a harness change that a person reads at merge
-# (MRG-06). A value that really is a secret
+# (approve-rule-changes). A value that really is a secret
 # gets removed, the credential rotated, and the value read from the environment or
 # a secret store. A scanner that knows the vendor formats (gitleaks, trufflehog)
 # finds more; this one is the floor that needs nothing installed.
@@ -26,7 +26,9 @@
 # Dual mode: a repokit binary on PATH does this job in Go (concurrent scan, no
 # git grep). REPOKIT_FORCE_BASH=1 keeps the Bash fallback below for tests and
 # hosts without repokit. The config still comes from beside this script
-# (REPOKIT_CONFIG_DIR), so in CI it is the base branch's copy. The --help probe
+# (REPOKIT_CONFIG_DIR), so in CI it is the base branch's copy. With no folder for this
+# script, the caller names the place: never the current folder first, it can be the PR.
+# The --help probe
 # keeps an older repokit (one without this verb) on the Bash path.
 if [ "${REPOKIT_FORCE_BASH:-0}" != "1" ] && rk="$(command -v repokit 2>/dev/null)" &&
     case "$rk" in /*) true ;; *) false ;; esac &&
@@ -35,7 +37,7 @@ if [ "${REPOKIT_FORCE_BASH:-0}" != "1" ] && rk="$(command -v repokit 2>/dev/null
     case "$rk_dir/" in "$top"/*) false ;; *) true ;; esac &&
     "$rk" secret-scan --help </dev/null >/dev/null 2>&1; then
     cfg_dir="$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)"
-    REPOKIT_CONFIG_DIR="${cfg_dir:-$PWD}" exec "$rk" secret-scan "$@"
+    REPOKIT_CONFIG_DIR="${cfg_dir:-${REPOKIT_CONFIG_DIR:-$PWD}}" exec "$rk" secret-scan "$@"
 fi
 
 set -uo pipefail
@@ -88,7 +90,7 @@ toml_read() {
             else if (t == "repo") {
                 repo_sec = 1
                 p = substr(p, 6)
-                if (p != "" && !(p in known && (!table || p in tables))) unknown = 1
+                if (p != "" && (p != "version" || table) && !(p in known && (!table || p in tables))) unknown = 1
             } else if (t in known) {
                 top_cfg = 1
                 if (!(p in known && (!table || p in tables))) unknown = 1
@@ -155,9 +157,9 @@ toml_read() {
             if (!open && !done) unsupported = 1
         }
         BEGIN {
-            n = split("profile preset ci door_paths product_paths protected_paths changelog_paths runner_labels maintainers agent_author sole_owner test_commands secret_scan_exclude sync_exclude board_id_prefix agent_files changelog_dir waiver readiness suites ci.mode ci.trust ci.cancel_superseded ci.affected_only ci.nightly_cold ci.xcode ci.xcode.logic_target readiness.contributor_cold_start readiness.agent_context waiver.id waiver.reason waiver.expires suites.name suites.paths suites.command gates gates.mode gates.wave_branch_prefixes gates.batch_branch_prefixes gates.feature_pr_require_proof gates.feature_pr_require_independent_check gates.door_pr_require_proof gates.door_pr_require_independent_check gates.protected_pr_require_proof gates.protected_pr_require_independent_check gates.wave_pr_require_proof gates.wave_pr_require_independent_check gates.batch_pr_require_proof gates.batch_pr_require_independent_check gates.independent_check_context gates.trusted_verifiers gates.trusted_check_apps gates.independent_check_accept_approval gates.merge_rerun_local_tests", names, " ")
+            n = split("profile preset ci door_paths product_paths protected_paths changelog_paths runner_labels maintainers agent_author sole_owner test_commands secret_scan_exclude sync_exclude board_id_prefix agent_files changelog_dir waiver readiness suites generated_files rules_on ci.mode ci.trust ci.cancel_superseded ci.affected_only ci.nightly_cold ci.full_run_on_main ci.deploy_from_main ci.xcode ci.xcode.logic_target readiness.contributor_cold_start readiness.agent_context waiver.id waiver.rule waiver.reason waiver.expires suites.name suites.paths suites.command generated_files.paths generated_files.command generated_files.scripts gates gates.mode gates.wave_branch_prefixes gates.batch_branch_prefixes gates.feature_pr_require_proof gates.feature_pr_require_independent_check gates.door_pr_require_proof gates.door_pr_require_independent_check gates.protected_pr_require_proof gates.protected_pr_require_independent_check gates.wave_pr_require_proof gates.wave_pr_require_independent_check gates.batch_pr_require_proof gates.batch_pr_require_independent_check gates.independent_check_context gates.trusted_verifiers gates.trusted_check_apps gates.independent_check_accept_approval gates.merge_rerun_local_tests", names, " ")
             for (i = 1; i <= n; i++) known[names[i]] = 1
-            tables["ci"] = 1; tables["ci.xcode"] = 1; tables["readiness"] = 1; tables["waiver"] = 1; tables["suites"] = 1; tables["gates"] = 1
+            tables["ci"] = 1; tables["ci.xcode"] = 1; tables["readiness"] = 1; tables["waiver"] = 1; tables["suites"] = 1; tables["generated_files"] = 1; tables["gates"] = 1
         }
         {
             raw = $0
@@ -282,13 +284,20 @@ EOF
 fi
 [ -z "$skipped" ] || echo "note  secret-scan skips secret_scan_exclude in $cfg_name: $skipped"
 
+# plain makes one line of what it reads: git can hold a line end, a code of the terminal
+# or an order to the runner in a file name. Bash 3.2 cannot match these bytes, sed can.
+plain() {
+    LC_ALL=C tr '\000-\037\177' ' ' |
+        LC_ALL=C sed -e $'s/\xc2[\x80-\x9f]/ /g; s/\xe2\x80[\xa8-\xae]/ /g; s/\xe2\x81[\xa6-\xa9]/ /g' -e 's/##\[/## [/g; s/::/: :/g'
+}
+
 fails=0
 report() { # report <what> <file:line>...
     local what="$1"
     shift
     local hit
     for hit in "$@"; do
-        printf 'FAIL  secret-scan (BLD-06): %s at %s\n' "$what" "$hit"
+        printf 'FAIL  secret-scan: %s at %s\n' "$what" "$(printf '%s' "$hit" | plain)"
         fails=$((fails + 1))
     done
 }
@@ -297,8 +306,9 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/secret-scan.XXXXXX")" || exit 1
 trap 'rm -rf "$work"' EXIT
 
 scan_failed() { # scan_failed <step>: a scan that did not finish is never a clean one
-    echo "secret-scan: SCAN_FAILED (BLD-06): $1, so nothing is known about the files" >&2
-    [ ! -s "$work/err" ] || sed -n 1,5p "$work/err" >&2
+    echo "secret-scan: SCAN_FAILED: $1, so nothing is known about the files" >&2
+    # On one line: a name in the text of git can hold line ends, and so write a line of ours.
+    [ ! -s "$work/err" ] || printf '      %s\n' "$(sed -n 1,5p "$work/err" | plain)" >&2
     exit 1
 }
 

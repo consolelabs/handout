@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# check-owners.sh - fail when a script or workflow has no owner (CI-05).
+# check-owners.sh - fail when a script or workflow has no owner (name-an-owner).
 #
 #   bash scripts/check-owners.sh
 #
@@ -8,6 +8,7 @@
 # cell that holds the path in backticks and an owner cell. An owner is an @login or a
 # named agent; an agent owner also names a sponsor. A row for a path that no longer
 # exists, and an owner still set to the placeholder @TODO, are reported as notes only.
+# A row with no owner in a table whose head names no owner is text: a list of yours.
 # Exit 1 lists each offender.
 set -euo pipefail
 # The tree to check is the git work tree of the current folder, not the folder
@@ -37,10 +38,13 @@ fi
 
 # One line per table row: path;owner;sponsor. A table row is | path | what | owner | sponsor |.
 rows="$(awk -F'|' '
-    function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
+    function trim(s) { gsub(/^[ \t\r]+|[ \t\r]+$/, "", s); return s }
+    !/^\|/ { head = "" }
     /^\|/ {
+        if (head == "") head = tolower($0)
         path = trim($2)
         if (path !~ /^`.*`$/) next
+        if (head !~ /owner/ && trim($4) !~ /^@/ && (trim($4) == "" || trim($5) == "")) next
         gsub(/`/, "", path)
         print path ";" trim($4) ";" trim($5)
     }' "$OWNERS")"
@@ -49,16 +53,18 @@ failures=""
 fail() { failures="${failures}  $1
 "; }
 
-count=0
+files="$(git ls-files scripts .githooks .github/workflows)"
+count=0 # Bash 3.2 skips the loop when it cannot write the temporary file for it
 while IFS= read -r file; do
     [ -n "$file" ] || continue
     count=$((count + 1))
-    if ! printf '%s\n' "$rows" | awk -F';' '{ print $1 }' | grep -Fxq -- "$file"; then
+    if ! grep -Fxq -- "$file" <<<"$(awk -F';' '{ print $1 }' <<<"$rows")"; then
         fail "no owner row: $file"
     fi
-done <<EOF
-$(git ls-files scripts .githooks .github/workflows)
+done <<EOF || count=0
+$files
 EOF
+if [ "$count" -eq 0 ] && [ -n "$files" ]; then echo "owners: the list of files could not be read. Fix: make room in the temporary folder" >&2 && exit 1; fi
 
 placeholders=0
 while IFS=';' read -r path owner sponsor; do
